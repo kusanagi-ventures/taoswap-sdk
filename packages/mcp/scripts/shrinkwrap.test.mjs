@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build, pinClient, sameTarballFiles } from "./shrinkwrap.mjs";
+
+const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const lock = readJson("../../../package-lock.json");
+const pkg = readJson("../package.json");
+const client = readJson("../../client/package.json");
+
+describe("shrinkwrap", () => {
+  it("matches the committed file", () => {
+    const committed = readJson("../npm-shrinkwrap.json");
+    assert.deepEqual(build(lock, pkg, client), committed);
+  });
+
+  it("carries a dependency the client gains", () => {
+    const withTiny = structuredClone(lock);
+    withTiny.packages["node_modules/tiny"] = {
+      version: "1.0.0",
+      resolved: "https://registry.npmjs.org/tiny/-/tiny-1.0.0.tgz",
+      integrity: "sha512-x",
+      license: "MIT",
+    };
+    const tree = build(withTiny, pkg, { ...client, dependencies: { tiny: "1.0.0" } });
+    assert.deepEqual(tree.packages["node_modules/taoswap"].dependencies, { tiny: "1.0.0" });
+    assert.equal(tree.packages["node_modules/tiny"].version, "1.0.0");
+  });
+
+  it("pins the client only when npm serves the files the tests ran on", () => {
+    const entry = { version: "0.1.0", license: "MIT" };
+    const base = { spec: "taoswap@0.1.0", tarball: "https://registry.npmjs.org/taoswap/-/taoswap-0.1.0.tgz", integrity: "sha512-a" };
+    const fail = () => assert.fail("the files are compared only when the integrities differ");
+    assert.equal(pinClient(entry, { ...base, localIntegrity: "sha512-a", sameFiles: fail }).integrity, "sha512-a");
+    assert.equal(pinClient(entry, { ...base, localIntegrity: "sha512-b", sameFiles: () => true }).resolved, base.tarball);
+    assert.throws(() => pinClient(entry, { ...base, localIntegrity: "sha512-b", sameFiles: () => false }), /differs from packages\/client/);
+    assert.throws(() => pinClient(entry, { ...base, tarball: undefined, localIntegrity: "sha512-a", sameFiles: fail }), /not on npm yet/);
+  });
+
+  it("compares two client tarballs by their files, not their bytes", () => {
+    const work = mkdtempSync(join(tmpdir(), "taoswap-pin-test-"));
+    try {
+      const root = fileURLToPath(new URL("../../../", import.meta.url));
+      const [packed] = JSON.parse(
+        execFileSync("npm", ["pack", "--workspace", "packages/client", "--pack-destination", work, "--json"], {
+          cwd: root,
+          encoding: "utf8",
+        }),
+      );
+      const tar = (...args) => execFileSync("tar", args, { cwd: work });
+      tar("-xzf", packed.filename);
+      tar("-cf", "same.tar", "package");
+      execFileSync("gzip", ["-9", "same.tar"], { cwd: work });
+      writeFileSync(join(work, "package", "README.md"), "tampered\n");
+      tar("-czf", "tampered.tgz", "package");
+      assert.equal(sameTarballFiles(work, packed.filename, "same.tar.gz"), true, "another compression, the same files");
+      assert.equal(sameTarballFiles(work, packed.filename, "tampered.tgz"), false);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+});

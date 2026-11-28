@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run typecheck
+      - name: Unit tests (no network)
+        run: npm test
+      - name: Generated types match the schema copy
+        run: npm run generate && git diff --exit-code packages/client/src/schema.ts
+      - name: Lockfiles install only from the public registries, and the MCP shrinkwrap follows the lockfile
+        run: npm run check-lockfiles && npm run check-shrinkwrap
+      - name: No en dash, em dash or north-east arrow in our text
+        run: |
+          if grep -rnP '[\x{2013}\x{2014}\x{2197}]' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=.venv \
+            --exclude=taoswap-api.json --exclude=schema.ts .; then
+            exit 1
+          fi
+
+  schema-copy:
+    name: Schema copy changes only through the refresh
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Only the schema-refresh branch of this repository touches openapi/taoswap-api.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
+          if grep -qxF openapi/taoswap-api.json <<< "$files" && { [ "$HEAD_REF" != schema-refresh ] || [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; }; then
+            echo "openapi/taoswap-api.json changes only through the daily refresh pull request (branch schema-refresh)."
+            exit 1
+          fi
+
+  node20:
+    name: Node 20 runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+      - name: The built packages load on Node 20
+        run: |
+          node --input-type=module -e "import { Taoswap } from 'taoswap'; new Taoswap().url('/network-stats/');"
+          node packages/mcp/dist/cli.js --version
+
+  python:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+      - run: uv run --locked ruff check . ../examples
+      - run: uv run --locked ruff format --check . ../examples
+      - run: uv run --locked mypy
+      - name: Unit tests (no network)
+        run: uv run --locked pytest
+      - run: uv build

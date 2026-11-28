@@ -1,0 +1,22 @@
+{
+  "about": "The stable GET operations this toolkit builds on, and the MCP tools and Python methods that call each. check-manifest.mjs checks them against taoswap-api.json; each package's tests check its own column.",
+  "operations": {
+    "/v2/subnets/": { "mcp": ["list_subnets"], "python": ["subnets"] },
+    "/v2/subnets/{netuid}/": { "mcp": ["get_subnet"], "python": ["subnet"] },
+    "/v2/subnets/{netuid}/history/": { "mcp": [], "python": ["subnet_history"] },
+    "/v2/subnets/{netuid}/validators/": { "mcp": ["list_subnet_validators"], "python": ["subnet_validators"] },
+    "/subnet-price-history/": { "mcp": ["get_subnet_candles"], "python": ["subnet_candles"] },
+    "/price-history/": { "mcp": ["get_tao_price"], "python": ["tao_price"] },
+    "/v2/validators/": { "mcp": ["list_validators"], "python": ["validators"] },
+    "/v2/validators/{hotkey}/": { "mcp": ["get_validator"], "python": ["validator"] },
+    "/v2/validators/{hotkey}/history/": { "mcp": [], "python": ["validator_history"] },
+    "/metagraph/{netuid}/": { "mcp": ["get_metagraph"], "python": ["metagraph"] },
+    "/trades/": { "mcp": ["list_trades"], "python": ["trades"] },
+    "/portfolio-balance/": { "mcp": ["get_portfolio"], "python": ["portfolio"] },
+    "/portfolio-pnl-apy/": { "mcp": ["get_portfolio_pnl"], "python": ["portfolio_pnl"] },
+    "/v1/account-ledger/": { "mcp": ["get_account_ledger"], "python": ["ledger"] },
+    "/account-transactions/": { "mcp": ["get_account_transactions"], "python": ["transactions"] },
+    "/search/": { "mcp": ["search"], "python": ["search"] },
+    "/network-stats/": { "mcp": ["get_network_stats"], "python": ["network_stats"] }
+  }
+}

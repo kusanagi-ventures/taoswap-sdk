@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bittensor subnets</title>
+    <style>
+      :root {
+        --bg: #f7f7f5;
+        --surface: #ffffff;
+        --text: #1b1d21;
+        --muted: #5f6570;
+        --line: #e3e4e8;
+        --up: #0f7b4d;
+        --down: #b42318;
+        --accent: #2f5bd3;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #111317;
+          --surface: #191c21;
+          --text: #e8e9ec;
+          --muted: #9aa0ab;
+          --line: #2a2e35;
+          --up: #3ccf8e;
+          --down: #ff7a6e;
+          --accent: #8aa8ff;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+      main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+      h1 { font-size: 1.5rem; margin: 0 0 4px; }
+      .sub { color: var(--muted); margin: 0 0 20px; }
+      .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+      .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+      .stat span { display: block; color: var(--muted); font-size: 0.8rem; }
+      .stat strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+      .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+      input { flex: 1 1 220px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; }
+      .status { color: var(--muted); font-size: 0.85rem; }
+      .error { background: var(--surface); border: 1px solid var(--down); color: var(--down); border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; }
+      .table { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+      table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      th, td { padding: 8px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+      th:nth-child(-n + 2), td:nth-child(-n + 2) { text-align: left; }
+      th { color: var(--muted); font-weight: 600; font-size: 0.8rem; position: sticky; top: 0; background: var(--surface); }
+      th button { all: unset; cursor: pointer; }
+      th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+      th[aria-sort] { color: var(--accent); }
+      tr:last-child td { border-bottom: 0; }
+      .up { color: var(--up); }
+      .down { color: var(--down); }
+      footer { color: var(--muted); font-size: 0.8rem; margin-top: 16px; }
+      a { color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Bittensor subnets</h1>
+      <p class="sub">Live from the Taoswap API, with no key. Refreshes every 2 minutes.</p>
+      <section class="stats" aria-label="Network">
+        <div class="stat"><span>TAO price</span><strong id="tao-usd">...</strong></div>
+        <div class="stat"><span>TAO staked</span><strong id="staked">...</strong></div>
+        <div class="stat"><span>Subnets market cap</span><strong id="market-cap">...</strong></div>
+        <div class="stat"><span>Subnets</span><strong id="count">...</strong></div>
+      </section>
+      <div id="error" class="error" hidden></div>
+      <div class="bar">
+        <input id="filter" type="search" placeholder="Filter by name or netuid" aria-label="Filter subnets" />
+        <span id="status" class="status"></span>
+      </div>
+      <div class="table">
+        <table>
+          <thead>
+            <tr id="head"></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <footer>
+        Data: <a href="https://api.taoswap.org/llms.txt">api.taoswap.org</a>. Prices are TAO per alpha; market caps and volume are in TAO.
+      </footer>
+    </main>
+    <script>
+      const API = "https://api.taoswap.org";
+      const COLUMNS = [
+        { key: "id", label: "Netuid", format: (v) => v },
+        { key: "name", label: "Name", format: (v) => v },
+        { key: "price", label: "Price (TAO)", format: (v) => num(v, 6) },
+        { key: "price_evolution_h_24", label: "24h", format: pct },
+        { key: "price_evolution_d_7", label: "7d", format: pct },
+        { key: "market_cap", label: "Market cap", format: (v) => num(v, 0) },
+        { key: "emission_percent", label: "Emission %", format: (v) => num(v, 2) },
+        { key: "volume_24h", label: "Volume 24h", format: (v) => num(v, 0) },
+      ];
+      let subnets = [];
+      let sort = { key: "market_cap", dir: -1 };
+
+      function num(value, digits) {
+        return value === null || value === undefined ? "n/a" : Number(value).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+      }
+      function pct(value) {
+        if (value === null || value === undefined) return "n/a";
+        const span = document.createElement("span");
+        span.className = value >= 0 ? "up" : "down";
+        span.textContent = `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
+        return span;
+      }
+      async function get(path) {
+        let response;
+        try {
+          response = await fetch(API + path, { headers: { Accept: "application/json" } });
+        } catch (cause) {
+          // No answer at all: fetch tells a network failure only by a TypeError.
+          const where = navigator.onLine === false ? "This browser is offline" : "The network failed before the API answered";
+          throw new Error(`${where} (GET ${API + path}). The next refresh tries again.`, { cause });
+        }
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          const wait = response.headers.get("retry-after");
+          const retry = wait ? ` Retry after ${wait} seconds.` : "";
+          throw new Error(`The API refused GET ${API + path}: ${body.code ?? response.status}, ${body.message ?? response.statusText}.${retry}`);
+        }
+        return response.json();
+      }
+      function render() {
+        const query = document.getElementById("filter").value.trim().toLowerCase();
+        const head = document.getElementById("head");
+        head.replaceChildren(
+          ...COLUMNS.map((column) => {
+            const th = document.createElement("th");
+            const button = document.createElement("button");
+            button.textContent = column.label + (sort.key === column.key ? (sort.dir < 0 ? " ▼" : " ▲") : "");
+            if (sort.key === column.key) th.setAttribute("aria-sort", sort.dir < 0 ? "descending" : "ascending");
+            button.addEventListener("click", () => {
+              sort = { key: column.key, dir: sort.key === column.key ? -sort.dir : -1 };
+              render();
+            });
+            th.append(button);
+            return th;
+          }),
+        );
+        const rows = subnets
+          .filter((s) => !query || String(s.id) === query || String(s.name).toLowerCase().includes(query))
+          .sort((a, b) => {
+            const x = a[sort.key];
+            const y = b[sort.key];
+            if (x === null || x === undefined) return 1;
+            if (y === null || y === undefined) return -1;
+            return (typeof x === "string" ? x.localeCompare(y) : x - y) * sort.dir;
+          });
+        document.getElementById("rows").replaceChildren(
+          ...rows.map((subnet) => {
+            const tr = document.createElement("tr");
+            for (const column of COLUMNS) {
+              const td = document.createElement("td");
+              td.append(column.format(subnet[column.key]));
+              tr.append(td);
+            }
+            return tr;
+          }),
+        );
+      }
+      async function refresh() {
+        const error = document.getElementById("error");
+        try {
+          const [stats, price, list] = [await get("/network-stats/"), await get("/price-history/?limit=1"), await get("/v2/subnets/")];
+          const taoUsd = price.results.at(-1)?.price;
+          document.getElementById("tao-usd").textContent = taoUsd ? `$${num(taoUsd, 2)}` : "n/a";
+          document.getElementById("staked").textContent = `${num(stats.total_staked_tao, 0)} TAO`;
+          document.getElementById("market-cap").textContent = `${num(stats.subnets_market_cap_tao, 0)} TAO`;
+          subnets = list.results.filter((s) => s.id !== 0);
+          document.getElementById("count").textContent = String(subnets.length);
+          document.getElementById("status").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+          error.hidden = true;
+          render();
+        } catch (caught) {
+          error.hidden = false;
+          error.textContent = caught.message;
+        }
+      }
+      document.getElementById("filter").addEventListener("input", render);
+      refresh();
+      // The API caches these routes for 2 minutes or more: refreshing faster shows the same numbers.
+      setInterval(refresh, 120_000);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,52 @@
+{
+  "name": "taoswap",
+  "version": "0.1.0",
+  "description": "Typed client for Taoswap's free Bittensor data API: subnets, alpha prices, validators, metagraphs, wallets and trades. No API key.",
+  "keywords": [
+    "bittensor",
+    "bittensor-api",
+    "tao",
+    "subnet",
+    "alpha",
+    "dtao",
+    "validator",
+    "metagraph",
+    "api",
+    "sdk",
+    "taoswap"
+  ],
+  "homepage": "https://github.com/kusanagi-ventures/taoswap-sdk/tree/main/packages/client#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kusanagi-ventures/taoswap-sdk.git",
+    "directory": "packages/client"
+  },
+  "bugs": "https://github.com/kusanagi-ventures/taoswap-sdk/issues",
+  "license": "MIT",
+  "author": "KUSANAGI",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.3"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "test:live": "TAOSWAP_LIVE=1 node --test test/live.test.ts"
+  }
+}
