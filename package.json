@@ -1,0 +1,35 @@
+{
+  "name": "taoswap-sdk",
+  "private": true,
+  "description": "Public toolkit for Taoswap's free Bittensor data API: a JavaScript client, an MCP server and a Python client.",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/client",
+    "packages/mcp"
+  ],
+  "engines": {
+    "node": ">=20.3"
+  },
+  "scripts": {
+    "generate": "openapi-typescript openapi/taoswap-api.json --output packages/client/src/schema.ts",
+    "refresh-schema": "node openapi/refresh.mjs",
+    "check-manifest": "node openapi/check-manifest.mjs",
+    "shrinkwrap": "node packages/mcp/scripts/shrinkwrap.mjs",
+    "check-shrinkwrap": "node packages/mcp/scripts/shrinkwrap.mjs --check",
+    "check-lockfiles": "node scripts/check-lockfiles.mjs",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run build && npm run test --workspaces && npm run test:scripts",
+    "test:scripts": "node --test openapi/*.test.mjs scripts/*.test.mjs packages/mcp/scripts/*.test.mjs",
+    "test:live": "npm run test:live --workspaces"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.7",
+    "@types/node": "20.19.43",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

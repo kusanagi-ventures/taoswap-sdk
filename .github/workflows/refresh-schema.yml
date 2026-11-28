@@ -1,0 +1,125 @@
+name: Refresh schema
+
+# One request a day to https://api.taoswap.org/schema/. The refresh job runs the project's code with a read-only token and
+# uploads the new schema copy and types; the pull-request job runs none of it and alone holds write access.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-schema
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      version: ${{ steps.diff.outputs.version }}
+      checks: ${{ steps.checks.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: cp openapi/taoswap-api.json "$RUNNER_TEMP/previous.json"
+      - run: npm run refresh-schema
+      - run: npm run generate
+      - id: diff
+        run: |
+          if git diff --quiet -- openapi/taoswap-api.json packages/client/src/schema.ts; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$(jq -r '.info.version' openapi/taoswap-api.json)" >> "$GITHUB_OUTPUT"
+      - id: manifest
+        if: steps.diff.outputs.changed == 'true'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          npm run -s check-manifest 2>&1 | tee "$RUNNER_TEMP/manifest.txt"
+      - id: tests
+        if: steps.diff.outputs.changed == 'true'
+        continue-on-error: true
+        run: npm test
+      - id: checks
+        if: steps.diff.outputs.changed == 'true'
+        name: Write the pull request body
+        env:
+          MANIFEST: ${{ steps.manifest.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/refresh"
+          cp openapi/taoswap-api.json packages/client/src/schema.ts "$RUNNER_TEMP/refresh/"
+          {
+            echo "The daily refresh found a new schema."
+            echo
+            node openapi/diff-operations.mjs "$RUNNER_TEMP/previous.json" openapi/taoswap-api.json
+            echo "- Manifest check: $MANIFEST"
+            echo "- Unit tests: $TESTS"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/manifest.txt"
+            echo '```'
+            echo
+            echo "A pull request opened with the workflow token starts no other workflow: close and reopen it, or push a commit, so CI runs before merging."
+          } > "$RUNNER_TEMP/refresh/body.md"
+          if [ "$MANIFEST" = success ] && [ "$TESTS" = success ]; then echo "passed=true"; else echo "passed=false"; fi >> "$GITHUB_OUTPUT"
+      - if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: schema-refresh
+          path: ${{ runner.temp }}/refresh/
+          if-no-files-found: error
+
+  pull-request:
+    needs: refresh
+    if: needs.refresh.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Only git and gh run here, never the project's code or its dependencies, so the write token stays out of their reach.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: schema-refresh
+          path: ${{ runner.temp }}/refresh
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.refresh.outputs.version }}
+          REFRESH: ${{ runner.temp }}/refresh
+        run: |
+          for file in taoswap-api.json schema.ts body.md; do
+            test -f "$REFRESH/$file" && test ! -L "$REFRESH/$file" || { echo "the artifact lacks $file"; exit 1; }
+          done
+          cp "$REFRESH/taoswap-api.json" openapi/taoswap-api.json
+          cp "$REFRESH/schema.ts" packages/client/src/schema.ts
+          test -z "$(git status --porcelain -- ':!openapi/taoswap-api.json' ':!packages/client/src/schema.ts')"
+          branch="schema-refresh"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$branch"
+          git add openapi/taoswap-api.json packages/client/src/schema.ts
+          git commit -m "chore(openapi): refresh the schema copy to API $VERSION"
+          git push --force origin "$branch"
+          if [ "$(gh pr view "$branch" --json state --jq .state 2>/dev/null)" = "OPEN" ]; then
+            gh pr edit "$branch" --title "Refresh the schema copy to API $VERSION" --body-file "$REFRESH/body.md"
+          else
+            gh pr create --head "$branch" --title "Refresh the schema copy to API $VERSION" --body-file "$REFRESH/body.md"
+          fi
+      - name: Fail when a tool's operation broke
+        if: needs.refresh.outputs.checks != 'true'
+        run: exit 1

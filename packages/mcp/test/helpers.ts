@@ -1,0 +1,78 @@
+import { readFileSync } from "node:fs";
+import { InMemoryTransport, type McpServer } from "@modelcontextprotocol/server";
+import { Taoswap } from "taoswap";
+import type { Manifest, OpenApiDocument } from "../src/catalog.ts";
+import { CLIENT_OPTIONS, createServer } from "../src/server.ts";
+
+export const schema = JSON.parse(readFileSync(new URL("../../../openapi/taoswap-api.json", import.meta.url), "utf8")) as OpenApiDocument;
+export const manifest = JSON.parse(readFileSync(new URL("../../../openapi/manifest.json", import.meta.url), "utf8")) as Manifest;
+
+export interface ToolResult {
+  content: { type: string; text: string }[];
+  isError?: boolean;
+}
+
+type Message = { id?: number; result?: unknown; error?: unknown };
+
+/** Speaks raw JSON-RPC to a server over an in-memory pair, as a 2025-11-25 client would. */
+export async function connect(server: McpServer) {
+  const [client, transport] = InMemoryTransport.createLinkedPair();
+  const pending = new Map<number, (message: Message) => void>();
+  client.onmessage = (message) => {
+    const reply = message as Message;
+    if (typeof reply.id === "number") pending.get(reply.id)?.(reply);
+  };
+  await server.connect(transport);
+  await client.start();
+  let id = 0;
+  const request = (method: string, params: Record<string, unknown>) =>
+    new Promise<Message>((resolve) => {
+      const n = ++id;
+      pending.set(n, resolve);
+      void client.send({ jsonrpc: "2.0", id: n, method, params });
+    });
+  const init = await request("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "0" } });
+  await client.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+  return {
+    init: init.result as { instructions?: string; serverInfo: { name: string; version: string } },
+    listTools: async () =>
+      (
+        (await request("tools/list", {})).result as {
+          tools: { name: string; description?: string; inputSchema: { properties?: object } }[];
+        }
+      ).tools,
+    call: async (name: string, args: Record<string, unknown>) => {
+      const reply = await request("tools/call", { name, arguments: args });
+      if (reply.error) throw new Error(JSON.stringify(reply.error));
+      return reply.result as ToolResult;
+    },
+    close: () => client.close(),
+  };
+}
+
+export async function mockServer(handler: (request: Request) => Response | Promise<Response>, maxChars?: number) {
+  const requests: Request[] = [];
+  const client = new Taoswap({
+    requestsPerSecond: 1000,
+    maxRetries: 0,
+    maxRetryWaitSeconds: CLIENT_OPTIONS.maxRetryWaitSeconds,
+    fetch: async (request) => {
+      requests.push(request);
+      return handler(request);
+    },
+  });
+  const session = await connect(createServer({ client, schema, manifest, ...(maxChars ? { maxChars } : {}) }));
+  return { ...session, requests };
+}
+
+export function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+export function example(path: string): unknown {
+  type Operation = { responses: Record<string, { content?: Record<string, { examples?: Record<string, { value: unknown }> }> }> };
+  const content = (schema.paths[path]?.get as Operation | undefined)?.responses["200"]?.content?.["application/json"];
+  return Object.values(content?.examples ?? {})[0]?.value ?? {};
+}
+
+export const textOf = (result: ToolResult) => result.content.map((part) => part.text).join("\n");

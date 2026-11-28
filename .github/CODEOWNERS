@@ -1,0 +1,11 @@
+# Changes to the workflows, the schema copy, the dependency manifests and lockfiles, and the scripts that check them need a maintainer's review.
+/.github/ @kusanagi-ventures/maintainers
+/openapi/ @kusanagi-ventures/maintainers
+/scripts/ @kusanagi-ventures/maintainers
+/packages/mcp/scripts/ @kusanagi-ventures/maintainers
+/.npmrc @kusanagi-ventures/maintainers
+package.json @kusanagi-ventures/maintainers
+/package-lock.json @kusanagi-ventures/maintainers
+/packages/mcp/npm-shrinkwrap.json @kusanagi-ventures/maintainers
+/python/pyproject.toml @kusanagi-ventures/maintainers
+/python/uv.lock @kusanagi-ventures/maintainers

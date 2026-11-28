@@ -1,0 +1,59 @@
+{
+  "name": "taoswap-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for Taoswap's free Bittensor data API: subnets, alpha prices, validators, metagraphs, wallets and trades. No API key.",
+  "mcpName": "org.taoswap/mcp",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "bittensor",
+    "tao",
+    "subnet",
+    "alpha",
+    "validator",
+    "metagraph",
+    "taoswap",
+    "bittensor-api"
+  ],
+  "homepage": "https://github.com/kusanagi-ventures/taoswap-sdk/tree/main/packages/mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kusanagi-ventures/taoswap-sdk.git",
+    "directory": "packages/mcp"
+  },
+  "bugs": "https://github.com/kusanagi-ventures/taoswap-sdk/issues",
+  "license": "MIT",
+  "author": "KUSANAGI",
+  "type": "module",
+  "bin": {
+    "taoswap-mcp": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "npm-shrinkwrap.json"
+  ],
+  "engines": {
+    "node": ">=20.3"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node scripts/copy-data.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "test:live": "TAOSWAP_LIVE=1 node --test test/live.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "taoswap": "0.1.0",
+    "zod": "4.6.7"
+  }
+}

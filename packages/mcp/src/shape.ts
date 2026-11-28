@@ -1,0 +1,222 @@
+export interface ShapeOptions {
+  /** Comma-separated dotted paths kept on each row, as the caller asked; `*` keeps every field. A field no row has is an error. */
+  fields?: string | undefined;
+  /** The tool's own field list, used when `fields` is not given; fields missing from the rows are skipped. */
+  defaultFields?: string | undefined;
+  maxItems?: number | undefined;
+  sortBy?: string | undefined;
+  sortDir?: "asc" | "desc" | undefined;
+  listKey?: string | undefined;
+  /** Cuts keep the newest rows of a series served oldest first. */
+  keepLast?: boolean | undefined;
+  /** How to ask for a smaller answer, quoted when the size cap cuts it. */
+  narrow?: string | undefined;
+}
+
+export interface Shaped {
+  data: unknown;
+  notes: string[];
+}
+
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A shaping request the answer cannot meet, such as a field its rows do not have. */
+export class ShapeError extends Error {
+  override readonly name = "ShapeError";
+}
+
+export const CHAIN_TEXT_MAX = 200;
+const IDENTITY_OBJECT = /(^|_)identity$/;
+/** Call arguments of extrinsics and multisig calls: whatever their signer wrote. */
+const CALL_ARGUMENTS = new Set(["params", "call_args", "args"]);
+const IDENTITY_FIELDS = new Set([
+  "name",
+  "subnet_name",
+  "origin_name",
+  "destination_name",
+  "description",
+  "url",
+  "github",
+  "discord",
+  "additional",
+]);
+
+/** The list worth shaping in an answer: the answer itself, `results`, or its largest array of objects. */
+export function findList(data: unknown, listKey?: string): { key: string | null; items: unknown[] } | undefined {
+  if (Array.isArray(data)) return { key: null, items: data };
+  if (!isObject(data)) return undefined;
+  const preferred = listKey ?? "results";
+  const value = data[preferred];
+  if (Array.isArray(value)) return { key: preferred, items: value };
+  if (listKey) return undefined;
+  let best: { key: string; items: unknown[] } | undefined;
+  for (const [key, candidate] of Object.entries(data)) {
+    if (Array.isArray(candidate) && candidate.some(isObject) && candidate.length > (best?.items.length ?? 0))
+      best = { key, items: candidate };
+  }
+  return best;
+}
+
+function has(item: unknown, path: string): boolean {
+  let value: unknown = item;
+  for (const part of path.split(".")) {
+    if (!isObject(value) || !(part in value)) return false;
+    value = value[part];
+  }
+  return true;
+}
+
+/** The fields the rows carry, one level of nesting spelled with a dot. */
+export function rowFields(items: unknown[]): string[] {
+  const names = new Set<string>();
+  for (const item of items.slice(0, 50)) {
+    if (!isObject(item)) continue;
+    for (const [key, value] of Object.entries(item)) {
+      names.add(key);
+      if (isObject(value)) for (const inner of Object.keys(value)) names.add(`${key}.${inner}`);
+    }
+  }
+  return [...names];
+}
+
+function read(item: unknown, path: string): unknown {
+  let value: unknown = item;
+  for (const part of path.split(".")) value = isObject(value) ? value[part] : undefined;
+  return value;
+}
+
+function pick(item: unknown, paths: string[]): unknown {
+  if (!isObject(item)) return item;
+  const out: Json = {};
+  for (const path of paths) {
+    const value = read(item, path);
+    if (value === undefined) continue;
+    const parts = path.split(".");
+    let target = out;
+    for (const part of parts.slice(0, -1)) {
+      const next: Json = isObject(target[part]) ? target[part] : {};
+      target[part] = next;
+      target = next;
+    }
+    target[parts[parts.length - 1] as string] = value;
+  }
+  return out;
+}
+
+function compare(a: unknown, b: unknown): number {
+  if (a === b) return 0;
+  if (a === null || a === undefined) return 1;
+  if (b === null || b === undefined) return -1;
+  const x = typeof a === "string" && a.trim() !== "" && Number.isFinite(Number(a)) ? Number(a) : a;
+  const y = typeof b === "string" && b.trim() !== "" && Number.isFinite(Number(b)) ? Number(b) : b;
+  if (typeof x === "number" && typeof y === "number") return x - y;
+  return String(x).localeCompare(String(y));
+}
+
+export function parseFields(fields: string | undefined): string[] | undefined {
+  const list = (fields ?? "")
+    .split(",")
+    .map((field) => field.trim())
+    .filter(Boolean);
+  return list.length === 0 || list.includes("*") ? undefined : list;
+}
+
+/** Sorts, cuts and projects the answer's list. Shaping happens here, never in the API, so the notes say so. */
+export function shape(data: unknown, options: ShapeOptions): Shaped {
+  const asked = parseFields(options.fields);
+  const fields = options.fields === undefined ? parseFields(options.defaultFields) : asked;
+  if (!fields && options.maxItems === undefined && !options.sortBy) return { data, notes: [] };
+  const list = findList(data, options.listKey);
+  if (!list) {
+    if (!asked && !options.sortBy) return { data, notes: [] };
+    throw new ShapeError("This answer holds no list of rows to shape: leave out fields and sort_by.");
+  }
+  const label = list.key ? `\`${list.key}\`` : "the list";
+  const missing = [...(asked ?? []), ...(options.sortBy ? [options.sortBy] : [])].filter(
+    (path) => list.items.length > 0 && !list.items.some((item) => has(item, path)),
+  );
+  if (missing.length > 0) {
+    throw new ShapeError(`No row of ${label} has ${missing.join(", ")}. The rows carry: ${rowFields(list.items).join(", ")}.`);
+  }
+  const notes: string[] = [];
+  let items = list.items;
+  if (options.sortBy) {
+    const sign = options.sortDir === "asc" ? 1 : -1;
+    const sortBy = options.sortBy;
+    items = [...items].sort((a, b) => {
+      const x = read(a, sortBy);
+      const y = read(b, sortBy);
+      if (x === null || x === undefined || y === null || y === undefined) return compare(x, y);
+      return sign * compare(x, y);
+    });
+    notes.push(`${label} sorted by ${sortBy} ${options.sortDir ?? "desc"} here, nulls last`);
+  }
+  if (options.maxItems !== undefined && items.length > options.maxItems) {
+    notes.push(`${label} cut here to its ${options.keepLast ? "last" : "first"} ${options.maxItems} of ${items.length} rows`);
+    items = options.keepLast ? items.slice(-options.maxItems) : items.slice(0, options.maxItems);
+  }
+  if (fields) {
+    items = items.map((item) => pick(item, fields));
+    notes.push(`${label} rows keep only ${fields.join(", ")} here`);
+  }
+  const shaped = list.key === null ? items : { ...(data as Json), [list.key]: items };
+  return { data: shaped, notes };
+}
+
+/**
+ * Cuts each string third parties wrote on chain at CHAIN_TEXT_MAX characters, and says whether the answer carries any:
+ * identity text (names, descriptions, URLs, Discord handles), event data and call arguments, which a model must read as data.
+ */
+export function capChainText(data: unknown): { data: unknown; found: boolean } {
+  let found = false;
+  const cap = (text: string) => {
+    found = true;
+    return text.length > CHAIN_TEXT_MAX ? `${text.slice(0, CHAIN_TEXT_MAX - 3)}...` : text;
+  };
+  const walk = (value: unknown, untrusted: boolean): unknown => {
+    if (typeof value === "string") return untrusted && value !== "" ? cap(value) : value;
+    if (Array.isArray(value)) return value.map((item) => walk(item, untrusted));
+    if (!isObject(value)) return value;
+    const out: Json = {};
+    for (const [key, inner] of Object.entries(value)) {
+      const subtree = untrusted || IDENTITY_OBJECT.test(key) || CALL_ARGUMENTS.has(key);
+      // An event's `data` holds its attributes as one JSON string.
+      const field = IDENTITY_FIELDS.has(key) || key === "data";
+      out[key] = walk(inner, subtree || (typeof inner === "string" && field));
+    }
+    return out;
+  };
+  return { data: walk(data, false), found };
+}
+
+/** Keeps a tool answer under `maxChars` by cutting its list further, or its text as a last resort. */
+export function fit(
+  shaped: Shaped,
+  maxChars: number,
+  options: Pick<ShapeOptions, "listKey" | "keepLast" | "narrow"> = {},
+): { text: string; notes: string[] } {
+  let text = JSON.stringify(shaped.data);
+  const advice = options.narrow ? `: ${options.narrow}` : "";
+  if (text.length <= maxChars) return { text, notes: shaped.notes };
+  const notes = [...shaped.notes];
+  const list = findList(shaped.data, options.listKey);
+  if (list && list.items.length > 1) {
+    let keep = list.items.length;
+    let data = shaped.data;
+    while (text.length > maxChars && keep > 1) {
+      keep = Math.max(1, Math.floor(keep * Math.min(0.9, maxChars / text.length)));
+      const items = options.keepLast ? list.items.slice(-keep) : list.items.slice(0, keep);
+      data = list.key === null ? items : { ...(shaped.data as Json), [list.key]: items };
+      text = JSON.stringify(data);
+    }
+    const label = list.key ? `\`${list.key}\`` : "the list";
+    const which = options.keepLast ? "last" : "first";
+    notes.push(`${label} cut to its ${which} ${keep} of ${list.items.length} rows to stay under ${maxChars} characters${advice}`);
+  }
+  if (text.length > maxChars) {
+    notes.push(`answer cut at ${maxChars} of ${text.length} characters, so the JSON below is incomplete${advice}`);
+    text = text.slice(0, maxChars);
+  }
+  return { text, notes };
+}

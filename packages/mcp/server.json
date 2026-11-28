@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "org.taoswap/mcp",
+  "title": "Taoswap Bittensor API",
+  "description": "Free Bittensor data from Taoswap, no API key: subnets, alpha prices, validators, wallets, trades.",
+  "websiteUrl": "https://taoswap.org/developers",
+  "repository": {
+    "url": "https://github.com/kusanagi-ventures/taoswap-sdk",
+    "source": "github",
+    "subfolder": "packages/mcp"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "taoswap-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
