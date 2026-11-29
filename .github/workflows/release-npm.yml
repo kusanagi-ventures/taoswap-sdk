@@ -79,8 +79,6 @@ jobs:
       - name: Publish with provenance
         env:
           TARBALL: package/${{ needs.build.outputs.tarball }}
-          # Only for a first publish, before npm lets a trusted publisher attach to the package; delete the secret after.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish "$TARBALL" --provenance --access public
 
   mcp-registry:
