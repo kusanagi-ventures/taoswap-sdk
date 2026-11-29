@@ -108,9 +108,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     if (process.argv.includes("--pin-client")) {
       const spec = `${client.name}@${client.version}`;
       const npm = (...args) => JSON.parse(execFileSync("npm", args, { cwd: root, encoding: "utf8" }) || "null");
+      // The client went out minutes ago, and .npmrc's 14-day min-release-age would hide it from npm pack.
+      const fresh = "--min-release-age=0";
       let dist = {};
       try {
-        dist = npm("view", spec, "dist.tarball", "dist.integrity", "--json") ?? {};
+        dist = npm("view", spec, "dist.tarball", "dist.integrity", "--json", fresh) ?? {};
       } catch {
         // npm view exits with E404 for a version the registry does not have: pinClient says so.
       }
@@ -123,7 +125,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
           integrity: dist["dist.integrity"],
           localIntegrity: local.integrity,
           sameFiles: () => {
-            const [published] = npm("pack", spec, "--pack-destination", work, "--json");
+            const [published] = npm("pack", spec, "--pack-destination", work, "--json", fresh);
             return sameTarballFiles(work, local.filename, published.filename);
           },
         });
