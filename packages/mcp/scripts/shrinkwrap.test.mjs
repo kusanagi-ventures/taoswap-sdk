@@ -59,6 +59,7 @@ describe("shrinkwrap", () => {
       tar("-czf", "tampered.tgz", "package");
       assert.equal(sameTarballFiles(work, packed.filename, "same.tar.gz"), true, "another compression, the same files");
       assert.equal(sameTarballFiles(work, packed.filename, "tampered.tgz"), false);
+      assert.throws(() => sameTarballFiles(work, packed.filename, `./${packed.filename}`), /compared with itself/);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
