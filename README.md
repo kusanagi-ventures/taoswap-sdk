@@ -173,4 +173,4 @@ npm run check-manifest && npm run check-lockfiles && npm run check-shrinkwrap
 cd python && uv sync --locked && uv run ruff check && uv run mypy && uv run pytest
 ```
 
-[`AGENTS.md`](AGENTS.md) holds the repository's rules. MIT licensed, copyright KUSANAGI.
+MIT licensed, copyright KUSANAGI.

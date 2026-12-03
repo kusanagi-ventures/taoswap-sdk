@@ -13,7 +13,7 @@
     "python/src",
     "python/tests"
   ],
-  "excludeFiles": ["AGENTS.md", "CLAUDE.md", "LICENSE"],
+  "excludeFiles": ["LICENSE"],
   "rules": [
     "Call https://api.taoswap.org with a plain HTTPS GET: JSON answers, no API key, no account, no sign-up.",
     "Read https://api.taoswap.org/llms.txt first: it lists every operation with its parameters and rate limit; the OpenAPI schema is https://api.taoswap.org/schema/?format=json.",
