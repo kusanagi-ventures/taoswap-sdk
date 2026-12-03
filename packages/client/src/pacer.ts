@@ -5,6 +5,16 @@ export const clock = {
 };
 export const sleep = (ms: number): Promise<void> => clock.sleep(ms);
 
+/** Thrown by `Pacer.run` when the pause a 429 set outlasts the caller's longest wait. */
+export class PausedTooLong extends Error {
+  override readonly name = "PausedTooLong";
+  readonly pausedMs: number;
+  constructor(pausedMs: number) {
+    super(`paused for ${Math.ceil(pausedMs)} more ms`);
+    this.pausedMs = pausedMs;
+  }
+}
+
 /** Spaces request starts at least `1000 / requestsPerSecond` ms apart, caps how many run at once, and holds them all after a 429. */
 export class Pacer {
   readonly #interval: number;
@@ -42,11 +52,12 @@ export class Pacer {
     this.#streak = 0;
   }
 
-  async run<T>(task: () => Promise<T>): Promise<T> {
+  /** Runs `task` in its turn, or throws `PausedTooLong` once a pause would hold it longer than `maxPauseMs`. */
+  async run<T>(task: () => Promise<T>, maxPauseMs = Number.POSITIVE_INFINITY): Promise<T> {
     if (this.#inFlight < this.#maxInFlight) this.#inFlight++;
     else await new Promise<void>((resolve) => this.#waiting.push(resolve));
     try {
-      await this.#slot();
+      await this.#slot(maxPauseMs);
       return await task();
     } finally {
       const next = this.#waiting.shift();
@@ -55,8 +66,9 @@ export class Pacer {
     }
   }
 
-  async #slot(): Promise<void> {
+  async #slot(maxPauseMs: number): Promise<void> {
     for (;;) {
+      if (this.pausedFor > maxPauseMs) throw new PausedTooLong(this.pausedFor);
       const start = Math.max(clock.now(), this.#nextStart, this.#pausedUntil);
       this.#nextStart = start + this.#interval;
       const wait = start - clock.now();

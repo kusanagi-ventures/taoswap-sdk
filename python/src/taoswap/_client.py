@@ -79,6 +79,14 @@ def _error_from(response: httpx.Response) -> TaoswapError:
     return TaoswapError(response.status_code, code, message, detail, str(response.request.url), _retry_after(response, detail))
 
 
+class _PausedTooLong(Exception):
+    """Raised by _Pacer.slot when the pause a 429 set outlasts the caller's longest wait."""
+
+    def __init__(self, paused: float) -> None:
+        super().__init__(f"paused for {paused:.1f} more seconds")
+        self.paused = paused
+
+
 class _Pacer:
     """Spaces request starts at least 1 / requests_per_second apart, caps how many run at once and holds them all after a 429."""
 
@@ -116,11 +124,14 @@ class _Pacer:
             self._streak = 0
 
     @contextmanager
-    def slot(self) -> Iterator[None]:
+    def slot(self, max_pause: float = math.inf) -> Iterator[None]:
+        """Waits for this request's turn, or raises _PausedTooLong once a pause would hold it longer than max_pause."""
         with self._slots:
             while True:
                 with self._lock:
                     now = _now()
+                    if self._paused_until - now > max_pause:
+                        raise _PausedTooLong(self._paused_until - now)
                     start = max(now, self._next_start, self._paused_until)
                     self._next_start = start + self._interval
                 if start > now:
@@ -296,14 +307,14 @@ class Taoswap:
         attempt = 0
         while True:
             held = self._pacer.paused_for()
+            # A Retry-After longer than this client waits: refuse here rather than spend the address's refusals.
             if held > self._max_retry_wait:
-                # A Retry-After longer than this client waits: refuse here rather than spend the address's refusals.
-                seconds = math.ceil(held)
-                message = f"the API asked this client to wait {seconds} more seconds, so the request was not sent"
-                raise TaoswapError(0, "RATE_LIMITED", message, None, self._url(path, query), float(seconds))
+                raise self._held(held, path, query)
             try:
-                with self._pacer.slot():
+                with self._pacer.slot(self._max_retry_wait):
                     response = self._http.get(path, params=query)
+            except _PausedTooLong as exc:
+                raise self._held(exc.paused, path, query) from None
             except httpx.TimeoutException as exc:
                 raise TaoswapError(0, "TIMEOUT", f"no answer within {self._timeout} seconds", None, self._url(path, query)) from exc
             except _RETRIED as exc:
@@ -330,6 +341,12 @@ class Taoswap:
                 raise error
             _sleep(wait)
             attempt += 1
+
+    def _held(self, paused: float, path: str, query: dict[str, str]) -> TaoswapError:
+        """A request refused because a 429 holds the client longer than it waits."""
+        seconds = math.ceil(paused)
+        message = f"the API asked this client to wait {seconds} more seconds, so the request was not sent"
+        return TaoswapError(0, "RATE_LIMITED", message, None, self._url(path, query), float(seconds))
 
     def _retry_delay(self, error: TaoswapError, attempt: int) -> float | None:
         if attempt >= self._max_retries:

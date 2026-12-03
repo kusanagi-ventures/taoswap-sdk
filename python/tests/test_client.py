@@ -236,6 +236,35 @@ def test_429s_of_requests_in_flight_together_count_once() -> None:
     assert client._pacer.paused_for() <= 1.0
 
 
+def test_a_long_retry_after_fails_the_request_already_waiting_for_its_turn() -> None:
+    answers = iter(
+        [httpx.Response(429, headers={"Retry-After": "2"}, json=envelope("RATE_LIMITED", "banned")), httpx.Response(200, json={})]
+    )
+    lock = threading.Lock()
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        with lock:
+            answer = next(answers)
+        if answer.status_code == 429:
+            time.sleep(0.1)  # long enough for the other request to wait for its turn, 0.25 s after this one
+        return answer
+
+    def call(_: int) -> str:
+        try:
+            client.trades()
+        except taoswap.TaoswapError as error:
+            return f"{error.status} {error.code}"
+        return "sent"
+
+    client, seen = make(handler, requests_per_second=4.0, max_retry_wait=0.1)
+    started = time.monotonic()
+    with ThreadPoolExecutor(2) as pool:
+        outcomes = sorted(pool.map(call, range(2)))
+    assert outcomes == ["0 RATE_LIMITED", "429 RATE_LIMITED"]
+    assert len(seen) == 1, "the waiting request was not sent"
+    assert time.monotonic() - started < 1.0, "it did not sleep through the API's 2 seconds"
+
+
 def test_timeout_and_network_failures_raise_taoswap_errors_with_their_cause(clock: FakeClock) -> None:
     def timeout(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("timed out", request=request)
