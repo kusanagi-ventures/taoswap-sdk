@@ -76,6 +76,7 @@ function files(folder) {
 
 /** Whether two package tarballs in `work` hold the same files, byte for byte, whatever their compression. */
 export function sameTarballFiles(work, a, b) {
+  if (join(work, a) === join(work, b)) throw new Error(`${a} would be compared with itself`);
   const unpack = (tarball, into) => {
     mkdirSync(join(work, into), { recursive: true });
     execFileSync("tar", ["-xzf", join(work, tarball), "-C", join(work, into)]);
@@ -125,8 +126,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
           integrity: dist["dist.integrity"],
           localIntegrity: local.integrity,
           sameFiles: () => {
-            const [published] = npm("pack", spec, "--pack-destination", work, "--json", fresh);
-            return sameTarballFiles(work, local.filename, published.filename);
+            // npm names both tarballs taoswap-<version>.tgz: in one folder, the published one would replace the local one.
+            mkdirSync(join(work, "published"));
+            const [published] = npm("pack", spec, "--pack-destination", join(work, "published"), "--json", fresh);
+            return sameTarballFiles(work, local.filename, join("published", published.filename));
           },
         });
       } finally {
