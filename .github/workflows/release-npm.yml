@@ -78,7 +78,8 @@ jobs:
           path: package
       - name: Publish with provenance
         env:
-          TARBALL: package/${{ needs.build.outputs.tarball }}
+          # Without "./", npm reads package/<file>.tgz as the GitHub repository package/<file>.tgz.
+          TARBALL: ./package/${{ needs.build.outputs.tarball }}
         run: npm publish "$TARBALL" --provenance --access public
 
   mcp-registry:
