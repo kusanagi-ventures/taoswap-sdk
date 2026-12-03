@@ -111,7 +111,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Subnet price candles",
       operation: "/subnet-price-history/",
       description:
-        "OHLCV candles of one subnet's alpha price from GET /subnet-price-history/: open, high, low and close in TAO per alpha, volume in TAO, oldest first, each starting at `time` in UNIX seconds. Daily candles by default, the last 30. With from or to and no limit, the API answers at most 365 daily candles, or 720 at most minute widths: pass limit, up to 10,000, for a longer window.",
+        "OHLCV candles of one subnet's alpha price from GET /subnet-price-history/: open, high, low and close in TAO per alpha, volume in TAO, oldest first, each starting at `time` in UNIX seconds. Daily candles by default, the last 30; with from, the first ones from it. With from or to and no limit, the API answers at most 365 daily candles, or 720 at most minute widths: pass limit, up to 10,000, for a longer window.",
       input: z.strictObject({
         netuid,
         resolution: choices(operations, "/subnet-price-history/", "resolution")
@@ -124,7 +124,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
           .max(10000)
           .optional()
           .describe(
-            "Most recent candles to return: 30 by default, or the API's own default (365 daily, 720 at minute widths) when from or to is given.",
+            "Candles to return, the newest, or the oldest from `from` when it is given: 30 by default, or the API's own default (365 daily, 720 at minute widths) when from or to is given.",
           ),
         from: z
           .string()
@@ -141,7 +141,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
           from: a.from,
           to: a.to,
         },
-        shape: { listKey: "results", keepLast: true },
+        shape: { listKey: "results", keepLast: a.from === undefined },
       }),
     }),
     define({

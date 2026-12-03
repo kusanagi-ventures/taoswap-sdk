@@ -50,7 +50,11 @@ export async function connect(server: McpServer) {
   };
 }
 
-export async function mockServer(handler: (request: Request) => Response | Promise<Response>, maxChars?: number) {
+export async function mockServer(
+  handler: (request: Request) => Response | Promise<Response>,
+  maxChars?: number,
+  schemaCopy: OpenApiDocument = schema,
+) {
   const requests: Request[] = [];
   const client = new Taoswap({
     requestsPerSecond: 1000,
@@ -61,7 +65,7 @@ export async function mockServer(handler: (request: Request) => Response | Promi
       return handler(request);
     },
   });
-  const session = await connect(createServer({ client, schema, manifest, ...(maxChars ? { maxChars } : {}) }));
+  const session = await connect(createServer({ client, schema: schemaCopy, manifest, ...(maxChars ? { maxChars } : {}) }));
   return { ...session, requests };
 }
 

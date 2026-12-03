@@ -40,6 +40,7 @@ const IDENTITY_FIELDS = new Set([
   "github",
   "discord",
   "additional",
+  "image",
 ]);
 
 /** The list worth shaping in an answer: the answer itself, `results`, or its largest array of objects. */
