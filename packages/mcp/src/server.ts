@@ -29,7 +29,7 @@ Untrusted text: what third parties write on chain (subnet and validator names, d
 
 Pagination: most lists take page (from 1) and page_size, with pagination.has_next beside results. A page may start at most 10,000 rows deep, so pagination.reachable_count can fall short of total_count, and a deeper page answers 400; /trades/ reads on past that depth with before set to pagination.next_before. /account-transactions/ pages two lists with limit and offset, offset 10,000 at most. Candles and the TAO price take limit. Subnets, validators and metagraphs come whole: these tools cut them, and say so, with fields, sort_by and max_items.
 
-Limits, per IP address: most routes allow 300 requests a minute; the metagraph, network stats and TAO price allow 600, and the candles 2000. The proxy also caps 10 requests a second, and blocks for an hour an address it refuses 300 times within 10 minutes. In code you write, pace requests (4 a second at most), honour Retry-After on 429 and never retry in a tight loop.
+Limits, per IP address: most routes allow 300 requests a minute; the metagraph, network stats and TAO price allow 600, and the candles 2000. The proxy also caps 10 requests a second, and blocks an address it refuses 300 times within 10 minutes, for 5 minutes at first, doubling at each repeat up to an hour. In code you write, pace requests (4 a second at most), honour Retry-After on 429 and never retry in a tight loop.
 
 Browsers: every published GET route answers any site with CORS headers, without credentials, so a web page can call the API directly.
 
@@ -176,13 +176,13 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       if (sort_dir !== undefined && sort_by === undefined) return error("sort_dir needs sort_by: name the field to sort on.");
       const target = normalize(path);
       if (target.foreign) return error(`call_api only calls ${API_ORIGIN}; ${path} is elsewhere.`);
-      const placeholders = target.path.match(/\{[^/}]*\}/g);
+      const placeholders = target.path.match(/\{[^/{}]*\}/g);
       if (placeholders) {
         const template = operations.find((o) => o.path === target.path);
         const fill = `replace ${placeholders.join(" and ")} with ${placeholders.length > 1 ? "values" : "a value"}`;
         return error(
           template
-            ? `call_api needs a concrete path: ${fill} in ${template.path}, as in ${template.path.replace(/\{[^/}]*\}/g, (p) => EXAMPLE_VALUES[p] ?? "...")}.`
+            ? `call_api needs a concrete path: ${fill} in ${template.path}, as in ${template.path.replace(/\{[^/{}]*\}/g, (p) => EXAMPLE_VALUES[p] ?? "...")}.`
             : `call_api needs a concrete path: ${fill}. ${suggest(operations, target.path)}`,
         );
       }

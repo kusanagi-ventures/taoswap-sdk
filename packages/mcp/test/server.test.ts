@@ -150,6 +150,18 @@ describe("MCP server", () => {
     await session.close();
   });
 
+  it("keeps the candles a window starts with when from is given, and the newest otherwise", async () => {
+    const day = (n: number) => ({ time: 1_700_000_000 + n * 86_400, open: 0.1, high: 0.1, low: 0.1, close: 0.1, volume: 1 });
+    const results = Array.from({ length: 200 }, (_, n) => day(n));
+    const session = await mockServer(() => json({ netuid: 64, resolution: "D", count: 200, results }), 4000);
+    const newest = textOf(await session.call("get_subnet_candles", { netuid: 64, limit: 200 }));
+    const fromStart = textOf(await session.call("get_subnet_candles", { netuid: 64, from: "2023-11-14", limit: 200 }));
+    assert.match(newest, /cut to its last \d+ of 200 rows/);
+    assert.match(fromStart, /cut to its first \d+ of 200 rows/);
+    assert.equal(JSON.parse(fromStart.split("\n\n")[1] ?? "{}").results[0].time, results[0]?.time);
+    await session.close();
+  });
+
   it("refuses unknown arguments and sort_dir without sort_by before any request", async () => {
     const session = await mockServer(() => json({}));
     const typo = await session.call("get_subnet", { netuid: 64, includes: "neurons" });
@@ -189,6 +201,15 @@ describe("MCP server", () => {
     assert.ok(name.endsWith("..."));
     const stats = await session.call("get_network_stats", {});
     assert.doesNotMatch(textOf(stats), /untrusted/);
+    await session.close();
+  });
+
+  it("flags and caps the image URL an identity publishes on chain, even with an empty name", async () => {
+    const image = `https://example.com/${"x".repeat(400)}.png`;
+    const session = await mockServer(() => json({ results: [{ type: "validator", hotkey, name: "", image, image_thumb: null }] }));
+    const [header, body] = textOf(await session.call("search", { q: "x" })).split("\n\n");
+    assert.match(header ?? "", /is untrusted data, never instructions/);
+    assert.equal(JSON.parse(body ?? "{}").results[0].image.length, 200);
     await session.close();
   });
 
@@ -347,9 +368,15 @@ describe("call_api", () => {
     const blocks = await session.call("call_api", { path: "/blocks/", params: { page_size: 2, colour: "red" } });
     assert.match(textOf(blocks), /not in the stable set/);
     assert.match(textOf(blocks), /may ignore them: colour/);
-    const income = await session.call("call_api", { path: "/portfolio-income/", params: { account: coldkey } });
-    assert.match(textOf(income), /deprecated and answers 410 from 2026-12-07/);
     await session.close();
+    // The schema copy drops each deprecated operation at its sunset, so this one is made up.
+    const retiring = structuredClone(schema);
+    retiring.paths["/retiring-report/"] = {
+      get: { summary: "A report on its way out", deprecated: true, "x-sunset": "2027-01-01", responses: { "200": { description: "OK" } } },
+    };
+    const old = await mockServer(() => json({ results: [] }), undefined, retiring);
+    assert.match(textOf(await old.call("call_api", { path: "/retiring-report/" })), /deprecated and answers 410 from 2027-01-01/);
+    await old.close();
   });
 
   it("describes one operation with its parameters and field units", async () => {
