@@ -301,7 +301,7 @@ export interface paths {
         };
         /**
          * One coldkey's under-performing delegations
-         * @description One coldkey's stake on hotkeys that are miners rather than validators on their subnet, which earn no validator dividends: per delegation, the alpha amount, its value in TAO, the subnet's average validator APY in percent and the TAO it forgoes per day.
+         * @description One coldkey's stake on hotkeys that are miners rather than validators on their subnet, which earn no validator dividends: per delegation, the alpha amount, its value in TAO, the subnet's validator APR and APY averaged by stake, in percent, and the TAO it forgoes per day at that APR.
          *
          *     **Rate limit**: 600 requests per minute per IP (scope `anon`).
          */
@@ -840,7 +840,7 @@ export interface paths {
          * Claim testnet TAO
          * @description Sends test TAO on the Bittensor testnet. A claim is either signed by a mainnet wallet holding TAO, free or staked, or made from the faucet page without a wallet: a fixed amount, one claim per IP and per address a day (per browser and per address every `open.event_window_seconds` while an event is on), within a daily budget of its own. A claim over the signer, IP, browser, address or daily cap answers 429 `FAUCET_COOLDOWN`, one over the budget for claims without a wallet 429 `FAUCET_OPEN_EXHAUSTED`, and one made while another claim is in flight 429 `FAUCET_BUSY`.
          *
-         *     **Rate limit**: 3 requests per minute per IP (scope `faucet`).
+         *     **Rate limit**: 30 requests per minute per IP (scope `faucet_event`).
          */
         post: operations["testnet_faucet_create"];
         delete?: never;
@@ -858,7 +858,7 @@ export interface paths {
         };
         /**
          * Stake legs, newest first
-         * @description Buys and sells of alpha against every subnet's pool, one row per leg, newest first, over the whole history unless dates are given. A swap, move or transfer between subnets shows as its two legs, a sell on the origin and a buy on the destination; a move within one subnet is left out. With `netuid`, only the subnet now registered there, unless `previous_subnets` is set. Page numbers reach 10,000 rows deep, then `before` set to `pagination.next_before` reads on. Here `date_to` is exclusive.
+         * @description Buys and sells of alpha against every subnet's pool, one row per leg, newest first, over the whole history unless dates are given. A swap, move or transfer between subnets shows as its two legs, a sell on the origin and a buy on the destination; a move within one subnet is left out unless `moves` or `side=move` asks for it. With `netuid`, only the subnet now registered there, unless `previous_subnets` is set. Page numbers reach 10,000 rows deep, then `before` set to `pagination.next_before` reads on. Here `date_to` is exclusive.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          *
@@ -1205,6 +1205,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/miner-rewards/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What every subnet paid its miners over one day
+         * @description One UTC day of each subnet's miner rewards, summed from its epochs' `IncentiveAlphaEmittedToMiners` events: what its participants received in alpha and in TAO at the day's EMA price, the owner's hotkeys left out, the entries and accounts paid, and the ten best paid entries with the rank of their account, never an address. Fee, slots and entries are read when the day is sealed, shortly after it ends. `totals` add the miners' pay since 2023-10-15 and since the year's start, read from the events from `read_from` on and estimated from the daily subnet snapshots before.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         *
+         *     **Stable**: the operation and its fields leave only after 180 days of notice.
+         */
+        get: operations["v1_miner_rewards_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/multisig-operations/": {
         parameters: {
             query?: never;
@@ -1214,7 +1238,7 @@ export interface paths {
         };
         /**
          * Multisig operations, newest activity first
-         * @description Operations of every multisig, or of one, from their opening approval to their execution or cancellation, with the call they run once it was read: the call whose hash is the operation's when it opened from block 8,714,635 on, and maybe one no hash proved when it opened below (see `call`). Read from final blocks, a few minutes behind the head. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles. Page-number pagination without totals.
+         * @description Operations of every multisig, or of one, from their opening approval to their execution or cancellation, with the call they run once it was read: the call whose hash is the operation's when it opened from block 8,714,635 on, and maybe one no hash proved when it opened below (see `call`). Read from final blocks, a few minutes behind the head, up to `as_of`. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles. Page-number pagination without totals.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -1236,7 +1260,7 @@ export interface paths {
         };
         /**
          * Multisig accounts, newest activity first
-         * @description Every multisig that emitted an event of the Multisig pallet, with how many operations it opened, and its members and threshold (which the chain keeps nowhere else) once a call whose signer set derives its address was read. Read from final blocks, a few minutes behind the head. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles. Page-number pagination without totals.
+         * @description Every multisig that emitted an event of the Multisig pallet, with how many operations it opened, and its members and threshold (which the chain keeps nowhere else) once a call whose signer set derives its address was read. Read from final blocks, a few minutes behind the head, up to `as_of`. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles. Page-number pagination without totals.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -1258,7 +1282,7 @@ export interface paths {
         };
         /**
          * One multisig account
-         * @description The account, its signer set once proven, and its latest 50 operations, newest activity first. Read from final blocks, a few minutes behind the head. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles.
+         * @description The account, its signer set once proven, and its latest 50 operations, newest activity first. Read from final blocks, a few minutes behind the head, up to `as_of`. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -3096,6 +3120,8 @@ export interface components {
             phase: string | null;
             /** @description The event attributes as a JSON-ENCODED STRING, not an object. Parse it client-side. */
             data: string | null;
+            /** @description The name of the dispatch error the event carries, alone or in a failed result. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when it carries none, or when the error cannot be named. */
+            error_name: string | null;
             /**
              * Format: double
              * @description TAO in USD at the block time: the hour holding it, else the closest hour before, and before the hourly series starts (February 2024) the day's close. Null without a price.
@@ -3128,6 +3154,8 @@ export interface components {
             phase: string | null;
             /** @description The event attributes as a JSON-ENCODED STRING, not an object. Parse it client-side. */
             data: string | null;
+            /** @description The name of the dispatch error the event carries, alone or in a failed result. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when it carries none, or when the error cannot be named. */
+            error_name: string | null;
         };
         /** @description A bare object, no envelope: every category is present, zero-filled. */
         ExtrinsicCounts: {
@@ -3173,6 +3201,8 @@ export interface components {
             signer: string | null;
             /** @description False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
             success: boolean;
+            /** @description The name of the error that made `success` false. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when `success` is true, or when the error cannot be named. */
+            error_name: string | null;
             /** @description In rao. The fee the extrinsic paid, as its fee events report it. Null when none was charged, as on an inherent. */
             fee_rao: number | null;
             /**
@@ -3240,6 +3270,8 @@ export interface components {
             signer: string | null;
             /** @description False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
             success: boolean;
+            /** @description The name of the error that made `success` false. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when `success` is true, or when the error cannot be named. */
+            error_name: string | null;
             /** @description In rao. The fee the extrinsic paid, as its fee events report it. Null when none was charged, as on an inherent. */
             fee_rao: number | null;
             /**
@@ -3394,6 +3426,8 @@ export interface components {
             signer: string | null;
             /** @description False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
             success: boolean;
+            /** @description The name of the error that made `success` false. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when `success` is true, or when the error cannot be named. */
+            error_name: string | null;
             /** @description In rao. The fee the extrinsic paid, as its fee events report it. Null when none was charged, as on an inherent. */
             fee_rao: number | null;
             /**
@@ -3457,6 +3491,8 @@ export interface components {
             signer: string | null;
             /** @description False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
             success: boolean;
+            /** @description The name of the error that made `success` false. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when `success` is true, or when the error cannot be named. */
+            error_name: string | null;
             /** @description In rao. The fee the extrinsic paid, as its fee events report it. Null when none was charged, as on an inherent. */
             fee_rao: number | null;
             /**
@@ -3940,12 +3976,17 @@ export interface components {
             alpha_tao_value: number;
             /**
              * Format: double
-             * @description Mean APY of the subnet's validators. 0 when the subnet has no APY row yet.
+             * @description Percent: the 7-day APR of the subnet's validators, not compounded, averaged by stake. 0 while none of them has a 7-day rate.
+             */
+            avg_validator_apr: number;
+            /**
+             * Format: double
+             * @description Percent: the same average of their 7-day APY, compounded per epoch. 0 while none of them has a 7-day rate.
              */
             avg_validator_apy: number;
             /**
              * Format: double
-             * @description What this delegation forgoes per day against the subnet average.
+             * @description In TAO. What this delegation forgoes per day: `alpha_tao_value` × `avg_validator_apr` / 100 / 365.
              */
             estimated_daily_loss_tao: number;
         };
@@ -4222,6 +4263,128 @@ export interface components {
              */
             price: number;
         };
+        MinerRewards: {
+            /**
+             * Format: date
+             * @description The UTC day served.
+             */
+            date: string;
+            /**
+             * Format: date-time
+             * @description When the day was sealed.
+             */
+            read_at: string;
+            /** @description The day's last block. */
+            block: number;
+            /**
+             * Format: double
+             * @description TAO in USD, the day's close.
+             */
+            tao_usd: number | null;
+            totals: components["schemas"]["MinerRewardsTotals"];
+            /** @description Every subnet with a row for the day, by netuid. */
+            subnets: components["schemas"]["MinerRewardsSubnet"][];
+        };
+        MinerRewardsEntry: {
+            uid: number;
+            /**
+             * Format: double
+             * @description In TAO. What the entry received over the day, at `price_tao`.
+             */
+            tao: number | null;
+            /** @description Rank of the entry's account among the subnet's paid accounts, 1 for the best paid. No address is served. */
+            account: number;
+        };
+        MinerRewardsLinks: {
+            site: string | null;
+            github: string | null;
+            discord: string | null;
+            /** @description X handle without the @, from Taoswap's curation: the chain identity has no such field. */
+            x: string | null;
+        };
+        MinerRewardsSubnet: {
+            netuid: number;
+            /** @description The name the owner's on-chain identity gives the subnet, else the chain's default name for the netuid. Null for a past occupant. */
+            name: string | null;
+            /**
+             * Format: date
+             * @description The UTC day its current occupant registered. Null for a past occupant.
+             */
+            registered_at: string | null;
+            logo_url: string | null;
+            description: string | null;
+            links: components["schemas"]["MinerRewardsLinks"];
+            /**
+             * Format: double
+             * @description In TAO. The registration fee when the day was sealed. Null on a day filled in later.
+             */
+            entry_fee_tao: number | null;
+            /** @description The uids the subnet allows (`MaxAllowedUids`), registered or not. */
+            slots: number | null;
+            /** @description The uids registered when the day was sealed. */
+            registered: number | null;
+            /** @description Registered uids the owner does not hold, less the validators that earn no incentive. */
+            entries: number | null;
+            /** @description Entries whose miner incentive over the day is above 0. */
+            entries_paid: number | null;
+            /** @description Distinct coldkeys behind the paid entries. */
+            accounts_paid: number | null;
+            /**
+             * Format: double
+             * @description In alpha. The miner incentive the epochs of the day paid, the owner's hotkeys left out.
+             */
+            rewards_alpha: number | null;
+            /**
+             * Format: double
+             * @description In TAO per alpha. The chain's EMA price at the day's snapshot, else the pool's reserve ratio.
+             */
+            price_tao: number | null;
+            /**
+             * Format: double
+             * @description In TAO. `rewards_alpha` at `price_tao`.
+             */
+            rewards_tao: number | null;
+            /**
+             * Format: double
+             * @description From 0 to 1. The best paid account's part of `rewards_alpha`.
+             */
+            top_account_share: number | null;
+            /** @description The ten best paid entries, the best first. */
+            top_entries: components["schemas"]["MinerRewardsEntry"][] | null;
+            /** @description Epochs of the day counted. */
+            epochs: number;
+        };
+        MinerRewardsTotals: {
+            /**
+             * Format: date
+             * @description The windows' last day, the day served.
+             */
+            through: string;
+            /**
+             * Format: date
+             * @description The first day read from the epochs' events; the days before are estimated from the daily subnet snapshots.
+             */
+            read_from: string | null;
+            since_start: components["schemas"]["MinerRewardsWindow"];
+            this_year: components["schemas"]["MinerRewardsWindow"];
+        };
+        MinerRewardsWindow: {
+            /**
+             * Format: date
+             * @description The window's first day.
+             */
+            from: string;
+            /**
+             * Format: double
+             * @description In TAO. What the miners were paid from `from` to `through`.
+             */
+            tao: number;
+            /**
+             * Format: double
+             * @description In USD, each day at that day's TAO price.
+             */
+            usd: number;
+        };
         /**
          * @description * `legacy` - legacy
          *     * `safe` - safe
@@ -4258,6 +4421,8 @@ export interface components {
             open_count: number;
             /** @description Its latest 50 operations, newest activity first; `/v1/multisig-operations/` pages further. */
             operations: components["schemas"]["MultisigOperationRow"][];
+            /** @description How far the index was read; null before its first run. */
+            as_of: components["schemas"]["MultisigAsOf"] | null;
         };
         /** @description One multisig account, with the signer set that derives its address once a call naming it was read. */
         MultisigAccountRow: {
@@ -4287,6 +4452,15 @@ export interface components {
             operations_count: number;
             /** @description Operations still open at the last final block folded. */
             open_count: number;
+        };
+        MultisigAsOf: {
+            /** @description The last block the index was read up to: what a later one holds may still be missing. */
+            block: number;
+            /**
+             * Format: date-time
+             * @description Its time, UTC; null when not known.
+             */
+            at: string | null;
         };
         /**
          * @description The call an operation runs, as the indexer decoded it: the one whose hash, as the decoder states it, is the operation's
@@ -4352,6 +4526,8 @@ export interface components {
             closed_by: string | null;
             /** @description A failed call's dispatch error, as `MultisigExecuted.result.Err` carried it. */
             error: unknown;
+            /** @description The name of `error`. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null without an error, or when it cannot be named. */
+            error_name: string | null;
             /** @description The latest block that touched it, which orders the lists. */
             last_block: number;
         };
@@ -4885,16 +5061,20 @@ export interface components {
             pagination: components["schemas"]["ExtrinsicPagination"];
         };
         PaginatedMultisigAccount: {
-            /** @description This page's rows, in the order the operation states. */
+            /** @description This page's accounts, newest activity first. */
             results: components["schemas"]["MultisigAccountRow"][];
             /** @description Where this page sits in the list, and whether another follows. */
             pagination: components["schemas"]["EventPagination"];
+            /** @description How far the index was read; null before its first run. */
+            as_of: components["schemas"]["MultisigAsOf"] | null;
         };
         PaginatedMultisigOperation: {
-            /** @description This page's rows, in the order the operation states. */
+            /** @description This page's operations, newest activity first. */
             results: components["schemas"]["MultisigOperationRow"][];
             /** @description Where this page sits in the list, and whether another follows. */
             pagination: components["schemas"]["EventPagination"];
+            /** @description How far the index was read; null before its first run. */
+            as_of: components["schemas"]["MultisigAsOf"] | null;
         };
         /** @description One page of an account's extrinsics before Finney, newest first, with the chain's coverage. */
         PaginatedPreFinneyExtrinsic: {
@@ -5909,6 +6089,8 @@ export interface components {
             params: components["schemas"]["ExtrinsicParams"] | null;
             /** @description True when `Utility.ItemCompleted` closed it, false on `ItemFailed` or the `BatchInterrupted` it caused. Null after an interruption, and in a `batch_all` that rolled back. */
             success: boolean | null;
+            /** @description Why it failed, named as the extrinsic's `error_name` is. Null unless `success` is false, or when the error cannot be named. */
+            error_name: string | null;
             /** @description The sub-call's own decoded arguments. Detail route only, like the top-level `call_args`. */
             call_args?: components["schemas"]["CallArg"][];
         };
@@ -5942,8 +6124,28 @@ export interface components {
              * @description Percent of all delegated alpha on the subnet, rounded to 5 decimals.
              */
             stake_percent: number;
-            /** @description `/v2/` only. Position by `alpha_root_tao` across all the subnet's delegations, 1 the largest. */
-            rank?: number;
+            /** @description `/v2/` only. Position by `alpha_root_tao` across all the subnet's delegations, or its coldkeys when grouped, 1 the largest; null for a coldkey that no longer holds, listed by a `net_flow_*` sort alone. */
+            rank?: number | null;
+            /**
+             * Format: double
+             * @description `/v2/` with `group_by=coldkey` only. In TAO. What the coldkey bought on this subnet less what it sold there over the last 24 hours, up to 5 minutes old: the trades `/trades/` serves, so no move or transfer within the subnet. 0 without any, null until first computed.
+             */
+            net_flow_24h?: number | null;
+            /**
+             * Format: double
+             * @description `/v2/` with `group_by=coldkey` only. In TAO. What the coldkey bought on this subnet less what it sold there over the last 7 days, up to 5 minutes old: the trades `/trades/` serves, so no move or transfer within the subnet. 0 without any, null until first computed.
+             */
+            net_flow_7d?: number | null;
+            /**
+             * Format: double
+             * @description `/v2/` with `group_by=coldkey` only. In TAO. What the coldkey bought on this subnet less what it sold there over the last 30 days, up to 5 minutes old: the trades `/trades/` serves, so no move or transfer within the subnet. 0 without any, null until first computed.
+             */
+            net_flow_30d?: number | null;
+            /**
+             * Format: double
+             * @description `/v2/` with `group_by=coldkey` only. In TAO. What the coldkey bought on this subnet less what it sold there over the last 90 days, up to 5 minutes old: the trades `/trades/` serves, so no move or transfer within the subnet. 0 without any, null until first computed.
+             */
+            net_flow_90d?: number | null;
         };
         /** @description Deregistration risk. Null on root and on destroyed subnets. */
         SubnetDereg: {
@@ -7922,7 +8124,7 @@ export interface components {
             voters: components["schemas"]["WeightVoter"][];
         };
         /**
-         * @description The filters the page applied, echoed back; `coldkey`, `hotkey`, `success` and `before` are not. The four optional keys are
+         * @description The filters the page applied, echoed back; `coldkey`, `hotkey`, `success` and `before` are not. The five optional keys are
          *     absent when the window is empty, and a value that could not be used reads back as null.
          */
         TradeFilters: {
@@ -7939,12 +8141,13 @@ export interface components {
              */
             date_to: string;
             /**
-             * @description The `side` filter as applied; null when none was sent or it was neither `buy` nor `sell`.
+             * @description The `side` filter as applied; null when none was sent or it was none of `buy`, `sell` and `move`.
              *
              *     * `buy` - buy
              *     * `sell` - sell
+             *     * `move` - move
              */
-            side: (components["schemas"]["SideEnum"] | components["schemas"]["NullEnum"]) | null;
+            side: (components["schemas"]["TradeFiltersSideEnum"] | components["schemas"]["NullEnum"]) | null;
             /** @description In rao. The lower bound applied to `tao_rao`. */
             min_value_rao?: number | null;
             /** @description In rao. The upper bound applied to `tao_rao`. */
@@ -7953,7 +8156,16 @@ export interface components {
             operation?: string | null;
             /** @description The validator filter, as sent. */
             validator?: string | null;
+            /** @description Whether `moves=true` was sent. */
+            moves?: boolean;
         };
+        /**
+         * @description * `buy` - buy
+         *     * `sell` - sell
+         *     * `move` - move
+         * @enum {string}
+         */
+        TradeFiltersSideEnum: "buy" | "sell" | "move";
         /**
          * @description * `add` - add
          *     * `remove` - remove
@@ -7982,7 +8194,10 @@ export interface components {
             /** @description Cursor for the next page, `{block}-{id}`. Pass it back as `?before=`. Null at the end. */
             next_before: string | null;
         };
-        /** @description One buy or sell of alpha against a subnet's pool. A swap, move or transfer between subnets makes two rows, its sell and its buy. */
+        /**
+         * @description One buy or sell of alpha against a subnet's pool. A swap, move or transfer between subnets makes two rows, its sell and its buy;
+         *     under `moves` or `side=move`, a move within one subnet onto or off the scope's hotkeys makes one, with no pool trade.
+         */
         TradeRow: {
             block: number;
             /**
@@ -7997,7 +8212,7 @@ export interface components {
             /** @description Whether the extrinsic carrying the leg succeeded. */
             success: boolean | null;
             /**
-             * @description Direction against TAO: `buy` puts TAO into a pool, `sell` takes it out.
+             * @description Direction against TAO: `buy` puts TAO into a pool, `sell` takes it out. On a move within one subnet, onto the scope or off it.
              *
              *     * `buy` - buy
              *     * `sell` - sell
@@ -8007,18 +8222,20 @@ export interface components {
             netuid: number;
             /** @description The other pool of a `move`, `swap` or `transfer`, else null. */
             counterparty_netuid: number | null;
+            /** @description The other hotkey of a move within one subnet, served under `moves` or `side=move`: where the alpha came from on a `buy`, where it went on a `sell`. Null on every other row. */
+            counterparty_hotkey: string | null;
             /** @description The coldkey whose stake the leg changed: on the buy leg of a transfer, the recipient. */
             coldkey: string;
             /** @description The hotkey the alpha landed on, for a buy, or left, for a sell. */
             hotkey: string | null;
-            /** @description In rao. The TAO paid into the pool on a buy, fee included, or received from it on a sell. */
+            /** @description In rao. The TAO paid into the pool on a buy, fee included, or received from it on a sell; on a move within one subnet, the alpha's value. */
             tao_rao: number;
             /** @description In alpha rao. The alpha received on a buy; on a sell, the alpha swapped net of the pool fee, so the seller parted with slightly more. */
             alpha: number | null;
             /** @description In rao per whole alpha: `tao_rao` times 10⁹ over `alpha`, rounded down. On a sell it divides by the net alpha, so it reads about the pool fee high. Null when `alpha` is zero or unknown. */
             unit_price_rao: number | null;
             /**
-             * @description `add` or `remove` on a plain leg; `swap`, `move` or `transfer` on a leg of a cross-subnet one.
+             * @description `add` or `remove` on a plain leg; `swap`, `move` or `transfer` on a leg of a cross-subnet one, and `move` on a move within one subnet.
              *
              *     * `add` - add
              *     * `remove` - remove
@@ -8414,6 +8631,10 @@ export interface components {
             total_stake_alpha: string;
             /** @description In TAO, as a decimal string. `total_stake_root` plus `total_stake_alpha`. */
             total_stake: string;
+            /** @description In TAO, as a decimal string. The same alpha at its subnet's spot price. */
+            total_stake_alpha_spot?: string;
+            /** @description In TAO, as a decimal string. `total_stake_root` plus `total_stake_alpha_spot`. */
+            total_stake_spot?: string;
             /** @description In TAO, as a decimal string. `total_stake_root` times the network's TAO weight. */
             root_weight: string;
             /** @description Percent, as a decimal string: the share of the total stake of every listed validator. */
@@ -8468,7 +8689,7 @@ export interface components {
         ValidatorHistoryRow: {
             /**
              * Format: date
-             * @description The UTC day; today's row is refreshed during the day.
+             * @description The UTC day; today's row holds the validator list's live totals, refreshed every 5 minutes.
              */
             date: string;
             /**
@@ -8809,6 +9030,10 @@ export interface components {
             total_stake_alpha: string;
             /** @description In TAO, as a decimal string. `total_stake_root` plus `total_stake_alpha`. */
             total_stake: string;
+            /** @description In TAO, as a decimal string. The same alpha at its subnet's spot price. */
+            total_stake_alpha_spot?: string;
+            /** @description In TAO, as a decimal string. `total_stake_root` plus `total_stake_alpha_spot`. */
+            total_stake_spot?: string;
             /** @description In TAO, as a decimal string. `total_stake_root` times the network's TAO weight. */
             root_weight: string;
             /** @description Percent, as a decimal string: the share of the total stake of every listed validator. */
@@ -10464,8 +10689,8 @@ export interface operations {
                 parents?: boolean;
                 /** @description Filter delegators on account or validator hotkey. `/v2/` only. */
                 search?: string;
-                /** @description Delegator sort column. `/v2/` only; an unknown value falls back to the default. Default `alpha_root_tao`. */
-                sort_by?: "account" | "alpha_raw_tao" | "alpha_root_tao" | "stake_percent" | "validator_hotkey";
+                /** @description Delegator sort column. `/v2/` only; an unknown value falls back to the default. With `group_by=coldkey`, `net_flow_*` lists every coldkey whose net flow over that window is not zero, those that sold everything included. Default `alpha_root_tao`. */
+                sort_by?: "account" | "alpha_raw_tao" | "alpha_root_tao" | "net_flow_24h" | "net_flow_30d" | "net_flow_7d" | "net_flow_90d" | "stake_percent" | "validator_hotkey";
                 /** @description Sort direction. Default `desc`. `/v2/` only. */
                 sort_dir?: "asc" | "desc";
             };
@@ -10889,7 +11114,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Rate limit exceeded (3/minute, per IP). `Retry-After` carries the seconds to wait. */
+            /** @description Rate limit exceeded (30/minute, per IP). `Retry-After` carries the seconds to wait. */
             429: {
                 headers: {
                     /** @description Seconds before the next request is accepted. */
@@ -10937,6 +11162,8 @@ export interface operations {
                 max_value_rao?: number;
                 /** @description Lower bound on the leg's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, with no `netuid`, `coldkey`, `hotkey` or `validator`, without a `date_from` at most 90 days back. */
                 min_value_rao?: number;
+                /** @description With `hotkey` or `validator`, also the moves within one subnet that carry stake onto the scope's hotkeys, as a `buy`, or off them, as a `sell`, naming the other hotkey in `counterparty_hotkey`. Ignored under `side=buy` or `sell`. Only the literal `true` enables it; without a scope it is a 400. */
+                moves?: boolean;
                 /** @description Filter to one subnet. 0 is root, a real subnet. 400 when not an integer. */
                 netuid?: number;
                 /** @description `wrapped` keeps only the legs of a swap, move or transfer of stake; `plain` keeps the others, buys and sells where TAO entered or left the pool. A move or transfer within one subnet counts as `wrapped`, and an add_stake inside a batch, with no such wrapper, as `plain`. 400 on any other value. */
@@ -10947,8 +11174,8 @@ export interface operations {
                 page_size?: number;
                 /** @description With `netuid`, also the legs of the subnets that held this netuid before the one registered there now, as the extrinsics of a netuid are. Only the literal `true` enables it. */
                 previous_subnets?: boolean;
-                /** @description Direction against TAO. Any other value is ignored and echoes back as null. */
-                side?: "buy" | "sell";
+                /** @description Direction against TAO, or `move` for the moves within one subnet that carry stake onto or off the `hotkey` or `validator` scope, alone. Any other value is ignored and echoes back as null; `move` without a scope is a 400. */
+                side?: "buy" | "move" | "sell";
                 /** @description Keep only legs whose extrinsic succeeded, or only those the chain rejected. 400 on any other value. */
                 success?: "false" | "true";
                 /** @description Filter to one validator's legs. Capped at offset 1000; use `before` past that. */
@@ -11840,6 +12067,58 @@ export interface operations {
             };
         };
     };
+    v1_miner_rewards_list: {
+        parameters: {
+            query?: {
+                /** @description A sealed UTC day, `YYYY-MM-DD`. Default: the latest sealed day. 400 on any other spelling, 404 for a day not sealed. */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every subnet's miner rewards over the day, with the totals to that day. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MinerRewards"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `RESOURCE_NOT_FOUND`. Carries `Cache-Control: public, max-age=15`, short because a new block or extrinsic is indexed up to a minute late. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     v1_multisig_operations_list: {
         parameters: {
             query?: {
@@ -12386,8 +12665,8 @@ export interface operations {
                 parents?: boolean;
                 /** @description Filter delegators on account or validator hotkey. `/v2/` only. */
                 search?: string;
-                /** @description Delegator sort column. `/v2/` only; an unknown value falls back to the default. Default `alpha_root_tao`. */
-                sort_by?: "account" | "alpha_raw_tao" | "alpha_root_tao" | "stake_percent" | "validator_hotkey";
+                /** @description Delegator sort column. `/v2/` only; an unknown value falls back to the default. With `group_by=coldkey`, `net_flow_*` lists every coldkey whose net flow over that window is not zero, those that sold everything included. Default `alpha_root_tao`. */
+                sort_by?: "account" | "alpha_raw_tao" | "alpha_root_tao" | "net_flow_24h" | "net_flow_30d" | "net_flow_7d" | "net_flow_90d" | "stake_percent" | "validator_hotkey";
                 /** @description Sort direction. Default `desc`. `/v2/` only. */
                 sort_dir?: "asc" | "desc";
             };
