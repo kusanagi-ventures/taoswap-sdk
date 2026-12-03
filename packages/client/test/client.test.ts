@@ -180,6 +180,18 @@ describe("Taoswap client", () => {
     });
   });
 
+  it("fails a request already waiting for its turn when a 429 asks for longer than maxRetryWaitSeconds", async () => {
+    const banned = () => json(envelope("RATE_LIMITED", "banned", { retry_after: 2 }), 429, { "retry-after": "2" });
+    const { client, calls } = mock((_, call) => (call === 1 ? banned() : json({})), { requestsPerSecond: 4, maxRetryWaitSeconds: 0.1 });
+    const started = Date.now();
+    const [first, second] = await Promise.all([1, 2].map(() => client.request("/trades/").catch((e) => e)));
+    assert.equal(first.status, 429);
+    assert.equal(second.code, "RATE_LIMITED");
+    assert.equal(second.status, 0, "refused here, not by the API");
+    assert.equal(calls.length, 1, "the waiting request was not sent");
+    assert.ok(Date.now() - started < 1000, "it did not sleep through the API's 2 seconds");
+  });
+
   it("retries a network failure, then rejects with a TaoswapError carrying its cause", async () => {
     const refused = Object.assign(new TypeError("fetch failed"), { cause: new Error("connect ECONNREFUSED") });
     const { client, calls } = mock(() => Promise.reject(refused), { maxRetries: 1 });
@@ -202,7 +214,18 @@ describe("Taoswap client", () => {
   it("turns a timeout into a TaoswapError, without retrying it", async () => {
     const { client, calls } = mock(
       (request) =>
-        new Promise((_, reject) => request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true })),
+        new Promise((_, reject) => {
+          // A real request's socket keeps the process alive; AbortSignal.timeout's timer alone does not, and Node 22 ends the test.
+          const socket = setTimeout(() => {}, 60_000);
+          request.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(socket);
+              reject(request.signal.reason);
+            },
+            { once: true },
+          );
+        }),
       { timeoutMs: 50 },
     );
     const error = await client.request("/network-stats/").catch((e) => e);
@@ -281,6 +304,7 @@ describe("Taoswap client", () => {
     assert.throws(() => client.url("//example.com/"), TypeError);
     assert.throws(() => client.url("/search/?q=64"), TypeError);
     assert.equal(client.url("/search/", { q: "a b" }), "https://api.taoswap.org/search/?q=a+b");
+    assert.equal(new Taoswap({ baseUrl: "http://localhost:8000//" }).url("/search/"), "http://localhost:8000/search/");
   });
 
   it("encodes path values and adds the trailing slash", async () => {

@@ -1,5 +1,5 @@
 import { errorFromResponse, TaoswapError } from "./errors.ts";
-import { Pacer, sleep } from "./pacer.ts";
+import { Pacer, PausedTooLong, sleep } from "./pacer.ts";
 import type { paths } from "./schema.ts";
 
 export const VERSION = "0.1.0";
@@ -101,7 +101,7 @@ export class Taoswap {
   readonly #deprecatedPaths = new Set<string>();
 
   constructor(options: TaoswapOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.baseUrl = withoutTrailingSlashes(options.baseUrl ?? DEFAULT_BASE_URL);
     this.#pacer = new Pacer(options.requestsPerSecond ?? 4, options.maxInFlight ?? 4);
     this.#fetch = options.fetch ?? ((request) => globalThis.fetch(request));
     const ownAgent = `taoswap/${VERSION} (npm; +${REPOSITORY})`;
@@ -211,7 +211,7 @@ export class Taoswap {
     if (!template.startsWith("/") || template.startsWith("//") || /[?#]/.test(template)) {
       throw new TypeError(`Expected a path starting with one "/" and no query, got ${template}`);
     }
-    const filled = template.replace(/\{([^}]+)\}/g, (_, name: string) => {
+    const filled = template.replace(/\{([^{}]+)\}/g, (_, name: string) => {
       const value = pathParams[name];
       if (value === undefined || value === null || value === "") throw new TypeError(`${template} needs the ${name} path parameter`);
       // A URL resolves "." and ".." as path segments, which would leave the operation.
@@ -242,16 +242,13 @@ export class Taoswap {
   async #send(request: Request): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       const heldMs = this.#pacer.pausedFor;
-      if (heldMs > this.#maxRetryWaitMs) {
-        // A Retry-After longer than this client waits: refuse here rather than spend the address's refusals.
-        const seconds = Math.ceil(heldMs / 1000);
-        const message = `the API asked this client to wait ${seconds} more seconds, so the request was not sent`;
-        throw new TaoswapError(0, "RATE_LIMITED", message, null, request.url, { retryAfter: seconds });
-      }
+      // A Retry-After longer than this client waits: refuse here rather than spend the address's refusals.
+      if (heldMs > this.#maxRetryWaitMs) throw held(heldMs, request.url);
       let response: Response;
       try {
-        response = await this.#pacer.run(() => this.#fetch(this.#prepare(request)));
+        response = await this.#pacer.run(() => this.#fetch(this.#prepare(request)), this.#maxRetryWaitMs);
       } catch (error) {
+        if (error instanceof PausedTooLong) throw held(error.pausedMs, request.url);
         if (isTimeout(error))
           throw new TaoswapError(0, "TIMEOUT", `no answer within ${this.#timeoutMs} ms`, null, request.url, { cause: error });
         if (!isNetworkFailure(error)) throw error;
@@ -323,6 +320,19 @@ function truncated(url: string, rows: number, total: number | null): TaoswapErro
     { rows, total_count: total },
     url,
   );
+}
+
+/** A request refused because a 429 holds the client longer than it waits. */
+function held(pausedMs: number, url: string): TaoswapError {
+  const seconds = Math.ceil(pausedMs / 1000);
+  const message = `the API asked this client to wait ${seconds} more seconds, so the request was not sent`;
+  return new TaoswapError(0, "RATE_LIMITED", message, null, url, { retryAfter: seconds });
+}
+
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end--;
+  return url.slice(0, end);
 }
 
 function errorText(error: unknown): string {
