@@ -147,10 +147,16 @@ function decimal(name: string, value: unknown, places: number): string {
   const text = typeof value === "number" ? plain(value) : typeof value === "string" ? value : undefined;
   const match = text === undefined ? null : /^(\d+)(?:\.(\d+))?$/.exec(text);
   const whole = (match?.[1] ?? "").replace(/^0+(?=\d)/, "");
-  const fraction = (match?.[2] ?? "").replace(/0+$/, "");
+  const fraction = withoutTrailingZeros(match?.[2] ?? "");
   if (!match || /^0*$/.test(whole + fraction) || fraction.length > places)
     throw new TypeError(`${name} must be a positive decimal with at most ${places} decimals, such as "1.5": got ${shown(value)}`);
   return fraction ? `${whole}.${fraction}` : whole;
+}
+
+function withoutTrailingZeros(digits: string): string {
+  let end = digits.length;
+  while (end > 0 && digits[end - 1] === "0") end--;
+  return digits.slice(0, end);
 }
 
 /** The shortest decimal that reads back as `value`, written out where String() would use an exponent. */
