@@ -2,7 +2,7 @@ import { errorFromResponse, TaoswapError } from "./errors.ts";
 import { Pacer, PausedTooLong, sleep } from "./pacer.ts";
 import type { paths } from "./schema.ts";
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.4.1";
 export const DEFAULT_BASE_URL = "https://api.taoswap.org";
 const REPOSITORY = "https://github.com/kusanagi-ventures/taoswap-sdk";
 /** The API serves no page starting past this offset: a page-number walk ends there. */
