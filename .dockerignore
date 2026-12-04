@@ -1,0 +1,16 @@
+# Only what the image builds from reaches the build context.
+*
+!LICENSE
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.base.json
+!openapi/taoswap-api.json
+!openapi/manifest.json
+!packages/client/package.json
+!packages/client/tsconfig.build.json
+!packages/client/src
+!packages/mcp/package.json
+!packages/mcp/tsconfig.build.json
+!packages/mcp/src
+!packages/mcp/scripts/copy-data.mjs
