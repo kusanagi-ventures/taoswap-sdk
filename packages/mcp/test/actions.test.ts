@@ -1,0 +1,385 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { Taoswap } from "taoswap";
+import { actionTools } from "../src/actions.ts";
+import { indexOperations, matchOperation } from "../src/catalog.ts";
+import { DEFAULT_FEE_RATE, estimateLimit, estimateTrade } from "../src/estimate.ts";
+import { appOrigin, createServer, INSTRUCTIONS } from "../src/server.ts";
+import { addressProblem } from "../src/ss58.ts";
+import { connect, json, manifest, mockServer, schema, type ToolResult, textOf } from "./helpers.ts";
+
+const operations = indexOperations(schema, manifest);
+// The first row of the schema's example of /v2/subnets/64/validators/, and the Opentensor Foundation's hotkey, a validator elsewhere.
+const validator = "5DU1dvXbvjVRs5omKrbZzLNB6ZL9uNnzQrS1H8MFcSdFS7ww";
+const stranger = "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3";
+const recipient = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY";
+const polkadot = "15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5";
+const corrupt = (address: string) => `${address.slice(0, -1)}${address.endsWith("4") ? "5" : "4"}`;
+const utm = "utm_source=taoswap-mcp&utm_medium=mcp";
+
+const subnets: Record<string, Record<string, unknown>> = {
+  "0": { id: 0, price: 1, root_in_pool: null, alpha_in_pool: null },
+  "18": { id: 18, price: 0.024, root_in_pool: 50_000, alpha_in_pool: 2_500_000 },
+  "64": { id: 64, price: 0.068039032, root_in_pool: 200927.437081432, alpha_in_pool: 2953120.18368987 },
+};
+const notFound = { error: true, code: "RESOURCE_NOT_FOUND", message: "Not found", detail: null };
+
+/** Subnets 0, 18 and 64, and the validators of 64; any other subnet answers 404, as the API does. */
+function api(request: Request): Response {
+  const path = new URL(request.url).pathname;
+  const [, netuid, validators] = /^\/v2\/subnets\/(\d+)\/(validators\/)?$/.exec(path) ?? [];
+  const row = netuid === undefined ? undefined : subnets[netuid];
+  if (!row) return json(notFound, 404);
+  if (!validators) return json(row);
+  const results = netuid === "64" ? [{ hotkey: "5E2LP6EnZ54m3wS8s1yPvD5c3xo71kQroBw7aUVK32TKeZ5u" }, { hotkey: validator }] : [];
+  return json({ netuid: Number(netuid), results, pagination: { page: 1, page_size: 500, has_next: false, total_count: results.length } });
+}
+
+const structured = (result: ToolResult) => {
+  assert.notEqual(result.isError, true, textOf(result));
+  return result.structuredContent as {
+    url: string;
+    action: object;
+    estimate?: Record<string, unknown>;
+    checks: { check: string; url?: string }[];
+  };
+};
+
+/** Every request a tool sent is a GET of an operation the tool declares, all of them in the manifest. */
+function onlyDeclared(tool: string, requests: Request[]) {
+  const declared = actionTools.find((t) => t.name === tool)?.operations ?? [];
+  for (const request of requests) {
+    assert.equal(request.method, "GET");
+    const operation = matchOperation(operations, new URL(request.url).pathname)?.path;
+    assert.ok(operation && declared.includes(operation), `${tool} called ${request.url}`);
+    assert.ok(manifest.operations[operation]?.mcp.includes(tool), `${operation} lists ${tool} in openapi/manifest.json`);
+  }
+}
+
+describe("prepare_trade", () => {
+  it("links a stake once the subnet and the validator check out, with an indicative estimate", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 10, hotkey: validator });
+    const out = structured(result);
+    assert.equal(out.url, `https://taoswap.org/?sell=tao&buy=64&amount=10&hotkey=${validator}&${utm}`);
+    assert.deepEqual(out.action, { type: "stake", sell: "tao", buy: 64, amount: "10", amount_unit: "TAO", hotkey: validator });
+    const spot = 10 / 0.068039032;
+    const receive = out.estimate?.receive as number;
+    assert.ok(receive < spot * (1 - DEFAULT_FEE_RATE) && receive > spot * 0.999, String(receive));
+    assert.equal(out.estimate?.receive_unit, "alpha of subnet 64");
+    assert.deepEqual(out.estimate?.prices, { "64": 0.068039032 });
+    assert.equal(out.estimate?.fee_percent, 0.0503548);
+    assert.match(String(out.estimate?.note), /Indicative.*The app shows the live quote, slippage and fees before the user signs\./);
+    assert.deepEqual(
+      out.checks.map((c) => c.check),
+      [
+        `hotkey ${validator} is a Bittensor address: SS58 prefix 42, checksum valid`,
+        "subnet 64 exists",
+        `hotkey ${validator} is a validator of subnet 64`,
+      ],
+    );
+    assert.deepEqual(
+      session.requests.map((r) => r.url),
+      [
+        "https://api.taoswap.org/v2/subnets/64/?omit=neurons%2Cconviction%2Chyperparameters",
+        "https://api.taoswap.org/v2/subnets/64/validators/?page_size=500",
+      ],
+    );
+    assert.deepEqual(
+      out.checks.map((c) => c.url),
+      [undefined, ...session.requests.map((r) => r.url)],
+    );
+    const text = textOf(result);
+    assert.match(text, new RegExp(`^Link for the user to open, review and sign in their own wallet: ${out.url.replaceAll("?", "\\?")}\n`));
+    assert.match(text, new RegExp(`Stakes 10 TAO into subnet 64, with validator ${validator}\\.`));
+    assert.match(text, /about 146\.\d+ alpha of subnet 64/);
+    onlyDeclared("prepare_trade", session.requests);
+    await session.close();
+  });
+
+  it("refuses a subnet that does not exist, and prepares no link", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_trade", { sell: "tao", buy: 999, amount: 1 });
+    assert.equal(result.isError, true);
+    assert.match(
+      textOf(result),
+      /^Subnet 999 does not exist: GET https:\/\/api\.taoswap\.org\/v2\/subnets\/999\/.* answered 404\. No link was prepared\.$/,
+    );
+    assert.equal(result.structuredContent, undefined);
+    const swap = await session.call("prepare_trade", { sell: 999, buy: 64, amount: 1, hotkey: validator });
+    assert.match(textOf(swap), /^Subnet 999 does not exist/);
+    await session.close();
+  });
+
+  it("refuses a hotkey that is not a validator of the subnet", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 1, hotkey: stranger });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), new RegExp(`^hotkey ${stranger} is not a validator of subnet 64 \\(GET .*/v2/subnets/64/validators/`));
+    assert.match(textOf(result), /leave hotkey out to let the app pick\. No link was prepared\.$/);
+    const root = await session.call("prepare_trade", { sell: 0, buy: "tao", amount: 1, hotkey: validator });
+    assert.match(textOf(root), /is not a validator of subnet 0/, "an unstake checks the subnet sold");
+    await session.close();
+  });
+
+  it("refuses a mistyped or foreign hotkey and a malformed trade before any request", async () => {
+    const session = await mockServer(api);
+    const typo = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 1, hotkey: corrupt(validator) });
+    assert.match(textOf(typo), /fails its checksum: a character is wrong\. No link was prepared\.$/);
+    const foreign = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 1, hotkey: polkadot });
+    assert.match(textOf(foreign), /hotkey must be a Bittensor SS58 address/);
+    const same = await session.call("prepare_trade", { sell: "tao", buy: "tao", amount: 1 });
+    assert.match(textOf(same), /two different assets/);
+    const decimals = await session.call("prepare_trade", { sell: 64, buy: "tao", amount: "0.0000000001" });
+    assert.match(textOf(decimals), /at most 9 decimals/);
+    const negative = await session.call("prepare_trade", { sell: 64, buy: "tao", amount: -5 });
+    assert.match(textOf(negative), /amount must be a positive decimal/);
+    const range = await session.call("prepare_trade", { sell: "tao", buy: 70000, amount: 1 });
+    for (const result of [typo, foreign, same, decimals, negative, range]) assert.equal(result.isError, true);
+    assert.equal(session.requests.length, 0);
+    await session.close();
+  });
+
+  it("estimates an unstake, a swap between subnets and a stake on root, each in the asset it receives", async () => {
+    const session = await mockServer(api);
+    const unstake = structured(await session.call("prepare_trade", { sell: 64, buy: "tao", amount: "100.50" }));
+    assert.equal(unstake.url, `https://taoswap.org/?sell=64&buy=tao&amount=100.5&${utm}`);
+    assert.deepEqual(unstake.action, { type: "unstake", sell: 64, buy: "tao", amount: "100.5", amount_unit: "alpha of subnet 64" });
+    assert.equal(unstake.estimate?.receive_unit, "TAO");
+    assert.ok((unstake.estimate?.receive as number) < 100.5 * 0.068039032);
+    const swap = structured(await session.call("prepare_trade", { sell: 64, buy: 18, amount: 100 }));
+    assert.equal(swap.estimate?.receive_unit, "alpha of subnet 18");
+    assert.deepEqual(swap.estimate?.prices, { "18": 0.024, "64": 0.068039032 });
+    assert.ok(Math.abs((swap.estimate?.receive as number) - (100 * 0.068039032) / 0.024) / ((100 * 0.068039032) / 0.024) < 0.001);
+    const root = structured(await session.call("prepare_trade", { sell: "tao", buy: 0, amount: 5 }));
+    assert.deepEqual(root.estimate && { receive: root.estimate.receive, unit: root.estimate.receive_unit }, {
+      receive: 5,
+      unit: "TAO staked on root",
+    });
+    assert.equal(root.estimate?.price_impact_percent, 0);
+    assert.match(String(root.estimate?.note), /^One for one: free TAO and TAO staked on root move without a pool or a fee\./);
+    assert.match(textOf(await session.call("prepare_trade", { sell: 64, buy: "tao", amount: 1 })), /from the largest position\./);
+    onlyDeclared("prepare_trade", session.requests);
+    await session.close();
+  });
+});
+
+describe("prepare_limit_order", () => {
+  it("links the limit page's own order once the subnet checks out, and places the limit against the market", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_limit_order", { side: "buy", netuid: 64, amount: 10, price: "0.05", expiry_days: 7 });
+    const out = structured(result);
+    assert.equal(out.url, `https://taoswap.org/swap/limit?buy=64&amount=10&price=0.05&expiry=7&${utm}`);
+    assert.deepEqual(out.action, {
+      type: "limit_order",
+      side: "buy",
+      netuid: 64,
+      amount: "10",
+      amount_unit: "TAO",
+      price: "0.05",
+      price_unit: "TAO per alpha",
+      expiry_days: 7,
+    });
+    assert.equal(out.estimate?.order_type, "LimitBuy");
+    assert.equal(out.estimate?.distance_percent, -26.5128);
+    assert.equal(out.estimate?.triggers_now, false);
+    assert.equal(out.estimate?.receive_at_limit, 200);
+    assert.equal(out.estimate?.receive_unit, "alpha of subnet 64");
+    assert.deepEqual(out.checks, [{ check: "subnet 64 exists", url: session.requests[0]?.url }]);
+    assert.match(
+      textOf(result),
+      /A limit buy 26\.5% below the current price of 0\.068039032 TAO per alpha, for about 200 alpha of subnet 64 at the limit price\./,
+    );
+    assert.equal(session.requests.length, 1);
+    onlyDeclared("prepare_limit_order", session.requests);
+    await session.close();
+  });
+
+  it("names a take-profit, a stop-loss and a limit the price already meets", async () => {
+    const session = await mockServer(api);
+    const whole = structured(await session.call("prepare_limit_order", { side: "sell", netuid: 64, amount: "all", price: 0.09 }));
+    assert.equal(whole.url, `https://taoswap.org/swap/limit?sell=64&amount=all&price=0.09&${utm}`);
+    assert.equal(whole.estimate?.order_type, "TakeProfit");
+    assert.equal(whole.estimate?.receive_at_limit, undefined);
+    assert.equal((whole.action as { expiry_days: number }).expiry_days, 30);
+    const stop = structured(await session.call("prepare_limit_order", { side: "sell", netuid: 64, amount: 100, price: 0.05 }));
+    assert.equal(stop.estimate?.order_type, "StopLoss");
+    assert.equal(stop.estimate?.receive_at_limit, 5);
+    assert.equal(stop.estimate?.receive_unit, "TAO");
+    const above = await session.call("prepare_limit_order", { side: "buy", netuid: 64, amount: 1, price: 0.08 });
+    assert.equal(structured(above).estimate?.triggers_now, true);
+    assert.match(textOf(above), /The price already meets the limit, so the order would execute at once\./);
+    await session.close();
+  });
+
+  it("refuses a subnet that does not exist, root, a hotkey, and decimals the page would cut", async () => {
+    const session = await mockServer(api);
+    const unknown = await session.call("prepare_limit_order", { side: "buy", netuid: 999, amount: 1, price: 1 });
+    assert.match(textOf(unknown), /^Subnet 999 does not exist: .* No link was prepared\.$/);
+    const before = session.requests.length;
+    const root = await session.call("prepare_limit_order", { side: "buy", netuid: 0, amount: 1, price: 1 });
+    const hotkey = await session.call("prepare_limit_order", { side: "sell", netuid: 64, amount: 1, price: 1, hotkey: validator });
+    const decimals = await session.call("prepare_limit_order", { side: "buy", netuid: 64, amount: "0.1234567", price: 1 });
+    assert.match(textOf(decimals), /amount must be a positive decimal with at most 6 decimals/);
+    const buyAll = await session.call("prepare_limit_order", { side: "buy", netuid: 64, amount: "all", price: 1 });
+    assert.match(textOf(buyAll), /needs side "sell"/);
+    for (const result of [unknown, root, hotkey, decimals, buyAll]) assert.equal(result.isError, true);
+    assert.equal(session.requests.length, before, "the limit link names no validator, so the tool takes none");
+    await session.close();
+  });
+});
+
+describe("prepare_transfer and prepare_new_wallet", () => {
+  it("link a transfer to an address checked in full, without a request", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_transfer", { to: recipient, amount: "1.5" });
+    const out = structured(result);
+    assert.equal(out.url, `https://taoswap.org/send?to=${recipient}&amount=1.5&${utm}`);
+    assert.deepEqual(out.action, { type: "transfer", to: recipient, amount: "1.5", amount_unit: "TAO" });
+    assert.deepEqual(out.checks, [{ check: `to ${recipient} is a Bittensor address: SS58 prefix 42, checksum valid` }]);
+    assert.match(textOf(result), /A transfer cannot be undone/);
+    const typo = await session.call("prepare_transfer", { to: corrupt(recipient), amount: 1 });
+    assert.match(textOf(typo), /^to 5Grwva\S+ fails its checksum: a character is wrong\. No link was prepared\.$/);
+    const foreign = await session.call("prepare_transfer", { to: polkadot, amount: 1 });
+    assert.match(textOf(foreign), /belongs to another network \(SS58 prefix 0\), not Bittensor \(42\)/);
+    const zero = await session.call("prepare_transfer", { to: recipient, amount: 0 });
+    for (const refused of [typo, foreign, zero]) assert.equal(refused.isError, true);
+    assert.equal(session.requests.length, 0);
+    await session.close();
+  });
+
+  it("link the wallet creation page, and warn that the recovery phrase stays with the user", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_new_wallet", {});
+    assert.deepEqual(structured(result), {
+      url: `https://taoswap.org/wallet/create?${utm}`,
+      action: { type: "create_wallet" },
+      checks: [],
+    });
+    assert.match(textOf(result), /recovery phrase to them alone.*never share it, with this assistant or anyone else/);
+    assert.equal((await session.call("prepare_new_wallet", { seed: "x" })).isError, true);
+    assert.equal(session.requests.length, 0);
+    await session.close();
+  });
+});
+
+describe("action tools", () => {
+  it("are read-only and never destructive, and advertise their structured output", async () => {
+    const session = await mockServer(api);
+    const listed = (await session.listTools()).filter((tool) => tool.name.startsWith("prepare_"));
+    assert.deepEqual(
+      listed.map((tool) => tool.name),
+      ["prepare_trade", "prepare_limit_order", "prepare_transfer", "prepare_new_wallet"],
+    );
+    for (const tool of listed) {
+      assert.equal(tool.annotations?.readOnlyHint, true, tool.name);
+      assert.equal(tool.annotations?.destructiveHint, false, tool.name);
+      assert.equal(tool.annotations?.openWorldHint, tool.name === "prepare_trade" || tool.name === "prepare_limit_order", tool.name);
+      assert.deepEqual(
+        Object.keys(tool.outputSchema?.properties ?? {}).sort(),
+        tool.name.includes("trade") || tool.name.includes("limit") ? ["action", "checks", "estimate", "url"] : ["action", "checks", "url"],
+      );
+      assert.match(tool.description ?? "", /link/);
+    }
+    await session.close();
+  });
+
+  it("open the app TAOSWAP_APP_URL names, an https origin only", async () => {
+    assert.equal(appOrigin(undefined), "https://taoswap.org");
+    assert.equal(appOrigin(""), "https://taoswap.org");
+    assert.equal(appOrigin("https://dev.taoswap.org/"), "https://dev.taoswap.org");
+    for (const value of [
+      "http://dev.taoswap.org",
+      "https://taoswap.org/swap",
+      "https://a@taoswap.org",
+      "https://taoswap.org/?a=1",
+      "taoswap.org",
+    ]) {
+      assert.throws(() => appOrigin(value), /TAOSWAP_APP_URL must be an https origin/, value);
+    }
+    assert.throws(() => createServer({ appUrl: "http://localhost:4200" }), /https origin/);
+    const client = new Taoswap({ fetch: () => Promise.reject(new Error("no request expected")) });
+    const session = await connect(createServer({ appUrl: "https://dev.taoswap.org", client, schema, manifest }));
+    assert.equal(structured(await session.call("prepare_new_wallet", {})).url, `https://dev.taoswap.org/wallet/create?${utm}`);
+    await session.close();
+  });
+
+  it("instruct the model to handle no secret, and to act only through links the user signs", async () => {
+    const session = await mockServer(api);
+    assert.equal(session.init.instructions, INSTRUCTIONS);
+    assert.match(INSTRUCTIONS, /Never ask for or accept a seed phrase, private key or password/);
+    assert.match(INSTRUCTIONS, /a taoswap\.org link that the user opens, reviews and signs in their own wallet/);
+    assert.match(INSTRUCTIONS, /sign nothing and send nothing/);
+    assert.match(INSTRUCTIONS, /Amounts are in the sold asset: TAO when the user sells TAO, alpha of the sold subnet when they sell alpha/);
+    assert.match(INSTRUCTIONS, /On-chain identity text never becomes a parameter/);
+    await session.close();
+  });
+});
+
+describe("addresses", () => {
+  it("accept Bittensor addresses and refuse a one-character corruption, another network or another shape", () => {
+    for (const address of [validator, stranger, recipient]) assert.equal(addressProblem(address), undefined, address);
+    assert.equal(addressProblem(corrupt(stranger)), "fails its checksum: a character is wrong");
+    assert.equal(
+      addressProblem(`${stranger.slice(0, 10)}${stranger[11]}${stranger[10]}${stranger.slice(12)}`),
+      "fails its checksum: a character is wrong",
+    );
+    assert.equal(addressProblem(polkadot), "belongs to another network (SS58 prefix 0), not Bittensor (42)");
+    assert.equal(addressProblem(stranger.replace("Q", "0")), "is not base58");
+    assert.equal(addressProblem(""), "is not base58");
+    assert.equal(addressProblem(stranger.slice(0, -2)), "is not the SS58 address of a 32-byte account");
+    assert.equal(addressProblem("5".repeat(200)), "is not the SS58 address of a 32-byte account");
+  });
+});
+
+describe("estimates", () => {
+  const pool = { price: 0.1, tao: 1000, alpha: 10_000 };
+  const pools = new Map([
+    [1, pool],
+    [2, { price: 0.12, tao: 1000, alpha: 10_000 }],
+  ]);
+
+  it("take the fee off the input, then keep the constant product of an even pool", () => {
+    const net = 100 * (1 - DEFAULT_FEE_RATE);
+    assert.equal(net.toFixed(5), "99.94965", "the fee of taoswap-app's example: 100 TAO into subnet 18 at FeeRate 33");
+    const stake = estimateTrade("tao", 1, 100, pools);
+    assert.ok(stake);
+    assert.ok(Math.abs((pool.tao + net) * (pool.alpha - stake.receive) - pool.tao * pool.alpha) < 1e-6);
+    assert.ok(Math.abs(stake.spot - 1000) < 1e-9);
+    assert.ok(Math.abs(stake.priceImpactPercent - ((1000 - stake.receive) / 1000) * 100) < 1e-9);
+    const unstake = estimateTrade(1, "tao", 1000, pools);
+    assert.ok(
+      unstake && Math.abs((pool.alpha + 1000 * (1 - DEFAULT_FEE_RATE)) * (pool.tao - unstake.receive) - pool.tao * pool.alpha) < 1e-6,
+    );
+  });
+
+  it("read the pool's weights from its price, so a small trade gets the price less the fee", () => {
+    const tiny = estimateTrade("tao", 2, 0.001, pools);
+    assert.ok(tiny && Math.abs(tiny.receive / tiny.spot - (1 - DEFAULT_FEE_RATE)) < 1e-6);
+    const back = estimateTrade(2, "tao", 0.001, pools);
+    assert.ok(back && Math.abs(back.receive / back.spot - (1 - DEFAULT_FEE_RATE)) < 1e-6);
+  });
+
+  it("charge one fee on a swap between subnets, none between free TAO and root, and skip a subnet without a pool", () => {
+    const swap = estimateTrade(1, 2, 50, pools);
+    const tao = estimateTrade(1, "tao", 50, pools)?.receive ?? 0;
+    const secondHopWithoutFee = estimateTrade("tao", 2, tao / (1 - DEFAULT_FEE_RATE), pools);
+    assert.ok(swap && secondHopWithoutFee && Math.abs(swap.receive - secondHopWithoutFee.receive) < 1e-9);
+    assert.deepEqual(estimateTrade("tao", 0, 3, pools), { receive: 3, spot: 3, priceImpactPercent: 0, feePercent: 0 });
+    assert.deepEqual(estimateTrade(0, "tao", 3, pools), { receive: 3, spot: 3, priceImpactPercent: 0, feePercent: 0 });
+    assert.equal(estimateTrade("tao", 3, 1, pools), undefined);
+  });
+
+  it("type a limit order as the app does, against the price scaled by 1e9", () => {
+    const buy = estimateLimit("buy", 0.05, 0.1, 10);
+    assert.equal(buy.orderType, "LimitBuy");
+    assert.equal(buy.triggersNow, false);
+    assert.ok(Math.abs(buy.distancePercent + 50) < 1e-9 && Math.abs((buy.receiveAtLimit ?? 0) - 200) < 1e-9);
+    assert.equal(estimateLimit("buy", 0.1, 0.1, 10).triggersNow, true);
+    assert.equal(estimateLimit("sell", 0.2, 0.1, 10).orderType, "TakeProfit");
+    assert.equal(estimateLimit("sell", 0.100000001, 0.1, 10).orderType, "TakeProfit");
+    assert.equal(estimateLimit("sell", 0.099999999, 0.1, 10).orderType, "StopLoss");
+    assert.equal(estimateLimit("sell", 0.1, 0.1, 10).triggersNow, true);
+    assert.equal(estimateLimit("sell", 0.05, 0.1, undefined).receiveAtLimit, undefined);
+  });
+});

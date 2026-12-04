@@ -9,7 +9,16 @@ export const manifest = JSON.parse(readFileSync(new URL("../../../openapi/manife
 
 export interface ToolResult {
   content: { type: string; text: string }[];
+  structuredContent?: Record<string, unknown>;
   isError?: boolean;
+}
+
+export interface ListedTool {
+  name: string;
+  description?: string;
+  inputSchema: { properties?: object };
+  outputSchema?: { properties?: Record<string, unknown> };
+  annotations?: Record<string, unknown>;
 }
 
 type Message = { id?: number; result?: unknown; error?: unknown };
@@ -35,12 +44,7 @@ export async function connect(server: McpServer) {
   await client.send({ jsonrpc: "2.0", method: "notifications/initialized" });
   return {
     init: init.result as { instructions?: string; serverInfo: { name: string; version: string } },
-    listTools: async () =>
-      (
-        (await request("tools/list", {})).result as {
-          tools: { name: string; description?: string; inputSchema: { properties?: object } }[];
-        }
-      ).tools,
+    listTools: async () => ((await request("tools/list", {})).result as { tools: ListedTool[] }).tools,
     call: async (name: string, args: Record<string, unknown>) => {
       const reply = await request("tools/call", { name, arguments: args });
       if (reply.error) throw new Error(JSON.stringify(reply.error));

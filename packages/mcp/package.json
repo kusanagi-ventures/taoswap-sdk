@@ -1,7 +1,7 @@
 {
   "name": "taoswap-mcp",
   "version": "0.1.0",
-  "description": "MCP server for Taoswap's free Bittensor data API: subnets, alpha prices, validators, metagraphs, wallets and trades. No API key.",
+  "description": "MCP server for Taoswap's free Bittensor data API: subnets, alpha prices, validators, metagraphs, wallets and trades. No API key. Prepares taoswap.org links that users review and sign.",
   "mcpName": "org.taoswap/mcp",
   "keywords": [
     "mcp",

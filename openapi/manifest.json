@@ -2,9 +2,9 @@
   "about": "The stable GET operations this toolkit builds on, and the MCP tools and Python methods that call each. check-manifest.mjs checks them against taoswap-api.json; each package's tests check its own column.",
   "operations": {
     "/v2/subnets/": { "mcp": ["list_subnets"], "python": ["subnets"] },
-    "/v2/subnets/{netuid}/": { "mcp": ["get_subnet"], "python": ["subnet"] },
+    "/v2/subnets/{netuid}/": { "mcp": ["get_subnet", "prepare_trade", "prepare_limit_order"], "python": ["subnet"] },
     "/v2/subnets/{netuid}/history/": { "mcp": [], "python": ["subnet_history"] },
-    "/v2/subnets/{netuid}/validators/": { "mcp": ["list_subnet_validators"], "python": ["subnet_validators"] },
+    "/v2/subnets/{netuid}/validators/": { "mcp": ["list_subnet_validators", "prepare_trade"], "python": ["subnet_validators"] },
     "/subnet-price-history/": { "mcp": ["get_subnet_candles"], "python": ["subnet_candles"] },
     "/price-history/": { "mcp": ["get_tao_price"], "python": ["tao_price"] },
     "/v2/validators/": { "mcp": ["list_validators"], "python": ["validators"] },

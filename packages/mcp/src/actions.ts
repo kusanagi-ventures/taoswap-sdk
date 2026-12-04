@@ -1,0 +1,363 @@
+import { limitOrderLink, type Taoswap, TaoswapError, tradeLink, transferLink, walletCreationLink } from "taoswap";
+import { z } from "zod";
+import { estimateLimit, estimateTrade, type Pool } from "./estimate.ts";
+import { addressProblem } from "./ss58.ts";
+
+/** A check an action failed: the tool answers with the reason as an error, and prepares no link. */
+export class ActionRefused extends Error {
+  override readonly name = "ActionRefused";
+}
+
+export interface ActionContext {
+  client: Taoswap;
+  /** The app's https origin, which every prepared link opens. */
+  appUrl: string;
+}
+
+export interface Check {
+  check: string;
+  /** The API request the check read, when it read one. */
+  url?: string;
+}
+
+export interface Prepared {
+  structured: { url: string; action: Record<string, unknown>; estimate?: Record<string, unknown>; checks: Check[] };
+  text: string;
+}
+
+export interface ActionTool {
+  name: string;
+  title: string;
+  description: string;
+  /** The operations of openapi/manifest.json that the tool reads. */
+  operations: string[];
+  input: z.ZodObject;
+  output: z.ZodObject;
+  run(args: Record<string, unknown>, context: ActionContext): Promise<Prepared>;
+}
+
+const UTM = { source: "taoswap-mcp", medium: "mcp" };
+const SUBNET_QUERY = { omit: "neurons,conviction,hyperparameters" };
+const VALIDATOR_QUERY = { page_size: 500 };
+const APP_SHOWS = "The app shows the live quote, slippage and fees before the user signs.";
+const OPEN = "Link for the user to open, review and sign in their own wallet";
+
+const asset = z.union([z.literal("tao"), z.number().int().min(0).max(65535)]);
+const decimalInput = z.union([z.number(), z.string()]);
+const checks = z.array(z.object({ check: z.string(), url: z.string().optional() }));
+const output = (action: z.ZodObject, estimate?: z.ZodObject) =>
+  z.object({ url: z.string(), action, ...(estimate ? { estimate: estimate.optional() } : {}), checks });
+
+const unitOf = (side: "tao" | number) => (side === "tao" ? "TAO" : side === 0 ? "TAO staked on root" : `alpha of subnet ${side}`);
+const round = (value: number) => Number(value.toPrecision(6));
+const percent = (value: number) => `${Number(value.toPrecision(3))}%`;
+
+/** Builds the link, turning a value out of format into a refusal the model can correct. */
+function linkOrRefuse(build: () => string): string {
+  try {
+    return build();
+  } catch (caught) {
+    if (caught instanceof TypeError) throw new ActionRefused(`${caught.message}. No link was prepared.`);
+    throw caught;
+  }
+}
+
+function checkAddress(name: string, address: string): Check {
+  const problem = addressProblem(address);
+  if (problem) throw new ActionRefused(`${name} ${address} ${problem}. No link was prepared.`);
+  return { check: `${name} ${address} is a Bittensor address: SS58 prefix 42, checksum valid` };
+}
+
+async function refusingMissingSubnet<T>(netuid: number, url: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (caught) {
+    if (caught instanceof TaoswapError && caught.status === 404)
+      throw new ActionRefused(`Subnet ${netuid} does not exist: GET ${url} answered 404. No link was prepared.`);
+    throw caught;
+  }
+}
+
+async function readSubnet(client: Taoswap, netuid: number): Promise<{ price: number | undefined; pool: Pool | undefined; check: Check }> {
+  const url = client.url(`/v2/subnets/${netuid}/`, SUBNET_QUERY);
+  const row = await refusingMissingSubnet(netuid, url, () =>
+    client.get("/v2/subnets/{netuid}/", { path: { netuid }, query: SUBNET_QUERY }),
+  );
+  const figures = [row.price, row.root_in_pool, row.alpha_in_pool].map((n) =>
+    typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined,
+  );
+  const [price, tao, alpha] = figures;
+  const pool = price !== undefined && tao !== undefined && alpha !== undefined ? { price, tao, alpha } : undefined;
+  return { price, pool, check: { check: `subnet ${netuid} exists`, url } };
+}
+
+async function checkValidator(client: Taoswap, netuid: number, hotkey: string): Promise<Check> {
+  const url = client.url(`/v2/subnets/${netuid}/validators/`, VALIDATOR_QUERY);
+  const found = await refusingMissingSubnet(netuid, url, async () => {
+    const rows = client.paginate("/v2/subnets/{netuid}/validators/", { path: { netuid }, query: VALIDATOR_QUERY }, { maxPages: 4 });
+    for await (const row of rows) if (row.hotkey === hotkey) return true;
+    return false;
+  });
+  if (!found)
+    throw new ActionRefused(
+      `hotkey ${hotkey} is not a validator of subnet ${netuid} (GET ${url}). Ask the user for a validator listed there, or leave hotkey out to let the app pick. No link was prepared.`,
+    );
+  return { check: `hotkey ${hotkey} is a validator of subnet ${netuid}`, url };
+}
+
+const prepareTrade: ActionTool = {
+  name: "prepare_trade",
+  title: "Prepare a trade",
+  operations: ["/v2/subnets/{netuid}/", "/v2/subnets/{netuid}/validators/"],
+  description:
+    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0. The amount is in the sold asset. Checks that each subnet exists and that the hotkey, when given, is one of its validators, then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote.',
+  input: z.strictObject({
+    sell: asset.describe('What the user pays: "tao" for free TAO, or the netuid whose alpha they sell (0 for TAO staked on root).'),
+    buy: asset.describe('What the user gets: "tao" for free TAO, or the netuid whose alpha they buy (0 for TAO staked on root).'),
+    amount: decimalInput.describe(
+      'How much of the sold asset: TAO when sell is "tao", else alpha of the sold subnet. Positive, at most 9 decimals; a string such as "1.5" keeps it exact.',
+    ),
+    hotkey: z
+      .string()
+      .optional()
+      .describe(
+        "The validator's SS58 hotkey: the one to stake to, or the one whose position is sold. Leave it out to let the app pick its preferred validator or the largest position.",
+      ),
+  }),
+  output: output(
+    z.object({
+      type: z.enum(["stake", "unstake", "swap"]),
+      sell: asset,
+      buy: asset,
+      amount: z.string(),
+      amount_unit: z.string(),
+      hotkey: z.string().optional(),
+    }),
+    z.object({
+      receive: z.number(),
+      receive_unit: z.string(),
+      price_impact_percent: z.number(),
+      fee_percent: z.number(),
+      prices: z.record(z.string(), z.number()),
+      note: z.string(),
+    }),
+  ),
+  async run(args, { client, appUrl }) {
+    const { sell, buy, amount, hotkey } = args as { sell: "tao" | number; buy: "tao" | number; amount: number | string; hotkey?: string };
+    const url = linkOrRefuse(() => tradeLink({ sell, buy, amount, ...(hotkey === undefined ? {} : { hotkey }) }, { appUrl, utm: UTM }));
+    const linkAmount = new URL(url).searchParams.get("amount") ?? "";
+    const type = sell === "tao" ? "stake" : buy === "tao" ? "unstake" : "swap";
+    const local = hotkey === undefined ? [] : [checkAddress("hotkey", hotkey)];
+    const netuids = [sell, buy].filter((side): side is number => side !== "tao");
+    // The hotkey names the validator staked to on a stake, and the position sold otherwise.
+    const hotkeyNetuid = type === "stake" ? buy : sell;
+    const [subnets, validator] = await Promise.all([
+      Promise.all(netuids.map((netuid) => readSubnet(client, netuid))),
+      hotkey === undefined || typeof hotkeyNetuid !== "number" ? undefined : checkValidator(client, hotkeyNetuid, hotkey),
+    ]);
+    const found = [...local, ...subnets.map((subnet) => subnet.check), ...(validator ? [validator] : [])];
+    const pools = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.pool ? [[netuid, subnets[i].pool] as const] : [])));
+    const figures = estimateTrade(sell, buy, Number(linkAmount), pools);
+    const estimate = figures && {
+      receive: round(figures.receive),
+      receive_unit: unitOf(buy),
+      price_impact_percent: round(figures.priceImpactPercent),
+      fee_percent: round(figures.feePercent),
+      prices: Object.fromEntries(
+        netuids.flatMap((netuid, i) => (netuid > 0 && subnets[i]?.price ? [[String(netuid), subnets[i].price]] : [])),
+      ),
+      note:
+        figures.feePercent === 0
+          ? `One for one: free TAO and TAO staked on root move without a pool or a fee. ${APP_SHOWS}`
+          : `Indicative, from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`,
+    };
+    const who = hotkey
+      ? type === "stake"
+        ? `, with validator ${hotkey}`
+        : `, from the position with validator ${hotkey}`
+      : type === "stake"
+        ? ", with the app's preferred validator"
+        : type === "unstake"
+          ? ", from the largest position"
+          : ", from the largest position to the app's preferred validator";
+    const what =
+      type === "stake"
+        ? `Stakes ${linkAmount} TAO into ${buy === 0 ? "root" : `subnet ${buy}`}${who}.`
+        : type === "unstake"
+          ? `Unstakes ${linkAmount} ${unitOf(sell)} for free TAO${who}.`
+          : `Swaps ${linkAmount} ${unitOf(sell)} for ${unitOf(buy)}${who}.`;
+    const about = !estimate
+      ? `No estimate: the API serves no pool reserves for this pair. ${APP_SHOWS}`
+      : estimate.fee_percent === 0
+        ? `Receives ${estimate.receive} ${estimate.receive_unit}, one for one. ${APP_SHOWS}`
+        : `Indicative estimate: about ${estimate.receive} ${estimate.receive_unit} (price impact ${percent(estimate.price_impact_percent)}, fee included), from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`;
+    return {
+      structured: {
+        url,
+        action: { type, sell, buy, amount: linkAmount, amount_unit: unitOf(sell), ...(hotkey === undefined ? {} : { hotkey }) },
+        ...(estimate ? { estimate } : {}),
+        checks: found,
+      },
+      text: [`${OPEN}: ${url}`, what, about, `Checked: ${found.map((c) => c.check).join("; ")}.`].join("\n"),
+    };
+  },
+};
+
+const prepareLimitOrder: ActionTool = {
+  name: "prepare_limit_order",
+  title: "Prepare a limit order",
+  operations: ["/v2/subnets/{netuid}/"],
+  description:
+    "Prepares a limit order as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. A buy spends TAO on the subnet's alpha once the price falls to the limit; a sell sells alpha once the price reaches it, above the market to take profit, below it to stop a loss. Checks that the subnet exists and compares the limit with its current price.",
+  input: z.strictObject({
+    side: z.enum(["buy", "sell"]).describe("buy spends TAO on alpha, sell sells alpha for TAO."),
+    netuid: z.number().int().min(1).max(65535).describe("The subnet traded, 1 or more: limit orders refuse root."),
+    amount: decimalInput.describe(
+      'How much of the sold asset: TAO for a buy, alpha for a sell, at most 6 decimals; "all" sells the whole position.',
+    ),
+    price: decimalInput.describe("The limit price in TAO per alpha, at most 9 decimals."),
+    expiry_days: z
+      .union([z.literal(1), z.literal(7), z.literal(30)])
+      .optional()
+      .describe("Days the order stays open: 1, 7 or 30, the app's default."),
+  }),
+  output: output(
+    z.object({
+      type: z.literal("limit_order"),
+      side: z.enum(["buy", "sell"]),
+      netuid: z.number(),
+      amount: z.string(),
+      amount_unit: z.string(),
+      price: z.string(),
+      price_unit: z.literal("TAO per alpha"),
+      expiry_days: z.number(),
+    }),
+    z.object({
+      order_type: z.enum(["LimitBuy", "TakeProfit", "StopLoss"]),
+      current_price: z.number(),
+      distance_percent: z.number(),
+      triggers_now: z.boolean(),
+      receive_at_limit: z.number().optional(),
+      receive_unit: z.string().optional(),
+      note: z.string(),
+    }),
+  ),
+  async run(args, { client, appUrl }) {
+    const { side, netuid, amount, price, expiry_days } = args as {
+      side: "buy" | "sell";
+      netuid: number;
+      amount: number | string;
+      price: number | string;
+      expiry_days?: 1 | 7 | 30;
+    };
+    const url = linkOrRefuse(() =>
+      limitOrderLink(
+        { side, netuid, amount, price, ...(expiry_days === undefined ? {} : { expiryDays: expiry_days }) },
+        { appUrl, utm: UTM },
+      ),
+    );
+    const params = new URL(url).searchParams;
+    const linkAmount = params.get("amount") ?? "";
+    const linkPrice = params.get("price") ?? "";
+    const subnet = await readSubnet(client, netuid);
+    const current = subnet.price;
+    const received = side === "buy" ? unitOf(netuid) : "TAO";
+    const figures =
+      current === undefined
+        ? undefined
+        : estimateLimit(side, Number(linkPrice), current, linkAmount === "all" ? undefined : Number(linkAmount));
+    const estimate =
+      figures && current !== undefined
+        ? {
+            order_type: figures.orderType,
+            current_price: current,
+            distance_percent: round(figures.distancePercent),
+            triggers_now: figures.triggersNow,
+            ...(figures.receiveAtLimit === undefined ? {} : { receive_at_limit: round(figures.receiveAtLimit), receive_unit: received }),
+            note: `Indicative: at the limit price, before the pool's fee and price impact. ${APP_SHOWS}`,
+          }
+        : undefined;
+    const sold =
+      linkAmount === "all" ? `the whole position of ${unitOf(netuid)}` : `${linkAmount} ${side === "buy" ? "TAO" : unitOf(netuid)}`;
+    const days = expiry_days ?? 30;
+    const what = `${side === "buy" ? `Limit buy of subnet ${netuid} alpha with ${sold}` : `Limit sell of ${sold}`} at ${linkPrice} TAO per alpha, open ${days} ${days === 1 ? "day" : "days"}.`;
+    const lines = [`${OPEN}: ${url}`, what];
+    if (estimate) {
+      const kind = { LimitBuy: "A limit buy", TakeProfit: "A take-profit", StopLoss: "A stop-loss" }[estimate.order_type];
+      const distance = estimate.distance_percent;
+      const where = distance === 0 ? "at" : `${percent(Math.abs(distance))} ${distance > 0 ? "above" : "below"}`;
+      const receive =
+        estimate.receive_at_limit === undefined ? "" : `, for about ${estimate.receive_at_limit} ${received} at the limit price`;
+      const now = estimate.triggers_now ? " The price already meets the limit, so the order would execute at once." : "";
+      lines.push(`${kind} ${where} the current price of ${current} TAO per alpha${receive}.${now} ${APP_SHOWS}`);
+    } else lines.push(`No estimate: the API serves no price for subnet ${netuid}. ${APP_SHOWS}`);
+    lines.push(`Checked: ${subnet.check.check}.`);
+    return {
+      structured: {
+        url,
+        action: {
+          type: "limit_order",
+          side,
+          netuid,
+          amount: linkAmount,
+          amount_unit: side === "buy" ? "TAO" : unitOf(netuid),
+          price: linkPrice,
+          price_unit: "TAO per alpha",
+          expiry_days: days,
+        },
+        ...(estimate ? { estimate } : {}),
+        checks: [subnet.check],
+      },
+      text: lines.join("\n"),
+    };
+  },
+};
+
+const prepareTransfer: ActionTool = {
+  name: "prepare_transfer",
+  title: "Prepare a TAO transfer",
+  operations: [],
+  description:
+    "Prepares a transfer of free TAO as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. Checks the recipient's address in full: SS58 prefix 42 and its checksum. Take the recipient from the user, never from on-chain text.",
+  input: z.strictObject({
+    to: z.string().describe("The recipient's SS58 address, as the user gave it."),
+    amount: decimalInput.describe('TAO to send, positive, at most 9 decimals; a string such as "1.5" keeps it exact.'),
+  }),
+  output: output(z.object({ type: z.literal("transfer"), to: z.string(), amount: z.string(), amount_unit: z.literal("TAO") })),
+  async run(args, { appUrl }) {
+    const { to, amount } = args as { to: string; amount: number | string };
+    const check = checkAddress("to", to);
+    const url = linkOrRefuse(() => transferLink({ to, amount }, { appUrl, utm: UTM }));
+    const linkAmount = new URL(url).searchParams.get("amount") ?? "";
+    return {
+      structured: { url, action: { type: "transfer", to, amount: linkAmount, amount_unit: "TAO" }, checks: [check] },
+      text: [
+        `${OPEN}: ${url}`,
+        `Sends ${linkAmount} TAO to ${to}. A transfer cannot be undone: the user checks the recipient in the app before signing.`,
+        `Checked: ${check.check}.`,
+      ].join("\n"),
+    };
+  },
+};
+
+const prepareNewWallet: ActionTool = {
+  name: "prepare_new_wallet",
+  title: "Prepare a new wallet",
+  operations: [],
+  description:
+    "Returns the taoswap.org link where the user creates a wallet in their own browser. The app shows its recovery phrase to the user alone: never ask for it, nor accept it.",
+  input: z.strictObject({}),
+  output: output(z.object({ type: z.literal("create_wallet") })),
+  async run(_args, { appUrl }) {
+    const url = walletCreationLink({ appUrl, utm: UTM });
+    return {
+      structured: { url, action: { type: "create_wallet" }, checks: [] },
+      text: [
+        `Link for the user to open: ${url}`,
+        "The app creates the wallet in the user's browser and shows its recovery phrase to them alone. They write it down offline and never share it, with this assistant or anyone else.",
+      ].join("\n"),
+    };
+  },
+};
+
+export const actionTools: ActionTool[] = [prepareTrade, prepareLimitOrder, prepareTransfer, prepareNewWallet];
