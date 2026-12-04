@@ -392,7 +392,7 @@ code { padding: 0.1rem 0.3rem; }
 <p>Codex:</p>
 <pre>codex mcp add taoswap --url ${at}</pre>
 <p>claude.ai, Claude mobile, ChatGPT and other clients: add a custom connector with the URL <code>${at}</code>.</p>
-<p>Tools, prompts and settings: <a href="https://github.com/kusanagi-ventures/taoswap-sdk/tree/main/packages/mcp">taoswap-mcp on GitHub</a>. The API itself: <a href="https://taoswap.org/developers">taoswap.org/developers</a>.</p>
+<p>Every client's setup, the tools and the prompts: <a href="https://docs.taoswap.org/developers/mcp/">docs.taoswap.org</a>. To run your own server: <a href="https://github.com/kusanagi-ventures/taoswap-sdk/tree/main/packages/mcp">taoswap-mcp on GitHub</a>.</p>
 </body>
 </html>
 `;
