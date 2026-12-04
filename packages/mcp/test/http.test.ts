@@ -372,6 +372,29 @@ describe("Streamable HTTP", () => {
     assert.match(rendered, /^taoswap_mcp_connections_total\{client="unnamed"\} 1$/m);
   });
 
+  it("shows a browser that opens / or /mcp how to add the server, and keeps 405 for a client that asks for a stream", async () => {
+    const http = await serve({ allowedHosts: ["mcp.example.org", "127.0.0.1"] });
+    const page = (path: string, host: string, accept = "text/html,application/xhtml+xml") =>
+      send(http.port, { path, headers: { accept, host } });
+    for (const path of ["/", "/mcp"]) {
+      const reply = await page(path, "mcp.example.org");
+      assert.equal(reply.status, 200, path);
+      assert.match(String(reply.headers["content-type"]), /^text\/html/);
+      assert.match(String(reply.headers["content-security-policy"]), /default-src 'none'/);
+      assert.match(reply.text, /claude mcp add --transport http taoswap https:\/\/mcp\.example\.org\/mcp/);
+    }
+    assert.match((await page("/mcp", `127.0.0.1:${http.port}`)).text, new RegExp(`http://127\\.0\\.0\\.1:${http.port}/mcp`));
+    for (const host of ["evil.example", "mcp.example.org<script>"]) {
+      const reply = await page("/mcp", host);
+      assert.doesNotMatch(reply.text, /evil|<script>/, host);
+      assert.match(reply.text, /https:\/\/&lt;this host&gt;\/mcp/, host);
+    }
+    assert.equal((await page("/mcp", "mcp.example.org", "text/event-stream")).status, 405);
+    assert.equal((await page("/mcp", "mcp.example.org", "application/json")).status, 405);
+    assert.equal((await page("/other", "mcp.example.org")).status, 404);
+    await http.close();
+  });
+
   it("serves GET /healthz, answers 405 to anything but POST on /mcp and 404 elsewhere", async () => {
     const http = await serve();
     const health = await send(http.port, { path: "/healthz" });
