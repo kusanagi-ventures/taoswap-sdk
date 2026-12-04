@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { indexOperations } from "../src/catalog.ts";
-import { label, searchTerms } from "../src/documents.ts";
+import { label, searchKind, searchTerms } from "../src/documents.ts";
+import { Metrics } from "../src/metrics.ts";
 import { GUIDE_URI, OPERATIONS_URI } from "../src/server.ts";
 import { example, json, manifest, mockServer, schema, type ToolResult, textOf } from "./helpers.ts";
 
@@ -86,6 +87,38 @@ describe("search", () => {
       ["subnet:64", `validator:${hotkey}`, "block:5000000", "subnets"],
     );
     await session.close();
+  });
+
+  it("counts each search by the kind of its most specific term and what it found, never the query", async () => {
+    const metrics = new Metrics("0");
+    const session = await mockServer(
+      (request) => json({ results: new URL(request.url).searchParams.get("q") === "chutes" ? [hits.subnet] : [] }),
+      undefined,
+      schema,
+      metrics,
+    );
+    for (const query of ["chutes", "validators apy", "hello", "hello"]) structuredOf(await session.call("search", { query }));
+    const rendered = metrics.render();
+    for (const line of [
+      'taoswap_mcp_searches_total{kind="words",found="entities"} 1',
+      'taoswap_mcp_searches_total{kind="words",found="collections"} 1',
+      'taoswap_mcp_searches_total{kind="words",found="none"} 2',
+      'taoswap_mcp_searches_total{kind="address",found="none"} 0',
+      'taoswap_mcp_tool_calls_total{tool="search",outcome="ok"} 4',
+      'taoswap_mcp_tool_calls_total{tool="fetch",outcome="ok"} 0',
+    ])
+      assert.ok(rendered.split("\n").includes(line), `${line} in\n${rendered}`);
+    assert.doesNotMatch(rendered, /chutes|hello|apy/);
+    await session.close();
+  });
+
+  it("tells a query's kind from its most specific term", () => {
+    assert.equal(searchKind(`stake of ${coldkey}`), "address");
+    assert.equal(searchKind(`extrinsic ${hash}`), "hash");
+    assert.equal(searchKind("sn 64 price"), "number");
+    assert.equal(searchKind("block 5000000"), "number");
+    assert.equal(searchKind("chutes"), "words");
+    assert.equal(searchKind("top validators"), "words");
   });
 
   it("offers every collection when nothing matched, and nothing for an empty query", async () => {
