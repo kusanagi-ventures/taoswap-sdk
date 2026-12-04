@@ -225,7 +225,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Get one validator",
       operation: "/v2/validators/{hotkey}/",
       description:
-        "One validator by hotkey (its coldkey, or a coldkey it was swapped from, resolves too) from GET /v2/validators/{hotkey}/: identity, take, root and alpha yields in percent, stakes in TAO as decimal strings, daily earnings in TAO, the coldkeys its wallet was swapped from (`previous_coldkeys`, newest first), its figures per subnet (`monitoring`) and stake per subnet (`stakes`). Its daily history and its delegators come only when `include` names them.",
+        "One validator by hotkey (its coldkey, or a coldkey it was swapped from, resolves too) from GET /v2/validators/{hotkey}/: identity, take, root and alpha yields in percent, stakes in TAO as decimal strings, daily earnings in TAO, the coldkeys its wallet was swapped from (`previous_coldkeys`, newest first), its figures per subnet (`monitoring`) and stake per subnet (`stakes`). Its delegators and its daily history come only when `include` names them; get_validator_history reads that history on its own, with a window.",
       input: z.strictObject({
         hotkey: validatorKey,
         include: z
