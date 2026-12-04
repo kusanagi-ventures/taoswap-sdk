@@ -111,18 +111,43 @@ describe("prepare_trade", () => {
     await session.close();
   });
 
-  it("refuses a hotkey that is not a validator of the subnet", async () => {
+  it("refuses a stake whose hotkey is not a validator of the subnet bought", async () => {
     const session = await mockServer(api);
     const result = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 1, hotkey: stranger });
     assert.equal(result.isError, true);
     assert.match(textOf(result), new RegExp(`^hotkey ${stranger} is not a validator of subnet 64 \\(GET .*/v2/subnets/64/validators/`));
     assert.match(textOf(result), /leave hotkey out to let the app pick\. No link was prepared\.$/);
+    const root = await session.call("prepare_trade", { sell: "tao", buy: 0, amount: 1, hotkey: validator });
+    assert.match(textOf(root), /^hotkey \S+ is not a validator of subnet 0 /);
+    assert.equal(root.isError, true);
+    await session.close();
+  });
+
+  it("links an unstake or a swap whose hotkey is missing from the validators of the subnet sold, and says so", async () => {
+    const session = await mockServer(api);
+    const note = (hotkey: string, netuid: number) =>
+      `hotkey ${hotkey} is not among subnet ${netuid}'s validators today; taoswap.org checks that the user holds a position with it`;
+    const unstake = await session.call("prepare_trade", { sell: 64, buy: "tao", amount: 1, hotkey: stranger });
+    const out = structured(unstake);
+    assert.equal(out.url, `https://taoswap.org/?sell=64&buy=tao&amount=1&hotkey=${stranger}&${utm}`);
+    assert.deepEqual(out.checks.at(-1), {
+      check: note(stranger, 64),
+      url: "https://api.taoswap.org/v2/subnets/64/validators/?page_size=500",
+    });
+    assert.doesNotMatch(textOf(unstake).split("\n")[3] ?? "", /not among/, "the Checked line lists what passed");
+    assert.equal(
+      textOf(unstake).split("\n")[4],
+      `Hotkey ${stranger} is not among subnet 64's validators today; taoswap.org checks that the user holds a position with it.`,
+    );
+    const swap = structured(await session.call("prepare_trade", { sell: 64, buy: 18, amount: 1, hotkey: stranger }));
+    assert.equal(swap.checks.at(-1)?.check, note(stranger, 64));
     const root = await session.call("prepare_trade", { sell: 0, buy: "tao", amount: 1, hotkey: validator });
+    assert.equal(structured(root).url, `https://taoswap.org/?sell=root&buy=tao&amount=1&hotkey=${validator}&${utm}`);
+    assert.match(textOf(root), new RegExp(`Hotkey ${validator} is not among subnet 0's validators today`));
     assert.ok(
       session.requests.some((request) => new URL(request.url).pathname === "/v2/subnets/0/validators/"),
       "the API names root 0",
     );
-    assert.match(textOf(root), /is not a validator of subnet 0/, "an unstake checks the subnet sold");
     await session.close();
   });
 
