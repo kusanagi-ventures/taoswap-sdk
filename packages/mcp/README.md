@@ -7,7 +7,7 @@ npx -y taoswap-mcp@latest   # follows releases
 npx -y taoswap-mcp@0.2.0    # pins this version
 ```
 
-It speaks MCP over stdio and needs Node 20.3 or later. The package ships an `npm-shrinkwrap.json`, so `npx` installs exactly the dependency tree reviewed for that version: `@modelcontextprotocol/server`, its `@modelcontextprotocol/core`, `zod` and the [`taoswap`](https://www.npmjs.com/package/taoswap) client, which has no dependency. Pin the version where you want to review each update.
+It speaks MCP over stdio, or over Streamable HTTP with `--http` (see [Remote (HTTP)](#remote-http)), and needs Node 20.3 or later. The package ships an `npm-shrinkwrap.json`, so `npx` installs exactly the dependency tree reviewed for that version: `@modelcontextprotocol/server`, its `@modelcontextprotocol/core`, `zod` and the [`taoswap`](https://www.npmjs.com/package/taoswap) client, which has no dependency. Pin the version where you want to review each update.
 
 ## Add it to your assistant
 
@@ -116,9 +116,52 @@ The server paces itself to 4 requests a second and 4 at once, below the API's pe
 
 Data is as fresh as the API: a block is indexed within about a minute, and routes cache their answers for 15 seconds (candles) to 10 minutes (TAO price), 2 minutes for subnets. The API is free, with no uptime commitment.
 
+## Remote (HTTP)
+
+`--http` serves the same tools over Streamable HTTP, for clients that reach a server by its URL instead of starting it, such as claude.ai custom connectors, Claude mobile and ChatGPT. Taoswap runs no public endpoint yet: such a client needs a server that you run and expose over HTTPS yourself.
+
+```sh
+npx -y taoswap-mcp@latest --http                             # http://127.0.0.1:8080/mcp
+npx -y taoswap-mcp@latest --http --host 0.0.0.0 --port 3000
+```
+
+The `Dockerfile` at the root of the repository builds the same server from source with `npm ci` and runs it as a non-root user: over stdio by default, and over HTTP on port 8080 of every interface of the container with `--http`.
+
+```sh
+docker build -t taoswap-mcp .
+docker run --rm -i taoswap-mcp                               # stdio
+docker run --rm -p 127.0.0.1:8080:8080 taoswap-mcp --http    # http://127.0.0.1:8080/mcp
+```
+
+The server keeps no session: it answers each `POST /mcp` on its own, for protocol versions 2024-10-07 to 2025-11-25 after their `initialize` handshake, and for 2026-07-28 on any request that names it in `_meta`, as over stdio. `GET` and `DELETE` on `/mcp` answer `405`, since no stream or session stays open, and `GET /healthz` answers `{"status":"ok"}`. Nothing authenticates a client: the data is public, and the `prepare_` tools only return links. Put a reverse proxy that terminates TLS in front of the server, and set `TAOSWAP_MCP_TRUST_PROXY` and `TAOSWAP_MCP_ALLOWED_HOSTS` for it.
+
+Every client shares the server's one Taoswap client, and with it the API's limits on the server's one address. So the server:
+
+- keeps the API's successful JSON answers in memory as long as the API caches them, so an answer can be up to twice that old: 10 minutes for the TAO price, 2 minutes for the subnet list, 15 seconds for the rest; a `429` or an error is never kept;
+- sends one request to the API for identical ones in flight, and paces its requests to the API at 4 a second and 4 at once;
+- fails a tool call at once with `BUSY` and the seconds to wait when 40 requests to the API already wait their turn, rather than letting calls pile up;
+- takes 120 requests a minute and 8 at once from each client address (an IPv6 address counts with the rest of its /64), and 64 at once in all, answering `429` or `503` with `Retry-After` past those;
+- refuses a body over 64 KiB with `413`, waits 10 seconds for a request's headers and 15 for the whole request, and answers `504` to a request still without an answer after 60 seconds.
+
+| Setting                         | Default                                                           | What it sets                                                                                                                                                                            |
+| ------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--port`, `TAOSWAP_MCP_PORT`    | `8080`                                                            | The port; `0` picks a free one                                                                                                                                                          |
+| `--host`, `TAOSWAP_MCP_HOST`    | `127.0.0.1`, and `0.0.0.0` in the image                           | The address to listen on                                                                                                                                                                |
+| `TAOSWAP_MCP_TRUST_PROXY`       | `0`, which ignores `X-Forwarded-For`                              | The reverse proxies in front of the server, each appending to `X-Forwarded-For`: the client's address is the entry that many places from the end, as the client writes the earlier ones |
+| `TAOSWAP_MCP_ALLOWED_HOSTS`     | `localhost`, `127.0.0.1` and `[::1]` on a loopback host, else any | The `Host` names accepted, comma-separated, or `*` for any: against DNS rebinding, list the server's public name                                                                        |
+| `TAOSWAP_MCP_ALLOWED_ORIGINS`   | `localhost`, `127.0.0.1` and `[::1]`                              | The browser `Origin` names accepted; a request without `Origin`, as clients other than browsers send, passes                                                                            |
+| `TAOSWAP_MCP_RATE_PER_IP`       | `120`                                                             | Requests a minute per client address, which may all come at once                                                                                                                        |
+| `TAOSWAP_MCP_CONCURRENT_PER_IP` | `8`                                                               | Requests at once per client address                                                                                                                                                     |
+| `TAOSWAP_MCP_CONCURRENT`        | `64`                                                              | Requests at once in all                                                                                                                                                                 |
+| `TAOSWAP_MCP_TIMEOUT`           | `60`                                                              | Seconds before a request still without an answer gets a `504`                                                                                                                           |
+| `TAOSWAP_MCP_MAX_QUEUE`         | `40`                                                              | Requests to the API that may wait their turn, 60 at most, so that each starts within its 20-second timeout                                                                              |
+| `TAOSWAP_MCP_CACHE_MB`          | `64`                                                              | Megabytes of API answers kept in memory, 2,000 answers at most                                                                                                                          |
+
+`TAOSWAP_MCP_MAX_CHARS` applies too, and `taoswap-mcp --help` lists them all. A value out of range stops the server with a message and exit code 2. A platform such as claude.ai calls from addresses of its own, so one address may carry many of its users: raise the per-address limits for those.
+
 ## Use from code
 
-`createServer()` builds the server without a transport, so it can be served over stdio, as the command does, or over HTTP:
+`createServer()` builds the server without a transport, so it can be served over stdio or HTTP, as the command does, or over another transport:
 
 ```ts
 import { createServer } from "taoswap-mcp";
