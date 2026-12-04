@@ -71,6 +71,31 @@ The API serves pages that start at most 10,000 rows deep (`pagination.reachable_
 
 `taoswap.request(path, query)` is the untyped form for a concrete path such as `/v2/subnets/64/history/`: it resolves to `{ data, url }`. `taoswap.url(path, query)` builds the URL without calling it. Both add the trailing slash every route ends with.
 
+## Links to taoswap.org
+
+A site or a bot can prepare an action as a taoswap.org link: the user opens it, reviews the prefilled form and signs in their own wallet. Nothing is signed or sent before they do, and no key or seed phrase leaves their wallet.
+
+```ts
+import { limitOrderLink, tradeLink, transferLink, walletCreationLink } from "taoswap";
+
+tradeLink({ sell: "tao", buy: 64, amount: 10 }); // https://taoswap.org/?sell=tao&buy=64&amount=10
+tradeLink({ sell: 64, buy: "tao", amount: "250.5", hotkey }, { utm: { source: "my-bot" } });
+limitOrderLink({ side: "buy", netuid: 64, amount: 10, price: "0.05", expiryDays: 7 });
+transferLink({ to: recipient, amount: "1.5" });
+walletCreationLink();
+```
+
+| Builder              | Link                                                     | Amount                                                                                   |
+| -------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `tradeLink`          | `/?sell=<tao or netuid>&buy=<tao or netuid>&amount=<x>`  | In the sold asset: TAO, or alpha of the sold subnet; 9 decimals at most                  |
+| `limitOrderLink`     | `/swap/limit?buy=<netuid>&amount=<x>&price=<p>&expiry=7` | TAO for a buy, alpha for a sell, or `"all"` to sell a whole position; 6 decimals at most |
+| `transferLink`       | `/send?to=<address>&amount=<x>`                          | TAO, 9 decimals at most                                                                  |
+| `walletCreationLink` | `/wallet/create`                                         | none                                                                                     |
+
+A trade sells `"tao"` (free TAO) or a subnet's alpha by netuid, 0 being root: `sell: "tao"` stakes, `buy: "tao"` unstakes, two netuids swap. `hotkey` names the validator to stake to, or the one whose position is sold; without it, the app picks its preferred validator or the largest position. A limit order's price is in TAO per alpha, its expiry 1, 7 or 30 days (30 when left out), and `usd` may replace its amount. Every builder takes `{ appUrl, utm }`: `appUrl` is `https://taoswap.org` by default, and `utm` writes `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` and `utm_content`.
+
+The builders check formats only and call nothing: a netuid from 0 to 65535 (1 for a limit order), a positive amount within its decimals, and an address of 48 base58 characters starting with 5. A browser has no blake2b to verify an address's checksum: the Python builders and the MCP server verify it. A value out of format throws a `TypeError`; the app itself never replaces a value in silence.
+
 ## Units and limits
 
 - Integer amounts are usually rao (1 TAO = 10⁹ rao) or alpha rao; floating-point amounts are whole TAO or alpha; prices are TAO per alpha; `_usd` fields are dollars; a few exact figures are decimal strings. Each field's documentation names its unit.
