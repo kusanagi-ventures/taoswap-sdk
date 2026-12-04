@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
-import { Taoswap, TaoswapError } from "taoswap";
+import { Taoswap, TaoswapError, type TaoswapOptions } from "taoswap";
 import { z } from "zod";
 import { ActionRefused, actionTools } from "./actions.ts";
 import {
@@ -62,12 +62,14 @@ const readBundled = <T>(name: string): T => {
 /** One retry, waits of 5 seconds at most and 20-second attempts keep a tool call inside the usual 60-second MCP request timeout. */
 export const CLIENT_OPTIONS = { maxRetries: 1, maxRetryWaitSeconds: 5, timeoutMs: 20_000 } as const;
 
-export function defaultClient(): Taoswap {
+/** The process's one client; `overrides` replace its options, such as the `fetch` that a server shared by many users puts in front. */
+export function defaultClient(overrides: TaoswapOptions = {}): Taoswap {
   return new Taoswap({
     userAgent: `taoswap-mcp/${VERSION}`,
     ...CLIENT_OPTIONS,
     onDeprecation: (notice) =>
       console.error(`taoswap-mcp: ${notice.url} is deprecated (sunset ${notice.sunset ?? "unknown"}); update taoswap-mcp.`),
+    ...overrides,
   });
 }
 

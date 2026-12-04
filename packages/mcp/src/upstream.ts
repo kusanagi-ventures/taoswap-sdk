@@ -1,5 +1,5 @@
-import { Taoswap, TaoswapError } from "taoswap";
-import { CLIENT_OPTIONS, VERSION } from "./server.ts";
+import { type Taoswap, TaoswapError } from "taoswap";
+import { CLIENT_OPTIONS, defaultClient } from "./server.ts";
 
 /** Seconds an answer is kept: the API's own cache time where INSTRUCTIONS names it, else its shortest, the candles' 15. */
 const ROUTE_SECONDS: [RegExp, number][] = [
@@ -199,16 +199,8 @@ export class Upstream {
 
 /** The client of a server that many users share: one per process, its requests answered by `upstream`. */
 export function upstreamClient(upstream: Upstream): Taoswap {
-  return new Taoswap({
-    ...CLIENT_OPTIONS,
-    userAgent: `taoswap-mcp/${VERSION}`,
-    fetch: upstream.fetch,
-    // The upstream paces what reaches the API, so an answer from the cache waits for no turn.
-    requestsPerSecond: Number.POSITIVE_INFINITY,
-    maxInFlight: Number.POSITIVE_INFINITY,
-    onDeprecation: (notice) =>
-      console.error(`taoswap-mcp: ${notice.url} is deprecated (sunset ${notice.sunset ?? "unknown"}); update taoswap-mcp.`),
-  });
+  // The upstream paces what reaches the API, so an answer from the cache waits for no turn.
+  return defaultClient({ fetch: upstream.fetch, requestsPerSecond: Number.POSITIVE_INFINITY, maxInFlight: Number.POSITIVE_INFINITY });
 }
 
 /** Waits for the flight's answer until `signal` gives up; the last waiter to leave abandons a flight still queued. */
