@@ -5,7 +5,7 @@ The toolkit for Taoswap's free Bittensor API: a typed JavaScript client, an MCP 
 | Package                             | Install                                                           | What it is                                                                        |
 | ----------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | [`taoswap`](packages/client) (npm)  | `npm install taoswap`                                             | Typed JavaScript and TypeScript client, for Node and browsers, with no dependency |
-| [`taoswap-mcp`](packages/mcp) (npm) | `npx -y taoswap-mcp@latest`, or pinned `npx -y taoswap-mcp@0.3.0` | MCP server for Claude, Cursor, VS Code, Codex and other MCP clients               |
+| [`taoswap-mcp`](packages/mcp) (npm) | `npx -y taoswap-mcp@latest`, or pinned `npx -y taoswap-mcp@0.4.0` | MCP server for Claude, Cursor, VS Code, Codex and other MCP clients               |
 | [`taoswap`](python) (PyPI)          | `pip install taoswap`                                             | Typed Python client, sync and asyncio                                             |
 | [`examples/`](examples)             | copy one file                                                     | Five recipes: price tracker, price alert, validator yields, tax export, dashboard |
 
@@ -47,7 +47,7 @@ Every request goes to `https://api.taoswap.org`. Divide a rao amount by 10⁹ fo
 
 ## MCP server
 
-Give your assistant live Bittensor data. Every answer states the API URL it called, so the assistant can then write your code against the API. `taoswap-mcp@latest` follows releases; `taoswap-mcp@0.3.0` pins the reviewed version, whose `npm-shrinkwrap.json` fixes every dependency.
+Give your assistant live Bittensor data. Every answer states the API URL it called, so the assistant can then write your code against the API. `taoswap-mcp@latest` follows releases; `taoswap-mcp@0.4.0` pins the reviewed version, whose `npm-shrinkwrap.json` fixes every dependency.
 
 **By its URL**: `https://mcp.taoswap.org/mcp` is the server Taoswap runs, over Streamable HTTP, for clients that add a server by its URL, such as claude.ai custom connectors, Claude mobile and ChatGPT. In Claude Code:
 
