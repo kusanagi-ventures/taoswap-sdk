@@ -11,7 +11,13 @@ It speaks MCP over stdio, or over Streamable HTTP with `--http` (see [Remote (HT
 
 ## Add it to your assistant
 
-**Claude Code**
+**By its URL**: `https://mcp.taoswap.org/mcp` is the server Taoswap runs, over Streamable HTTP, for clients that add a server by its URL, such as claude.ai custom connectors, Claude mobile and ChatGPT. In Claude Code:
+
+```sh
+claude mcp add --transport http taoswap https://mcp.taoswap.org/mcp
+```
+
+**Claude Code**, running the server on your machine:
 
 ```sh
 claude mcp add taoswap -- npx -y taoswap-mcp@latest
@@ -118,7 +124,7 @@ Data is as fresh as the API: a block is indexed within about a minute, and route
 
 ## Remote (HTTP)
 
-`--http` serves the same tools over Streamable HTTP, for clients that reach a server by its URL instead of starting it, such as claude.ai custom connectors, Claude mobile and ChatGPT. Taoswap runs no public endpoint yet: such a client needs a server that you run and expose over HTTPS yourself.
+`--http` serves the same tools over Streamable HTTP, for clients that reach a server by its URL instead of starting it, such as claude.ai custom connectors, Claude mobile and ChatGPT. Taoswap runs one at `https://mcp.taoswap.org/mcp`, with the settings below behind its own proxy; to run your own:
 
 ```sh
 npx -y taoswap-mcp@latest --http                             # http://127.0.0.1:8080/mcp
