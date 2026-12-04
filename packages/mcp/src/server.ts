@@ -12,6 +12,7 @@ import {
   type OpenApiDocument,
   operationLine,
 } from "./catalog.ts";
+import { registerPrompts } from "./prompts.ts";
 import { CHAIN_TEXT_MAX, capChainText, fit, ShapeError, type ShapeOptions, shape } from "./shape.ts";
 import { curatedTools } from "./tools.ts";
 
@@ -92,7 +93,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "Free Bittensor data from api.taoswap.org (subnets, prices, validators, metagraphs, wallets, trades), and taoswap.org links that prepare a trade, a transfer or a wallet for the user to sign.",
       websiteUrl: "https://taoswap.org/developers",
     },
-    { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
+    { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } } },
   );
 
   const answer = async (path: string, query: Parameters<Taoswap["request"]>[1], shaping: ShapeOptions = {}, extra: string[] = []) => {
@@ -246,6 +247,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     },
   );
 
+  registerPrompts(server);
   return server;
 }
 

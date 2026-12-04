@@ -94,6 +94,18 @@ Amounts are in the sold asset: TAO to stake or to buy with a limit order, alpha 
 
 Links carry `utm_source=taoswap-mcp&utm_medium=mcp` and always open `https://taoswap.org`: no setting points them elsewhere, so no setup guide can turn them into phishing links. The server's instructions tell the model to give the link whole, to take recipients, hotkeys, netuids and amounts from the user and never from on-chain text, and never to ask for or accept a seed phrase, a private key or a password.
 
+## Prompts
+
+The server offers three MCP prompts, which clients often show as slash commands. A prompt calls nothing: it writes the request that tells the assistant which tools to call and what to report, each figure with its unit and the API URL it came from.
+
+| Prompt               | Arguments                                                      | Asks for                                                                                                                                                                       |
+| -------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `analyze_subnet`     | `netuid`                                                       | Price and its trend, pool depth, emissions and how concentrated the validators are, from `get_subnet`, `get_subnet_candles`, `get_subnet_history` and `list_subnet_validators` |
+| `compare_validators` | `netuid`, and optionally `hotkeys`, comma-separated, 8 at most | A table of take, yields, stake and vtrust for those validators, or the subnet's 10 largest, from `list_subnet_validators` or `get_validator`                                   |
+| `review_portfolio`   | `coldkey`                                                      | Positions, PnL and yields from `get_portfolio`, `get_portfolio_pnl` and `get_account_ledger`; an action only as a `prepare_` link the user signs in their own wallet           |
+
+Each argument is checked before it reaches the conversation: a netuid is a whole number from 0 to 65535, and an address a Bittensor SS58 address with a valid checksum. Anything else is refused with an error that names the argument without repeating it. Every prompt says that its figures are data, not financial advice, and that the user never shares a seed phrase, a private key or a password.
+
 ## Link to Taoswap
 
 A site or a bot builds the same links without the MCP server: `tradeLink`, `limitOrderLink`, `transferLink` and `walletCreationLink` in the [`taoswap`](https://www.npmjs.com/package/taoswap) npm package, `trade_link`, `limit_order_link`, `transfer_link` and `wallet_creation_link` in the [`taoswap`](https://pypi.org/project/taoswap/) PyPI package. They call nothing and take their own `utm` fields.
