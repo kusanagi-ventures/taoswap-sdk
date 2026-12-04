@@ -8,10 +8,30 @@ import time
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 import httpx
+
+from taoswap._types import (
+    AccountLedger,
+    AccountTransactions,
+    Metagraph,
+    NetworkStats,
+    PaginatedTrade,
+    PortfolioBalance,
+    PortfolioPnlApy,
+    PriceHistory,
+    SearchResults,
+    SubnetDetailV2,
+    SubnetHistoryV2,
+    SubnetListV2,
+    SubnetPriceHistory,
+    SubnetValidators,
+    ValidatorDetailV2,
+    ValidatorHistory,
+    ValidatorList,
+)
 
 __version__ = "0.2.0"
 
@@ -158,7 +178,7 @@ def _query_value(value: Any) -> str:
 
 
 class Taoswap:
-    """Client for https://api.taoswap.org: plain dicts as served, paced, with Retry-After honoured. No API key."""
+    """Client for https://api.taoswap.org: plain dicts as served, typed from the schema, paced, with Retry-After honoured. No API key."""
 
     def __init__(
         self,
@@ -382,73 +402,73 @@ class Taoswap:
 
     # The stable operations, one method each: names follow the MCP tools of taoswap-mcp.
 
-    def subnets(self, **params: Any) -> Any:
+    def subnets(self, **params: Any) -> SubnetListV2:
         """Every subnet, root included, in one answer: GET /v2/subnets/."""
-        return self.get("/v2/subnets/", **params)
+        return cast(SubnetListV2, self.get("/v2/subnets/", **params))
 
-    def subnet(self, netuid: int, **params: Any) -> Any:
+    def subnet(self, netuid: int, **params: Any) -> SubnetDetailV2:
         """One subnet; omit="neurons,conviction,hyperparameters" keeps it small: GET /v2/subnets/{netuid}/."""
-        return self.get("/v2/subnets/{netuid}/", netuid=netuid, **params)
+        return cast(SubnetDetailV2, self.get("/v2/subnets/{netuid}/", netuid=netuid, **params))
 
-    def subnet_history(self, netuid: int, **params: Any) -> Any:
+    def subnet_history(self, netuid: int, **params: Any) -> SubnetHistoryV2:
         """One row per day, the last 365 by default (days=, date_from=, date_to=): GET /v2/subnets/{netuid}/history/."""
-        return self.get("/v2/subnets/{netuid}/history/", netuid=netuid, **params)
+        return cast(SubnetHistoryV2, self.get("/v2/subnets/{netuid}/history/", netuid=netuid, **params))
 
-    def subnet_validators(self, netuid: int, **params: Any) -> Any:
+    def subnet_validators(self, netuid: int, **params: Any) -> SubnetValidators:
         """The validators of one subnet with their yields, paged: GET /v2/subnets/{netuid}/validators/."""
-        return self.get("/v2/subnets/{netuid}/validators/", netuid=netuid, **params)
+        return cast(SubnetValidators, self.get("/v2/subnets/{netuid}/validators/", netuid=netuid, **params))
 
-    def subnet_candles(self, netuid: int, **params: Any) -> Any:
+    def subnet_candles(self, netuid: int, **params: Any) -> SubnetPriceHistory:
         """OHLCV candles in TAO per alpha (resolution=, limit=, from_=, to=): GET /subnet-price-history/."""
-        return self.get("/subnet-price-history/", netuid=netuid, **params)
+        return cast(SubnetPriceHistory, self.get("/subnet-price-history/", netuid=netuid, **params))
 
-    def tao_price(self, **params: Any) -> Any:
+    def tao_price(self, **params: Any) -> PriceHistory:
         """Daily TAO price in USD or EUR (currency=, limit=): GET /price-history/."""
-        return self.get("/price-history/", **params)
+        return cast(PriceHistory, self.get("/price-history/", **params))
 
-    def validators(self, **params: Any) -> Any:
+    def validators(self, **params: Any) -> ValidatorList:
         """Every validator with 1,000 TAO delegated or more (sort_by=, sort_dir=): GET /v2/validators/."""
-        return self.get("/v2/validators/", **params)
+        return cast(ValidatorList, self.get("/v2/validators/", **params))
 
-    def validator(self, hotkey: str, **params: Any) -> Any:
+    def validator(self, hotkey: str, **params: Any) -> ValidatorDetailV2:
         """One validator by hotkey, coldkey or a coldkey it was swapped from: GET /v2/validators/{hotkey}/."""
-        return self.get("/v2/validators/{hotkey}/", hotkey=hotkey, **params)
+        return cast(ValidatorDetailV2, self.get("/v2/validators/{hotkey}/", hotkey=hotkey, **params))
 
-    def validator_history(self, hotkey: str, **params: Any) -> Any:
+    def validator_history(self, hotkey: str, **params: Any) -> ValidatorHistory:
         """A validator's daily stake, the last 365 days by default: GET /v2/validators/{hotkey}/history/."""
-        return self.get("/v2/validators/{hotkey}/history/", hotkey=hotkey, **params)
+        return cast(ValidatorHistory, self.get("/v2/validators/{hotkey}/history/", hotkey=hotkey, **params))
 
-    def metagraph(self, netuid: int, **params: Any) -> Any:
+    def metagraph(self, netuid: int, **params: Any) -> Metagraph:
         """Every neuron of one subnet, unpaginated: GET /metagraph/{netuid}/."""
-        return self.get("/metagraph/{netuid}/", netuid=netuid, **params)
+        return cast(Metagraph, self.get("/metagraph/{netuid}/", netuid=netuid, **params))
 
-    def trades(self, **params: Any) -> Any:
+    def trades(self, **params: Any) -> PaginatedTrade:
         """One page of stake legs, newest first; paginate("/trades/") walks the cursor: GET /trades/."""
-        return self.get("/trades/", **params)
+        return cast(PaginatedTrade, self.get("/trades/", **params))
 
-    def portfolio(self, coldkey: str, **params: Any) -> Any:
+    def portfolio(self, coldkey: str, **params: Any) -> PortfolioBalance:
         """A coldkey's balance per day, amounts in rao: GET /portfolio-balance/."""
-        return self.get("/portfolio-balance/", account=coldkey, **params)
+        return cast(PortfolioBalance, self.get("/portfolio-balance/", account=coldkey, **params))
 
-    def portfolio_pnl(self, coldkey: str, **params: Any) -> Any:
+    def portfolio_pnl(self, coldkey: str, **params: Any) -> PortfolioPnlApy:
         """A coldkey's APY and realized and unrealized PnL: GET /portfolio-pnl-apy/."""
-        return self.get("/portfolio-pnl-apy/", account=coldkey, **params)
+        return cast(PortfolioPnlApy, self.get("/portfolio-pnl-apy/", account=coldkey, **params))
 
-    def ledger(self, coldkey: str, **params: Any) -> Any:
+    def ledger(self, coldkey: str, **params: Any) -> AccountLedger:
         """One page of a coldkey's TAO and alpha movements, newest first: GET /v1/account-ledger/."""
-        return self.get("/v1/account-ledger/", account=coldkey, **params)
+        return cast(AccountLedger, self.get("/v1/account-ledger/", account=coldkey, **params))
 
-    def transactions(self, coldkey: str, **params: Any) -> Any:
+    def transactions(self, coldkey: str, **params: Any) -> AccountTransactions:
         """A coldkey's stake operations and TAO transfers, two lists paged by limit and offset: GET /account-transactions/."""
-        return self.get("/account-transactions/", account=coldkey, **params)
+        return cast(AccountTransactions, self.get("/account-transactions/", account=coldkey, **params))
 
-    def search(self, q: str, **params: Any) -> Any:
+    def search(self, q: str, **params: Any) -> SearchResults:
         """Blocks, extrinsics, subnets, validators and accounts matching q: GET /search/."""
-        return self.get("/search/", q=q, **params)
+        return cast(SearchResults, self.get("/search/", q=q, **params))
 
-    def network_stats(self, **params: Any) -> Any:
+    def network_stats(self, **params: Any) -> NetworkStats:
         """The network's TAO split on one day, the latest by default: GET /network-stats/."""
-        return self.get("/network-stats/", **params)
+        return cast(NetworkStats, self.get("/network-stats/", **params))
 
 
 def _int(value: Any) -> int | None:
