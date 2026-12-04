@@ -1,16 +1,16 @@
 {
   "name": "taoswap-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "taoswap-mcp",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "license": "MIT",
       "dependencies": {
         "@modelcontextprotocol/server": "2.4.0",
-        "taoswap": "0.1.0",
+        "taoswap": "0.2.0",
         "zod": "4.6.7"
       },
       "bin": {
@@ -46,7 +46,7 @@
       }
     },
     "node_modules/taoswap": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "license": "MIT",
       "engines": {
         "node": ">=20.3"
