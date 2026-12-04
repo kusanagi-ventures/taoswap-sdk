@@ -5,7 +5,7 @@ build-backend = "flit_core.buildapi"
 [project]
 name = "taoswap"
 version = "0.1.0"
-description = "Client for Taoswap's free Bittensor data API: subnets, alpha prices, validators, metagraphs, wallets and trades. No API key."
+description = "Client for Taoswap's free Bittensor data API: subnets, alpha prices, validators, metagraphs, wallets and trades. No API key. Plus taoswap.org links that users review and sign."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

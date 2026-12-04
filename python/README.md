@@ -53,6 +53,31 @@ One method per stable operation, each passing its keyword arguments as query par
 
 These operations are stable: Taoswap gives at least 180 days of notice before removing one.
 
+## Links to taoswap.org
+
+A site or a bot can prepare an action as a taoswap.org link: the user opens it, reviews the prefilled form and signs in their own wallet. Nothing is signed or sent before they do, and no key or seed phrase leaves their wallet.
+
+```python
+from taoswap import limit_order_link, trade_link, transfer_link, wallet_creation_link
+
+trade_link(sell="tao", buy=64, amount=10)  # https://taoswap.org/?sell=tao&buy=64&amount=10
+trade_link(sell=64, buy="tao", amount="250.5", hotkey=hotkey, utm={"source": "my-bot"})
+limit_order_link(side="buy", netuid=64, amount=10, price="0.05", expiry_days=7)
+transfer_link(to=recipient, amount="1.5")
+wallet_creation_link()
+```
+
+| Builder                | Link                                                     | Amount                                                                                   |
+| ---------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `trade_link`           | `/?sell=<tao or netuid>&buy=<tao or netuid>&amount=<x>`  | In the sold asset: TAO, or alpha of the sold subnet; 9 decimals at most                  |
+| `limit_order_link`     | `/swap/limit?buy=<netuid>&amount=<x>&price=<p>&expiry=7` | TAO for a buy, alpha for a sell, or `"all"` to sell a whole position; 6 decimals at most |
+| `transfer_link`        | `/send?to=<address>&amount=<x>`                          | TAO, 9 decimals at most                                                                  |
+| `wallet_creation_link` | `/wallet/create`                                         | none                                                                                     |
+
+A trade sells `"tao"` (free TAO) or a subnet's alpha by netuid, 0 being root: `sell="tao"` stakes, `buy="tao"` unstakes, two netuids swap. `hotkey` names the validator to stake to, or the one whose position is sold; without it, the app picks its preferred validator or the largest position. A limit order's price is in TAO per alpha, its expiry 1, 7 or 30 days (30 when left out), and `usd=` may replace its amount. Amounts take a `Decimal`, an `int`, a `float` or a string such as `"1.5"`. Every builder takes `app_url` (`https://taoswap.org` by default) and `utm`, a dict of `source`, `medium`, `campaign`, `term` and `content`.
+
+The builders call nothing. They check a netuid (0 to 65535, 1 or more for a limit order), a positive amount within its decimals, and each address in full: SS58 prefix 42, a 32-byte account and its blake2b checksum, so a mistyped character is caught before the user opens the link. A value out of format raises `ValueError`; the app itself never replaces a value in silence.
+
 ## What the client does for you
 
 - **Pacing**: at most 4 request starts a second and 4 requests in flight per client, across threads, below the API's per-IP limits (most routes allow 300 requests a minute).
