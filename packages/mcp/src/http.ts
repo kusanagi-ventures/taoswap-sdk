@@ -7,6 +7,7 @@ import {
   validateHostHeader,
   validateOriginHeader,
 } from "@modelcontextprotocol/server";
+import type { Metrics } from "./metrics.ts";
 
 export const HTTP_DEFAULTS = {
   port: 8080,
@@ -42,6 +43,8 @@ export interface HttpOptions {
   onerror?: (error: Error) => void;
   /** The clock of the per-address token buckets, in milliseconds. */
   now?: () => number;
+  /** Counts requests and the clients that start a conversation, served at GET /metrics; without it, /metrics is not found. */
+  metrics?: Metrics;
 }
 
 interface Refusal {
@@ -65,6 +68,8 @@ export function createHttpServer(options: HttpOptions): Server {
   const mcp = createMcpHandler(options.factory, { maxRequestBodySize: MAX_BODY_BYTES, onerror });
 
   const serveMcp = async (req: IncomingMessage, res: ServerResponse) => {
+    let method: string | undefined;
+    res.once("finish", () => options.metrics?.request(method, res.statusCode));
     if (options.allowedHosts) {
       const host = validateHostHeader(req.headers.host, options.allowedHosts);
       if (!host.ok) return reply(res, 403, host.message);
@@ -86,7 +91,11 @@ export function createHttpServer(options: HttpOptions): Server {
       const body = await readBody(req, MAX_BODY_BYTES);
       if (body === "gone" || ended.signal.aborted) return;
       if (body === "too large") return reply(res, 413, `Payload Too Large: the body must not exceed ${MAX_BODY_BYTES} bytes`);
-      id = requestId(body);
+      const message = parse(body);
+      id = requestId(message);
+      method = typeof message?.method === "string" ? message.method : "invalid";
+      if (method === "initialize") options.metrics?.connection(message?.params?.clientInfo?.name);
+      if (method === "server/discover") options.metrics?.connection(message?.params?._meta?.[CLIENT_INFO]?.name);
       const request = new Request(new URL(req.url ?? "/mcp", "http://localhost"), {
         method: "POST",
         headers: headersOf(req),
@@ -103,6 +112,11 @@ export function createHttpServer(options: HttpOptions): Server {
 
   const route = async (req: IncomingMessage, res: ServerResponse) => {
     const path = (req.url ?? "/").split("?", 1)[0];
+    if (path === "/metrics" && options.metrics) {
+      if (req.method !== "GET" && req.method !== "HEAD") return reply(res, 405, "Method not allowed.", { Allow: "GET, HEAD" });
+      res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8", "Cache-Control": "no-store" });
+      return void res.end(req.method === "HEAD" ? undefined : options.metrics.render());
+    }
     if (path === "/healthz") {
       if (req.method !== "GET" && req.method !== "HEAD") return reply(res, 405, "Method not allowed.", { Allow: "GET, HEAD" });
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -112,8 +126,10 @@ export function createHttpServer(options: HttpOptions): Server {
     // Serving without sessions, the server has no stream to open on GET and no session to end on DELETE.
     if (req.method !== "POST") return reply(res, 405, "Method not allowed.", { Allow: "POST" });
     const admitted = limits.admit(clientKey(clientAddress(req, trustProxy)));
-    if (typeof admitted !== "function")
+    if (typeof admitted !== "function") {
+      options.metrics?.request(undefined, admitted.status);
       return reply(res, admitted.status, admitted.message, { "Retry-After": String(admitted.retryAfter) });
+    }
     try {
       await serveMcp(req, res);
     } finally {
@@ -319,11 +335,24 @@ function reply(
   res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: status === 500 ? -32603 : -32000, message }, id }));
 }
 
-function requestId(body: Buffer): string | number | null {
+const CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
+
+interface Message {
+  id?: unknown;
+  method?: unknown;
+  params?: { clientInfo?: { name?: unknown }; _meta?: { [CLIENT_INFO]?: { name?: unknown } } };
+}
+
+function parse(body: Buffer): Message | null {
   try {
-    const id = (JSON.parse(body.toString("utf8")) as { id?: unknown } | null)?.id;
-    return typeof id === "string" || typeof id === "number" ? id : null;
+    const message: unknown = JSON.parse(body.toString("utf8"));
+    return typeof message === "object" && message !== null && !Array.isArray(message) ? (message as Message) : null;
   } catch {
     return null;
   }
+}
+
+function requestId(message: Message | null): string | number | null {
+  const id = message?.id;
+  return typeof id === "string" || typeof id === "number" ? id : null;
 }

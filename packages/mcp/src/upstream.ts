@@ -1,4 +1,5 @@
 import { type Taoswap, TaoswapError } from "taoswap";
+import type { Metrics } from "./metrics.ts";
 import { CLIENT_OPTIONS, defaultClient } from "./server.ts";
 
 /** Seconds an answer is kept: the API's own cache time where INSTRUCTIONS names it, else its shortest, the candles' 15. */
@@ -33,6 +34,8 @@ export interface UpstreamOptions {
   timeoutMs?: number;
   /** The clock of the cache times, in milliseconds; the pacing keeps the real one. */
   now?: () => number;
+  /** Counts each request by how it was answered, and reports the queue and the cache at each scrape. */
+  metrics?: Metrics;
 }
 
 interface Answer {
@@ -71,6 +74,7 @@ export class Upstream {
   readonly #maxBytes: number;
   readonly #timeoutMs: number;
   readonly #now: () => number;
+  readonly #metrics: Metrics | undefined;
   readonly #entries = new Map<string, Entry>();
   readonly #flights = new Map<string, Flight>();
   readonly #queue: Array<() => void> = [];
@@ -88,6 +92,9 @@ export class Upstream {
     this.#maxBytes = options.maxBytes ?? UPSTREAM_DEFAULTS.maxBytes;
     this.#timeoutMs = options.timeoutMs ?? CLIENT_OPTIONS.timeoutMs;
     this.#now = options.now ?? (() => performance.now());
+    this.#metrics = options.metrics;
+    this.#metrics?.gauge("taoswap_mcp_upstream_queued", "API requests waiting for their turn.", () => this.#queue.length);
+    this.#metrics?.gauge("taoswap_mcp_cache_bytes", "Bytes of API answers kept in memory.", () => this.#bytes);
   }
 
   /** Requests waiting for their turn to reach the API. */
@@ -103,10 +110,13 @@ export class Upstream {
     if (entry && entry.expires > this.#now()) {
       this.#entries.delete(key);
       this.#entries.set(key, entry);
+      this.#metrics?.upstream("cached");
       return toResponse(entry.answer);
     }
     if (entry) this.#forget(key, entry);
-    const flight = this.#flights.get(key) ?? this.#start(key, request);
+    const joined = this.#flights.get(key);
+    if (joined) this.#metrics?.upstream("joined");
+    const flight = joined ?? this.#start(key, request);
     return toResponse(await join(flight, request.signal));
   };
 
@@ -114,6 +124,7 @@ export class Upstream {
     if (this.#queue.length >= this.#maxQueued) {
       const seconds = Math.max(1, Math.ceil(((this.#queue.length + 1) * this.#interval) / 1000));
       const message = `busy, retry in ${seconds} ${seconds === 1 ? "second" : "seconds"}: the queue of requests to the API is full, at ${this.#queue.length}`;
+      this.#metrics?.upstream("busy");
       throw new TaoswapError(0, "BUSY", message, null, request.url, { retryAfter: seconds });
     }
     let leaveQueue = () => {};
@@ -171,6 +182,7 @@ export class Upstream {
 
   /** One request to the API under its own timeout, so a waiter that gives up does not cut it short for the others. */
   async #call(request: Request): Promise<Answer> {
+    this.#metrics?.upstream("sent");
     const response = await this.#send(new Request(request, { signal: AbortSignal.timeout(this.#timeoutMs) }));
     const body = await response.text();
     const headers = [...response.headers].filter(([name]) => !DROPPED_HEADERS.has(name));

@@ -23,6 +23,7 @@ export interface ApiParameter {
 
 export interface ApiOperation {
   path: string;
+  operationId: string;
   summary: string;
   description: string;
   tag: string;
@@ -99,6 +100,7 @@ export function indexOperations(schema: OpenApiDocument, manifest: Manifest): Ap
     const tags = Array.isArray(get.tags) ? get.tags : [];
     operations.push({
       path,
+      operationId: String(get.operationId ?? ""),
       summary: oneLine(get.summary, 120),
       description: String(get.description ?? ""),
       tag: String(tags[0] ?? ""),

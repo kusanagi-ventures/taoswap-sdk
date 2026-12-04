@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { localhostAllowedHostnames } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createHttpServer, HTTP_DEFAULTS, MAX_BODY_BYTES } from "./http.ts";
+import { Metrics } from "./metrics.ts";
 import { createServer, defaultClient, MIN_MAX_CHARS, VERSION } from "./server.ts";
 import { UPSTREAM_DEFAULTS, Upstream, upstreamClient } from "./upstream.ts";
 
@@ -37,6 +38,7 @@ With --http:
   TAOSWAP_MCP_TIMEOUT                seconds a request may take, its answer included (${HTTP_DEFAULTS.timeoutSeconds})
   TAOSWAP_MCP_MAX_QUEUE              API requests that may wait their turn before a tool call fails as busy (${UPSTREAM_DEFAULTS.maxQueued}, ${MAX_QUEUE_LIMIT} at most)
   TAOSWAP_MCP_CACHE_MB               megabytes of API answers kept in memory (${UPSTREAM_DEFAULTS.maxBytes / 1024 / 1024})
+  TAOSWAP_MCP_METRICS                1 serves Prometheus counters at GET /metrics, which a proxy should keep private (0)
 A request body is ${MAX_BODY_BYTES / 1024} KiB at most.`;
 
 const flags = (() => {
@@ -100,10 +102,11 @@ function serveHttp(): void {
   const timeout = whole("TAOSWAP_MCP_TIMEOUT", env.TAOSWAP_MCP_TIMEOUT, HTTP_DEFAULTS.timeoutSeconds, 1, 3600);
   const maxQueued = whole("TAOSWAP_MCP_MAX_QUEUE", env.TAOSWAP_MCP_MAX_QUEUE, UPSTREAM_DEFAULTS.maxQueued, 0, MAX_QUEUE_LIMIT);
   const cacheMb = whole("TAOSWAP_MCP_CACHE_MB", env.TAOSWAP_MCP_CACHE_MB, UPSTREAM_DEFAULTS.maxBytes / 1024 / 1024, 0, 65_536);
+  const metrics = whole("TAOSWAP_MCP_METRICS", env.TAOSWAP_MCP_METRICS, 0, 0, 1) === 1 ? new Metrics(VERSION) : undefined;
 
-  const client = upstreamClient(new Upstream({ maxQueued, maxBytes: cacheMb * 1024 * 1024 }));
+  const client = upstreamClient(new Upstream({ maxQueued, maxBytes: cacheMb * 1024 * 1024, ...(metrics ? { metrics } : {}) }));
   const server = createHttpServer({
-    factory: () => createServer({ client, ...(maxChars ? { maxChars } : {}) }),
+    factory: () => createServer({ client, ...(maxChars ? { maxChars } : {}), ...(metrics ? { metrics } : {}) }),
     trustProxy,
     ...(allowedHosts ? { allowedHosts } : {}),
     ...(allowedOrigins ? { allowedOrigins } : {}),
@@ -112,6 +115,7 @@ function serveHttp(): void {
     concurrent,
     timeoutMs: timeout * 1000,
     onerror: (error) => console.error(`taoswap-mcp: ${error.message}`),
+    ...(metrics ? { metrics } : {}),
   });
   server.on("error", (error) => {
     console.error(`taoswap-mcp: cannot serve HTTP on ${host} port ${port}: ${error.message}`);
@@ -120,7 +124,9 @@ function serveHttp(): void {
   server.listen(port, host, () => {
     const bound = server.address() as AddressInfo;
     const at = bound.family === "IPv6" ? `[${bound.address}]` : bound.address;
-    console.error(`taoswap-mcp ${VERSION}: MCP over Streamable HTTP at http://${at}:${bound.port}/mcp, health at /healthz`);
+    console.error(
+      `taoswap-mcp ${VERSION}: MCP over Streamable HTTP at http://${at}:${bound.port}/mcp, health at /healthz${metrics ? ", metrics at /metrics" : ""}`,
+    );
   });
   const stop = () => {
     server.close(() => process.exit(0));

@@ -1,4 +1,4 @@
-import type { GetPromptResult, McpServer } from "@modelcontextprotocol/server";
+import { completable, type GetPromptResult, type McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { addressProblem } from "./ss58.ts";
 
@@ -13,15 +13,17 @@ const NETUID_RULE = "must be a whole number from 0 to 65535, such as 64";
 const ADDRESS_RULE = "must be a Bittensor SS58 address";
 
 // Argument text lands in the conversation, so each argument is checked first and a refusal never repeats it.
-const netuidArg = z
-  .string({ error: NETUID_RULE })
-  .describe("Subnet netuid, a whole number from 0 (root) to 65535.")
-  .transform((raw, context) => {
-    const text = raw.trim();
-    if (/^\d{1,5}$/.test(text) && Number(text) <= 65535) return Number(text);
-    context.addIssue({ code: "custom", message: NETUID_RULE });
-    return z.NEVER;
-  });
+// completable() marks the schema it wraps, so each server gets a schema of its own.
+const netuidArg = () =>
+  z
+    .string({ error: NETUID_RULE })
+    .describe("Subnet netuid, a whole number from 0 (root) to 65535.")
+    .transform((raw, context) => {
+      const text = raw.trim();
+      if (/^\d{1,5}$/.test(text) && Number(text) <= 65535) return Number(text);
+      context.addIssue({ code: "custom", message: NETUID_RULE });
+      return z.NEVER;
+    });
 
 const coldkeyArg = z
   .string({ error: ADDRESS_RULE })
@@ -53,19 +55,43 @@ const hotkeysArg = z
     return list;
   });
 
+export interface SubnetName {
+  netuid: number;
+  name: string;
+}
+
+export interface PromptContext {
+  /** The subnets' netuids and names, which complete a netuid from its first digits or from a name. */
+  subnets(): Promise<SubnetName[]>;
+}
+
+/** Netuids that start with the digits typed, or whose subnet's name holds the text typed, 20 at most. */
+export function completeNetuid(context: PromptContext) {
+  return async (value: string): Promise<string[]> => {
+    const typed = value.trim().toLowerCase();
+    const subnets = await context.subnets();
+    const matches = /^\d*$/.test(typed)
+      ? subnets.filter((subnet) => String(subnet.netuid).startsWith(typed))
+      : subnets.filter((subnet) => subnet.name.toLowerCase().includes(typed));
+    return matches.slice(0, 20).map((subnet) => String(subnet.netuid));
+  };
+}
+
 const message = (lines: string[]): GetPromptResult => ({
   messages: [{ role: "user", content: { type: "text", text: lines.join("\n") } }],
 });
 
 /** Prompts that start an analysis: each names the tools to call and what to report, and makes no request itself. */
-export function registerPrompts(server: McpServer): void {
+export function registerPrompts(server: McpServer, context: PromptContext): void {
+  const netuid = completable(netuidArg(), completeNetuid(context));
+
   server.registerPrompt(
     "analyze_subnet",
     {
       title: "Analyze a subnet",
       description:
         "A subnet's price and its trend, pool depth, emissions and how concentrated its validators are, from get_subnet, get_subnet_candles, get_subnet_history and list_subnet_validators.",
-      argsSchema: z.strictObject({ netuid: netuidArg }),
+      argsSchema: z.strictObject({ netuid }),
     },
     ({ netuid }) =>
       message([
@@ -85,7 +111,7 @@ export function registerPrompts(server: McpServer): void {
       title: "Compare validators",
       description:
         "A table of take, yields, stake and vtrust for validators of one subnet, the hotkeys given or its 10 largest, from list_subnet_validators or get_validator.",
-      argsSchema: z.strictObject({ netuid: netuidArg, hotkeys: hotkeysArg }),
+      argsSchema: z.strictObject({ netuid, hotkeys: hotkeysArg }),
     },
     ({ netuid, hotkeys }) =>
       message([

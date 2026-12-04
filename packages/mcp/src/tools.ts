@@ -62,10 +62,13 @@ const omitAllBut = (all: string[], include: string | undefined) => {
   return omit.length > 0 ? omit.join(",") : undefined;
 };
 
+export const SUBNET_FIELDS = "id,name,symbol,price,price_evolution_h_24,market_cap,emission_percent,volume_24h";
+export const VALIDATOR_FIELDS =
+  "validator_hotkey,validator_coldkey,identity.name,take,apy_7d,apy_30d,apy_7d_alpha,total_stake,dominance,count_delegators";
+
 export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
-  const subnetFields = "id,name,symbol,price,price_evolution_h_24,market_cap,emission_percent,volume_24h";
-  const validatorFields =
-    "validator_hotkey,validator_coldkey,identity.name,take,apy_7d,apy_30d,apy_7d_alpha,total_stake,dominance,count_delegators";
+  const subnetFields = SUBNET_FIELDS;
+  const validatorFields = VALIDATOR_FIELDS;
   const neuronFields = "uid,hotkey,coldkey,type,stake,vtrust,incentive,dividends,emission,daily_rewards";
   const balanceFields = "date,snapshot_at,total_tao,total_usd,free,staked_tao,staked_alpha_in_tao";
   const subnetHistoryFields =
@@ -433,19 +436,6 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
           before: a.before,
         },
       }),
-    }),
-    define({
-      name: "search",
-      title: "Search",
-      operation: "/search/",
-      description:
-        "Finds blocks (number or hash), an extrinsic (full hash), subnets (name or netuid), validators (name or address) and accounts (any 3+ characters of an address), from GET /search/. Each result carries its `type`.",
-      input: z.strictObject({
-        q: z.string().min(1).describe("What to look for."),
-        type: choices(operations, "/search/", "type").optional().describe("Restrict to one category."),
-        limit: z.number().int().min(1).max(100).optional().describe("Results per category, 10 by default."),
-      }),
-      call: (a) => ({ path: "/search/", query: { q: a.q, type: a.type, limit: a.limit } }),
     }),
     define({
       name: "get_network_stats",

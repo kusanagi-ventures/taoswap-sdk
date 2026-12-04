@@ -65,6 +65,7 @@ export async function connect(server: McpServer) {
     listPrompts: async () => ((await request("prompts/list", {})).result as { prompts: ListedPrompt[] }).prompts,
     getPrompt: async (name: string, args: Record<string, string>) =>
       (await request("prompts/get", { name, arguments: args })) as PromptReply,
+    request,
     close: () => client.close(),
   };
 }

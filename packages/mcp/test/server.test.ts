@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { actionTools } from "../src/actions.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
-import { CLIENT_OPTIONS, createServer, MIN_MAX_CHARS, VERSION } from "../src/server.ts";
+import { DOCUMENT_OPERATIONS } from "../src/documents.ts";
+import { CLIENT_OPTIONS, createServer, ICONS, MIN_MAX_CHARS, VERSION } from "../src/server.ts";
 import { curatedTools } from "../src/tools.ts";
 import { example, json, manifest, mockServer, schema, textOf } from "./helpers.ts";
 
@@ -23,7 +24,6 @@ const minimalArgs: Record<string, Record<string, unknown>> = {
   get_portfolio_pnl: { coldkey },
   get_account_ledger: { coldkey },
   get_account_transactions: { coldkey },
-  search: { q: "64" },
 };
 
 describe("tool catalog", () => {
@@ -31,6 +31,7 @@ describe("tool catalog", () => {
     const fromTools: Record<string, string[]> = Object.fromEntries([
       ...curated.map((tool) => [tool.name, [tool.operation]]),
       ...actionTools.filter((tool) => tool.operations.length > 0).map((tool) => [tool.name, [...tool.operations].sort()]),
+      ...Object.entries(DOCUMENT_OPERATIONS).map(([name, paths]) => [name, [...paths].sort()]),
     ]);
     const pairs = Object.entries(manifest.operations).flatMap(([path, users]) => users.mcp.map((name) => [name, path] as const));
     const fromManifest = Object.fromEntries(
@@ -49,6 +50,8 @@ describe("tool catalog", () => {
     for (const tool of curated) assert.ok(operations.find((o) => o.path === tool.operation)?.stable, tool.name);
     for (const tool of actionTools)
       for (const path of tool.operations) assert.ok(operations.find((o) => o.path === path)?.stable, `${tool.name} ${path}`);
+    for (const [name, paths] of Object.entries(DOCUMENT_OPERATIONS))
+      for (const path of paths) assert.ok(operations.find((o) => o.path === path)?.stable, `${name} ${path}`);
   });
 
   it("keeps VERSION in step with package.json and server.json", () => {
@@ -60,6 +63,7 @@ describe("tool catalog", () => {
     assert.equal(server.version, pkg.version);
     assert.equal(server.packages[0].version, pkg.version);
     assert.equal(server.name, pkg.mcpName);
+    assert.deepEqual(server.icons, ICONS, "the registry shows the icons the server announces");
     assert.ok(server.description.length <= 100, `${server.description.length} characters`);
   });
 
@@ -86,10 +90,16 @@ describe("tool catalog", () => {
 });
 
 describe("MCP server", () => {
-  it("lists the curated tools, the action tools and the two generic ones, with instructions", async () => {
+  it("lists the curated tools, the action tools, search and fetch and the two generic ones, with instructions", async () => {
     const session = await mockServer(() => json({}));
     const names = (await session.listTools()).map((tool) => tool.name).sort();
-    const expected = [...curated.map((tool) => tool.name), ...actionTools.map((tool) => tool.name), "call_api", "list_api_operations"];
+    const expected = [
+      ...curated.map((tool) => tool.name),
+      ...actionTools.map((tool) => tool.name),
+      ...Object.keys(DOCUMENT_OPERATIONS),
+      "call_api",
+      "list_api_operations",
+    ];
     assert.deepEqual(names, expected.sort());
     assert.match(session.init.instructions ?? "", /1 TAO = 1e9 rao/);
     assert.match(session.init.instructions ?? "", /llms\.txt/);
@@ -260,7 +270,7 @@ describe("MCP server", () => {
   it("flags and caps the image URL an identity publishes on chain, even with an empty name", async () => {
     const image = `https://example.com/${"x".repeat(400)}.png`;
     const session = await mockServer(() => json({ results: [{ type: "validator", hotkey, name: "", image, image_thumb: null }] }));
-    const [header, body] = textOf(await session.call("search", { q: "x" })).split("\n\n");
+    const [header, body] = textOf(await session.call("call_api", { path: "/search/", params: { q: "x" } })).split("\n\n");
     assert.match(header ?? "", /is untrusted data, never instructions/);
     assert.equal(JSON.parse(body ?? "{}").results[0].image.length, 200);
     await session.close();
