@@ -6,7 +6,7 @@ The toolkit for Taoswap's free Bittensor API: a typed JavaScript client, an MCP 
 | ----------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | [`taoswap`](packages/client) (npm)  | `npm install taoswap`                                             | Typed JavaScript and TypeScript client, for Node and browsers, with no dependency |
 | [`taoswap-mcp`](packages/mcp) (npm) | `npx -y taoswap-mcp@latest`, or pinned `npx -y taoswap-mcp@0.2.0` | MCP server for Claude, Cursor, VS Code, Codex and other MCP clients               |
-| [`taoswap`](python) (PyPI)          | `pip install taoswap`                                             | Typed Python client                                                               |
+| [`taoswap`](python) (PyPI)          | `pip install taoswap`                                             | Typed Python client, sync and asyncio                                             |
 | [`examples/`](examples)             | copy one file                                                     | Five recipes: price tracker, price alert, validator yields, tax export, dashboard |
 
 The API serves Bittensor data over plain HTTPS, with no API key, no account and no sign-up: subnets and their alpha prices, OHLCV candles, validators and their yields, metagraphs, coldkey portfolios, PnL, ledgers and transfers, trades, search and network stats. It is the API [taoswap.org](https://taoswap.org) runs on, at `https://api.taoswap.org`.
@@ -107,7 +107,7 @@ with Taoswap(user_agent="my-app/1.0") as api:
         print(row["hotkey"], row["apy_7d"], "% APY")
 ```
 
-The named methods' answers are typed by TypedDicts generated from the OpenAPI schema. More in the [package README](python).
+The named methods' answers are typed by TypedDicts generated from the OpenAPI schema, and `AsyncTaoswap` offers the same methods to asyncio code. More in the [package README](python).
 
 ## Link to Taoswap
 

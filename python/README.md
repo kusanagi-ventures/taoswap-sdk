@@ -21,7 +21,7 @@ with Taoswap(user_agent="my-bot/1.0") as api:
     history = api.get("/v2/subnets/{netuid}/history/", netuid=64, days=30)
 ```
 
-Answers are plain dicts, exactly as the API serves them, typed from the API's schema (see [Types](#types)). Python 3.10 or later; one dependency, `httpx`.
+Answers are plain dicts, exactly as the API serves them, typed from the API's schema (see [Types](#types)). `AsyncTaoswap` offers the same methods to asyncio code. Python 3.10 or later; one dependency, `httpx`.
 
 ## Methods
 
@@ -73,6 +73,29 @@ print(raw["a_new_field"])
 
 At runtime the answers stay the dicts the API served, neither checked nor converted.
 
+## Asyncio
+
+`AsyncTaoswap` takes the same options, with an `httpx.AsyncBaseTransport` as `transport`, and offers the same methods with the same answer types, awaited. `paginate()` is an async iterator, and `aclose()` closes a client used outside `async with`.
+
+```python
+import asyncio
+
+from taoswap import AsyncTaoswap
+
+
+async def main() -> None:
+    async with AsyncTaoswap(user_agent="my-bot/1.0") as api:
+        subnet, candles = await asyncio.gather(api.subnet(64, omit="neurons"), api.subnet_candles(64, resolution="D", limit=30))
+        print(subnet["name"], subnet["price"], "TAO per alpha;", len(candles["results"]), "daily candles")
+        async for trade in api.paginate("/trades/", netuid=64, page_size=200, max_items=1000):
+            print(trade["block"], trade["side"], trade["tao_rao"] / 1e9, "TAO")
+
+
+asyncio.run(main())
+```
+
+The tasks that share a client share its pacing and the pause a `429` sets, and it raises the errors `Taoswap` raises. Keep each client to one event loop.
+
 ## Links to taoswap.org
 
 A site or a bot can prepare an action as a taoswap.org link: the user opens it, reviews the prefilled form and signs in their own wallet. Nothing is signed or sent before they do, and no key or seed phrase leaves their wallet.
@@ -100,8 +123,8 @@ The builders call nothing. They check a netuid (0 to 65535, 1 or more for a limi
 
 ## What the client does for you
 
-- **Pacing**: at most 4 request starts a second and 4 requests in flight per client, across threads, below the API's per-IP limits (most routes allow 300 requests a minute).
-- **Retries**: a `429` holds every request of the client, across threads, for its `Retry-After` (a second at least), doubled for each `429` in a row up to `max_retry_wait` (60 seconds), until a request succeeds; the hold applies even when the request that drew it gives up, so a loop that logs errors and goes on stays paced. A `Retry-After` longer than `max_retry_wait` fails at once, and until it has passed the client sends nothing: it raises `RATE_LIMITED` with `status` 0 instead. A `502`, `503` or `504` from the proxy, or a network failure, retries after 1 then 2 seconds. Two retries at most; the API's own `QUERY_TIMEOUT` and a timeout of the client are not retried.
+- **Pacing**: at most 4 request starts a second and 4 requests in flight per client, across its threads or tasks, below the API's per-IP limits (most routes allow 300 requests a minute).
+- **Retries**: a `429` holds every request of the client, across threads or tasks, for its `Retry-After` (a second at least), doubled for each `429` in a row up to `max_retry_wait` (60 seconds), until a request succeeds; the hold applies even when the request that drew it gives up, so a loop that logs errors and goes on stays paced. A `Retry-After` longer than `max_retry_wait` fails at once, and until it has passed the client sends nothing: it raises `RATE_LIMITED` with `status` 0 instead. A `502`, `503` or `504` from the proxy, or a network failure, retries after 1 then 2 seconds. Two retries at most; the API's own `QUERY_TIMEOUT` and a timeout of the client are not retried.
 - **Errors**: `TaoswapError` carries `status`, `code`, `message`, `detail`, `url` and `retry_after`; on `410 ENDPOINT_REMOVED`, `error.replacement` names the successor. A network failure (`NETWORK_ERROR`) or a timeout (`TIMEOUT`) raises one too, `status` 0, with the httpx error as `__cause__`; an answer that is not JSON raises `INVALID_JSON`. A redirect is never followed: it raises `REDIRECTED` with its `location` in `detail`, so no answer comes from another host.
 - **Deprecations**: a `Deprecation` header calls `on_deprecation` once per path, and emits a `FutureWarning` by default.
 - **User-Agent**: `taoswap/<version>`, after your `user_agent`. Name your app there: it is how Taoswap can reach you before a change.

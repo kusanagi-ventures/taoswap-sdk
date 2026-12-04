@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 
 import taoswap
 import taoswap.types
@@ -17,12 +18,13 @@ SCHEMA = json.loads((ROOT / "openapi" / "taoswap-api.json").read_text())
 MANIFEST = json.loads((ROOT / "openapi" / "manifest.json").read_text())["operations"]
 
 
-def test_each_named_method_returns_the_type_of_its_operations_answer() -> None:
+@pytest.mark.parametrize("client", [taoswap.Taoswap, taoswap.AsyncTaoswap])
+def test_each_named_method_returns_the_type_of_its_operations_answer(client: type) -> None:
     for path, users in MANIFEST.items():
         ref = SCHEMA["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
         expected = getattr(taoswap.types, ref.removeprefix("#/components/schemas/"))
         for name in users["python"]:
-            assert typing.get_type_hints(getattr(taoswap.Taoswap, name))["return"] is expected, name
+            assert typing.get_type_hints(getattr(client, name))["return"] is expected, (client.__name__, name)
 
 
 def test_each_typeddict_requires_the_keys_its_schema_requires() -> None:
