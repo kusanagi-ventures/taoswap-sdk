@@ -355,6 +355,10 @@ describe("Streamable HTTP", () => {
       'taoswap_mcp_tool_seconds_count{tool="get_subnet"} 1',
       'taoswap_mcp_tool_seconds_bucket{tool="get_subnet",le="+Inf"} 1',
       'taoswap_mcp_upstream_requests_total{result="sent"} 1',
+      'taoswap_mcp_upstream_requests_total{result="busy"} 0',
+      'taoswap_mcp_tool_calls_total{tool="get_subnet",outcome="failed"} 0',
+      'taoswap_mcp_tool_seconds_count{tool="search"} 0',
+      'taoswap_mcp_searches_total{kind="hash",found="entities"} 0',
       "taoswap_mcp_upstream_queued 0",
     ])
       assert.ok(lines.includes(line), `${line} in\n${reply.text}`);

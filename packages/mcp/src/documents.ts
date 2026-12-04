@@ -68,6 +68,11 @@ const short = (address: string) => `${address.slice(0, 6)}...${address.slice(-4)
 const isAddress = (text: string) => addressProblem(text) === undefined;
 const HASH = /^0x[0-9a-f]{64}$/;
 
+export const SEARCH_KINDS = ["address", "hash", "number", "words"] as const;
+export const SEARCH_FOUND = ["entities", "collections", "none"] as const;
+export type SearchKind = (typeof SEARCH_KINDS)[number];
+export type SearchFound = (typeof SEARCH_FOUND)[number];
+
 interface Collection extends SearchResult {
   match: RegExp;
   source: Omit<DocumentSource, "title" | "url">;
@@ -138,6 +143,14 @@ export function searchTerms(query: string): string[] {
   return [...terms];
 }
 
+/** The kind of a query's most specific term: what the metrics count, since they never hold the query. */
+export function searchKind(query: string): SearchKind {
+  const [first = ""] = searchTerms(query.trim().slice(0, 200));
+  if (isAddress(first)) return "address";
+  if (HASH.test(first)) return "hash";
+  return /^\d+$/.test(first) ? "number" : "words";
+}
+
 /** A fragment of an address, not a word that happens to occur inside some addresses. */
 const looksLikeAddress = (term: string) => /^[1-9A-HJ-NP-Za-km-z]{8,48}$/.test(term) && /\d/.test(term);
 
@@ -189,27 +202,34 @@ export function resultOf(hit: unknown, term: string): SearchResult | undefined {
 
 /**
  * Search results for a query, in the shape ChatGPT's deep research reads: the API's search on the whole query, then on its
- * terms when the whole finds nothing, then the collections its words name, or all of them when nothing else matched.
+ * terms when the whole finds nothing, then the collections its words name, or all of them when nothing else matched;
+ * `found` says which of the three it came to.
  */
-export async function searchDocuments(query: string, lookup: (term: string) => Promise<unknown[]>): Promise<SearchResult[]> {
+export async function searchDocuments(
+  query: string,
+  lookup: (term: string) => Promise<unknown[]>,
+): Promise<{ results: SearchResult[]; found: SearchFound }> {
   const text = query.trim().slice(0, 200);
-  if (text === "") return [];
-  const found = new Map<string, SearchResult>();
+  if (text === "") return { results: [], found: "none" };
+  const byId = new Map<string, SearchResult>();
   const take = (hits: unknown[], term: string) => {
     for (const hit of hits) {
       const result = resultOf(hit, term);
-      if (result && !found.has(result.id)) found.set(result.id, result);
+      if (result && !byId.has(result.id)) byId.set(result.id, result);
     }
   };
   take(await lookup(text), text);
-  if (found.size === 0) {
+  if (byId.size === 0) {
     for (const term of searchTerms(text).slice(0, MAX_LOOKUPS - 1)) if (term !== text) take(await lookup(term), term);
   }
   const rank = (result: SearchResult) => RANK.indexOf(result.id.slice(0, result.id.indexOf(":")));
-  const entities = [...found.values()].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_RESULTS);
+  const entities = [...byId.values()].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_RESULTS);
   const named = COLLECTIONS.filter((collection) => collection.match.test(text));
   const collections = entities.length === 0 && named.length === 0 ? COLLECTIONS : named;
-  return [...entities, ...collections.map(({ id, title, url }) => ({ id, title, url }))];
+  return {
+    results: [...entities, ...collections.map(({ id, title, url }) => ({ id, title, url }))],
+    found: entities.length > 0 ? "entities" : named.length > 0 ? "collections" : "none",
+  };
 }
 
 /** The hits of a /search/ answer. */

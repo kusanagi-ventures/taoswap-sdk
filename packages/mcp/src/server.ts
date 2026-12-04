@@ -12,7 +12,7 @@ import {
   type OpenApiDocument,
   operationLine,
 } from "./catalog.ts";
-import { documentSource, fetchInput, fetchOutput, hitsOf, searchDocuments, searchInput, searchOutput } from "./documents.ts";
+import { documentSource, fetchInput, fetchOutput, hitsOf, searchDocuments, searchInput, searchKind, searchOutput } from "./documents.ts";
 import type { Metrics } from "./metrics.ts";
 import { registerPrompts, type SubnetName } from "./prompts.ts";
 import { CHAIN_TEXT_MAX, capChainText, fit, ShapeError, type ShapeOptions, shape } from "./shape.ts";
@@ -149,9 +149,9 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     }
   };
 
-  const observed =
-    <A>(tool: string, handler: (args: A) => Promise<CallToolResult>) =>
-    async (args: A): Promise<CallToolResult> => {
+  const observed = <A>(tool: string, handler: (args: A) => Promise<CallToolResult>) => {
+    options.metrics?.tool(tool);
+    return async (args: A): Promise<CallToolResult> => {
       const metrics = options.metrics;
       if (!metrics) return handler(args);
       const started = performance.now();
@@ -165,6 +165,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         throw caught;
       }
     };
+  };
 
   for (const tool of curatedTools(operations)) {
     server.registerTool(
@@ -193,10 +194,11 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     observed("search", async ({ query }: { query: string }) => {
       let last = "/search/";
       try {
-        const results = await searchDocuments(query, async (term) => {
+        const { results, found } = await searchDocuments(query, async (term) => {
           last = client.url("/search/", { q: term, limit: 5 });
           return hitsOf((await client.request("/search/", { q: term, limit: 5 })).data);
         });
+        options.metrics?.search(searchKind(query), found);
         return structured({ results });
       } catch (caught) {
         return failure(caught, last);

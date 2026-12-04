@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { InMemoryTransport, type McpServer } from "@modelcontextprotocol/server";
 import { Taoswap } from "taoswap";
 import type { Manifest, OpenApiDocument } from "../src/catalog.ts";
+import type { Metrics } from "../src/metrics.ts";
 import { CLIENT_OPTIONS, createServer } from "../src/server.ts";
 
 export const schema = JSON.parse(readFileSync(new URL("../../../openapi/taoswap-api.json", import.meta.url), "utf8")) as OpenApiDocument;
@@ -74,6 +75,7 @@ export async function mockServer(
   handler: (request: Request) => Response | Promise<Response>,
   maxChars?: number,
   schemaCopy: OpenApiDocument = schema,
+  metrics?: Metrics,
 ) {
   const requests: Request[] = [];
   const client = new Taoswap({
@@ -85,7 +87,9 @@ export async function mockServer(
       return handler(request);
     },
   });
-  const session = await connect(createServer({ client, schema: schemaCopy, manifest, ...(maxChars ? { maxChars } : {}) }));
+  const session = await connect(
+    createServer({ client, schema: schemaCopy, manifest, ...(maxChars ? { maxChars } : {}), ...(metrics ? { metrics } : {}) }),
+  );
   return { ...session, requests };
 }
 

@@ -1,3 +1,5 @@
+import { SEARCH_FOUND, SEARCH_KINDS, type SearchFound, type SearchKind } from "./documents.ts";
+
 /** Distinct client names counted under their own label; later ones count as "other", whatever a client sends. */
 export const MAX_CLIENT_NAMES = 32;
 
@@ -19,6 +21,8 @@ const METHODS = new Set([
 ]);
 
 const BUCKETS = [0.05, 0.25, 1, 2.5, 5, 10, 20, 40];
+const OUTCOMES = ["ok", "error", "failed"] as const;
+const UPSTREAM_RESULTS = ["cached", "joined", "sent", "busy"] as const;
 
 type Labels = Record<string, string>;
 
@@ -73,13 +77,27 @@ export class Metrics {
     "API requests of the tools, by result: cached, joined (an identical request in flight), sent, or busy (the queue was full).",
     "counter",
   );
+  readonly #searches = new Family(
+    "taoswap_mcp_searches_total",
+    "Searches, by the kind of their most specific term (address, hash, number or words) and what they found: entities, only the collections the query named, or none, when every collection is offered instead.",
+    "counter",
+  );
   readonly #seconds = new Map<string, { buckets: number[]; sum: number; count: number }>();
   readonly #gauges: Array<{ name: string; help: string; read: () => number }> = [];
   readonly #clientNames = new Set<string>();
   readonly #version: string;
 
+  // increase() and rate() miss a series' first sample, so a counter with known labels starts at zero.
   constructor(version: string) {
     this.#version = version;
+    for (const result of UPSTREAM_RESULTS) this.#upstream.add({ result }, 0);
+    for (const kind of SEARCH_KINDS) for (const found of SEARCH_FOUND) this.#searches.add({ kind, found }, 0);
+  }
+
+  /** Starts a tool's counters at zero, for the same reason. */
+  tool(tool: string): void {
+    for (const outcome of OUTCOMES) this.#toolCalls.add({ tool, outcome }, 0);
+    if (!this.#seconds.has(tool)) this.#seconds.set(tool, { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 });
   }
 
   request(method: string | undefined, status: number): void {
@@ -91,7 +109,7 @@ export class Metrics {
     this.#connections.add({ client: this.#clientLabel(clientName) });
   }
 
-  toolCall(tool: string, outcome: "ok" | "error" | "failed", seconds: number): void {
+  toolCall(tool: string, outcome: (typeof OUTCOMES)[number], seconds: number): void {
     this.#toolCalls.add({ tool, outcome });
     const histogram = this.#seconds.get(tool) ?? { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 };
     BUCKETS.forEach((bound, at) => {
@@ -102,8 +120,12 @@ export class Metrics {
     this.#seconds.set(tool, histogram);
   }
 
-  upstream(result: "cached" | "joined" | "sent" | "busy"): void {
+  upstream(result: (typeof UPSTREAM_RESULTS)[number]): void {
     this.#upstream.add({ result });
+  }
+
+  search(kind: SearchKind, found: SearchFound): void {
+    this.#searches.add({ kind, found });
   }
 
   /** A value read at each scrape, such as the requests waiting for their turn. */
@@ -131,7 +153,7 @@ export class Metrics {
       lines.push(`taoswap_mcp_tool_seconds_sum{tool="${name}"} ${histogram.sum}`);
       lines.push(`taoswap_mcp_tool_seconds_count{tool="${name}"} ${histogram.count}`);
     }
-    lines.push(...this.#upstream.lines());
+    lines.push(...this.#upstream.lines(), ...this.#searches.lines());
     for (const gauge of this.#gauges)
       lines.push(`# HELP ${gauge.name} ${gauge.help}`, `# TYPE ${gauge.name} gauge`, `${gauge.name} ${gauge.read()}`);
     return `${lines.join("\n")}\n`;
