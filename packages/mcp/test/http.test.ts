@@ -1,0 +1,398 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import type { AddressInfo } from "node:net";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { Taoswap } from "taoswap";
+import { clientKey, createHttpServer, type HttpOptions } from "../src/http.ts";
+import { CLIENT_OPTIONS, createServer } from "../src/server.ts";
+import { Upstream, type UpstreamOptions, upstreamClient } from "../src/upstream.ts";
+import { connect, example, json, manifest, schema } from "./helpers.ts";
+
+type Reply = { status: number; headers: IncomingHttpHeaders; text: string };
+type Message = {
+  id?: unknown;
+  result?: Record<string, unknown> & { tools?: { name: string }[]; content?: { text: string }[]; isError?: boolean };
+  error?: { code: number; message: string };
+};
+
+const LEGACY = { "mcp-protocol-version": "2025-11-25" };
+const _meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+const modern = (method: string, name?: string) => ({
+  "mcp-protocol-version": "2026-07-28",
+  "mcp-method": method,
+  ...(name ? { "mcp-name": name } : {}),
+});
+const subnetCall = (id: number, netuid: number) => ({
+  jsonrpc: "2.0",
+  id,
+  method: "tools/call",
+  params: { name: "get_subnet", arguments: { netuid }, _meta },
+});
+const listCall = (id: number) => ({ jsonrpc: "2.0", id, method: "tools/list", params: { _meta } });
+
+/** An HTTP server on a free local port, whose upstream answers from `answer` and counts the requests that reach the API. */
+async function serve(
+  options: Partial<HttpOptions> = {},
+  upstreamOptions: UpstreamOptions = {},
+  answer = () => json(example("/v2/subnets/{netuid}/")),
+) {
+  let open = Promise.resolve();
+  let release = () => {};
+  const calls: string[] = [];
+  let arrivals = 0;
+  const upstream = new Upstream({
+    requestsPerSecond: 1000,
+    ...upstreamOptions,
+    fetch: async (request) => {
+      calls.push(request.url);
+      await open;
+      return answer();
+    },
+  });
+  const client = new Taoswap({
+    ...CLIENT_OPTIONS,
+    requestsPerSecond: Number.POSITIVE_INFINITY,
+    maxInFlight: Number.POSITIVE_INFINITY,
+    fetch: (request) => {
+      arrivals++;
+      return upstream.fetch(request);
+    },
+  });
+  const server = createHttpServer({ factory: () => createServer({ client, schema, manifest }), ...options });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    port,
+    upstream,
+    calls,
+    arrivals: () => arrivals,
+    hold: () => {
+      open = new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+    release: () => release(),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+function send(
+  port: number,
+  init: { method?: string; path?: string; headers?: Record<string, string>; body?: string | string[] },
+): Promise<Reply> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { host: "127.0.0.1", port, method: init.method ?? "GET", path: init.path ?? "/mcp", headers: init.headers, agent: false },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk) => {
+          text += chunk;
+        });
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers, text }));
+      },
+    );
+    request.on("error", reject);
+    const parts = typeof init.body === "string" ? [init.body] : (init.body ?? []);
+    for (const part of parts.slice(0, -1)) request.write(part);
+    request.end(parts.at(-1));
+  });
+}
+
+function post(port: number, body: unknown, headers: Record<string, string> = {}): Promise<Reply> {
+  return send(port, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+/** The JSON-RPC message of an answer, sent as JSON or as the last event of a stream. */
+function message(reply: Reply): Message {
+  if (!String(reply.headers["content-type"]).startsWith("text/event-stream")) return JSON.parse(reply.text) as Message;
+  const events = reply.text.split("\n").filter((line) => line.startsWith("data: "));
+  return JSON.parse(events.at(-1)?.slice(6) ?? "null") as Message;
+}
+
+const textOf = (reply: Reply) =>
+  message(reply)
+    .result?.content?.map((part) => part.text)
+    .join("\n") ?? "";
+
+async function toolNames(): Promise<string[]> {
+  const session = await connect(createServer({ client: new Taoswap({ fetch: async () => json({}) }), schema, manifest }));
+  const names = (await session.listTools()).map((tool) => tool.name);
+  await session.close();
+  return names;
+}
+
+async function until(condition: () => boolean): Promise<void> {
+  for (let tries = 0; !condition(); tries++) {
+    assert.ok(tries < 500, "the condition never held");
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}
+
+describe("Streamable HTTP", () => {
+  it("serves a 2025-11-25 client: initialize, then tools/list and tools/call on requests of their own", async () => {
+    const http = await serve();
+    const init = message(
+      await post(http.port, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "http-test", version: "0" } },
+      }),
+    );
+    assert.equal(init.result?.protocolVersion, "2025-11-25");
+    assert.equal((init.result?.serverInfo as { name?: string } | undefined)?.name, "taoswap");
+    assert.equal((await post(http.port, { jsonrpc: "2.0", method: "notifications/initialized" }, LEGACY)).status, 202);
+    const list = message(await post(http.port, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, LEGACY));
+    assert.deepEqual(
+      list.result?.tools?.map((tool) => tool.name),
+      await toolNames(),
+    );
+    const call = await post(
+      http.port,
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_subnet", arguments: { netuid: 64 } } },
+      LEGACY,
+    );
+    assert.match(textOf(call), /^GET https:\/\/api\.taoswap\.org\/v2\/subnets\/64\/\?omit=/);
+    assert.equal(http.calls.length, 1);
+    await http.close();
+  });
+
+  it("serves a 2026-07-28 client, whose requests carry the protocol in _meta, without a handshake", async () => {
+    const http = await serve();
+    const list = await post(http.port, listCall(1), modern("tools/list"));
+    assert.equal(list.status, 200);
+    assert.match(String(list.headers["content-type"]), /^application\/json/);
+    assert.deepEqual(
+      message(list).result?.tools?.map((tool) => tool.name),
+      await toolNames(),
+    );
+    const call = await post(http.port, subnetCall(2, 64), modern("tools/call", "get_subnet"));
+    assert.equal(message(call).id, 2);
+    assert.match(textOf(call), /^GET https:\/\/api\.taoswap\.org\/v2\/subnets\/64\/\?omit=/);
+    await http.close();
+  });
+
+  it("answers a second identical call from its cache, without a request to the API", async () => {
+    const http = await serve();
+    const first = textOf(await post(http.port, subnetCall(1, 64), modern("tools/call", "get_subnet")));
+    const second = textOf(await post(http.port, subnetCall(2, 64), modern("tools/call", "get_subnet")));
+    assert.equal(second, first);
+    assert.equal(http.calls.length, 1);
+    await post(http.port, subnetCall(3, 65), modern("tools/call", "get_subnet"));
+    assert.equal(http.calls.length, 2);
+    await http.close();
+  });
+
+  it("joins concurrent identical calls into one request to the API", async () => {
+    const http = await serve();
+    http.hold();
+    const calls = [1, 2].map((id) => post(http.port, subnetCall(id, 64), modern("tools/call", "get_subnet")));
+    await until(() => http.arrivals() === 2);
+    http.release();
+    const [first, second] = await Promise.all(calls);
+    assert.ok(first && second);
+    assert.match(textOf(first), /^GET https:\/\/api\.taoswap\.org\/v2\/subnets\/64\//);
+    assert.equal(textOf(second), textOf(first));
+    assert.equal(http.calls.length, 1);
+    await http.close();
+  });
+
+  it("answers busy, with the seconds to wait, once too many requests wait for the API", async () => {
+    const http = await serve({}, { maxInFlight: 1, maxQueued: 1, requestsPerSecond: 4 });
+    http.hold();
+    const running = post(http.port, subnetCall(1, 1), modern("tools/call", "get_subnet"));
+    await until(() => http.calls.length === 1);
+    const waiting = post(http.port, subnetCall(2, 2), modern("tools/call", "get_subnet"));
+    await until(() => http.upstream.queued === 1);
+    const busy = await post(http.port, subnetCall(3, 3), modern("tools/call", "get_subnet"));
+    assert.equal(message(busy).result?.isError, true);
+    assert.match(textOf(busy), /^Failed: BUSY on GET https:\/\/api\.taoswap\.org\/v2\/subnets\/3\/.*: busy, retry in 1 second: /);
+    http.release();
+    for (const reply of await Promise.all([running, waiting])) assert.notEqual(message(reply).result?.isError, true);
+    await http.close();
+  });
+
+  it("limits each address with a token bucket, answering 429 with Retry-After", async () => {
+    let time = 0;
+    const http = await serve({ ratePerIp: 2, now: () => time });
+    assert.equal((await post(http.port, listCall(1), modern("tools/list"))).status, 200);
+    assert.equal((await post(http.port, listCall(2), modern("tools/list"))).status, 200);
+    const refused = await post(http.port, listCall(3), modern("tools/list"));
+    assert.equal(refused.status, 429);
+    assert.equal(refused.headers["retry-after"], "30");
+    assert.match(JSON.parse(refused.text).error.message, /^Too Many Requests: over 2 a minute from this address, retry in 30 seconds$/);
+    time += 30_000;
+    assert.equal((await post(http.port, listCall(4), modern("tools/list"))).status, 200);
+    await http.close();
+  });
+
+  it("counts X-Forwarded-For only behind a proxy it is told to trust, and then only the entry the proxy wrote", async () => {
+    const direct = await serve({ ratePerIp: 1 });
+    assert.equal((await post(direct.port, listCall(1), { ...modern("tools/list"), "x-forwarded-for": "192.0.2.1" })).status, 200);
+    assert.equal((await post(direct.port, listCall(2), { ...modern("tools/list"), "x-forwarded-for": "192.0.2.2" })).status, 429);
+    await direct.close();
+
+    const proxied = await serve({ ratePerIp: 1, trustProxy: 1 });
+    assert.equal((await post(proxied.port, listCall(1), { ...modern("tools/list"), "x-forwarded-for": "192.0.2.1" })).status, 200);
+    assert.equal((await post(proxied.port, listCall(2), { ...modern("tools/list"), "x-forwarded-for": "192.0.2.2" })).status, 200);
+    const forged = await post(proxied.port, listCall(3), { ...modern("tools/list"), "x-forwarded-for": "203.0.113.7, 192.0.2.1" });
+    assert.equal(forged.status, 429);
+    await proxied.close();
+  });
+
+  it("limits an IPv4 address alone and an IPv6 one with the rest of its /64", () => {
+    assert.equal(clientKey("192.0.2.1"), "192.0.2.1");
+    assert.equal(clientKey("::ffff:192.0.2.1"), "192.0.2.1");
+    assert.equal(clientKey("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::/64");
+    assert.equal(clientKey("2001:0db8:0001:0002::9"), "2001:db8:1:2::/64");
+    assert.equal(clientKey("2001:db8::1"), "2001:db8:0:0::/64");
+    assert.equal(clientKey("::1"), "0:0:0:0::/64");
+  });
+
+  it("refuses a body over 64 KiB with 413, declared or not", async () => {
+    const http = await serve();
+    const body = JSON.stringify({ ...listCall(1), padding: "x".repeat(70_000) });
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...modern("tools/list") };
+    const declared = await send(http.port, { method: "POST", headers, body });
+    assert.equal(declared.status, 413);
+    assert.match(JSON.parse(declared.text).error.message, /^Payload Too Large/);
+    const streamed = await send(http.port, { method: "POST", headers, body: [body.slice(0, 40_000), body.slice(40_000)] });
+    assert.equal(streamed.status, 413);
+    assert.equal(http.calls.length, 0);
+    await http.close();
+  });
+
+  it("caps the requests in progress per address, with 429, and in all, with 503", async () => {
+    const http = await serve({ concurrentPerIp: 1, concurrent: 2, trustProxy: 1 });
+    http.hold();
+    const from = (address: string) => ({ ...modern("tools/call", "get_subnet"), "x-forwarded-for": address });
+    const first = post(http.port, subnetCall(1, 1), from("192.0.2.1"));
+    await until(() => http.calls.length === 1);
+    const again = await post(http.port, subnetCall(2, 2), from("192.0.2.1"));
+    assert.equal(again.status, 429);
+    assert.equal(again.headers["retry-after"], "1");
+    const other = post(http.port, subnetCall(3, 3), from("192.0.2.2"));
+    await until(() => http.calls.length === 2);
+    const third = await post(http.port, subnetCall(4, 4), from("192.0.2.3"));
+    assert.equal(third.status, 503);
+    assert.equal(third.headers["retry-after"], "1");
+    http.release();
+    for (const reply of await Promise.all([first, other])) assert.equal(reply.status, 200);
+    await http.close();
+  });
+
+  it("refuses a browser Origin or a Host it does not know, against DNS rebinding", async () => {
+    const http = await serve({ allowedHosts: ["localhost", "127.0.0.1", "[::1]"] });
+    const origin = await post(http.port, listCall(1), { ...modern("tools/list"), origin: "http://evil.example" });
+    assert.equal(origin.status, 403);
+    assert.match(JSON.parse(origin.text).error.message, /Invalid Origin: evil\.example/);
+    const host = await post(http.port, listCall(2), { ...modern("tools/list"), host: "evil.example:8080" });
+    assert.equal(host.status, 403);
+    assert.match(JSON.parse(host.text).error.message, /Invalid Host: evil\.example/);
+    assert.equal((await post(http.port, listCall(3), { ...modern("tools/list"), origin: "http://localhost:6274" })).status, 200);
+    await http.close();
+  });
+
+  it("serves GET /healthz, answers 405 to anything but POST on /mcp and 404 elsewhere", async () => {
+    const http = await serve();
+    const health = await send(http.port, { path: "/healthz" });
+    assert.equal(health.status, 200);
+    assert.deepEqual(JSON.parse(health.text), { status: "ok" });
+    const get = await send(http.port, { path: "/mcp", headers: { accept: "text/event-stream" } });
+    assert.equal(get.status, 405);
+    assert.equal(get.headers.allow, "POST");
+    assert.equal((await send(http.port, { path: "/" })).status, 404);
+    await http.close();
+  });
+
+  it("answers 504 to a request that outlasts its timeout", async () => {
+    const http = await serve({ timeoutMs: 100 });
+    http.hold();
+    const late = await post(http.port, subnetCall(7, 64), modern("tools/call", "get_subnet"));
+    assert.equal(late.status, 504);
+    assert.deepEqual(JSON.parse(late.text), {
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Gateway Timeout: no answer within 0.1 seconds" },
+      id: 7,
+    });
+    http.release();
+    await http.close();
+  });
+
+  it("builds the shared client on the upstream, which paces the API in its stead", async () => {
+    const agents: string[] = [];
+    const upstream = new Upstream({
+      requestsPerSecond: 1000,
+      fetch: async (request) => {
+        agents.push(request.headers.get("user-agent") ?? "");
+        return json({});
+      },
+    });
+    const client = upstreamClient(upstream);
+    await Promise.all([1, 2, 3].map((netuid) => client.request(`/v2/subnets/${netuid}/`)));
+    await client.request("/v2/subnets/1/");
+    assert.equal(agents.length, 3);
+    assert.match(agents[0] ?? "", /^taoswap-mcp\/\d+\.\d+\.\d+ taoswap\//);
+  });
+});
+
+const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+function launch(args: string[], env: Record<string, string> = {}) {
+  const child = spawn(process.execPath, [cli, ...args], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const exited = new Promise<number | null>((resolve) => child.on("close", resolve));
+  return { child, exited, stdout: () => stdout, stderr: () => stderr };
+}
+
+describe("taoswap-mcp --http", () => {
+  it("serves on the port asked, 0 for any free one, answers /healthz and stops on SIGTERM", async () => {
+    const server = launch(["--http", "--port", "0"]);
+    await until(() => /\/mcp, health at \/healthz\n/.test(server.stderr()));
+    const port = Number(/http:\/\/127\.0\.0\.1:(\d+)\/mcp/.exec(server.stderr())?.[1]);
+    assert.equal((await send(port, { path: "/healthz" })).status, 200);
+    server.child.kill("SIGTERM");
+    assert.equal(await server.exited, 0);
+    assert.equal(server.stdout(), "");
+  });
+
+  it("stops with a message on a setting it cannot use", async () => {
+    const cases: [string[], Record<string, string>, RegExp][] = [
+      [["--http", "--port", "70000"], {}, /--port must be a whole number from 0 to 65535: got 70000/],
+      [["--http"], { TAOSWAP_MCP_PORT: "http" }, /TAOSWAP_MCP_PORT must be a whole number from 0 to 65535: got http/],
+      [["--http", "--host", "bad host"], {}, /--host must be an IP address or a host name: got bad host/],
+      [["--http"], { TAOSWAP_MCP_TRUST_PROXY: "yes" }, /TAOSWAP_MCP_TRUST_PROXY must be a whole number from 0 to 10: got yes/],
+      [["--http"], { TAOSWAP_MCP_RATE_PER_IP: "0" }, /TAOSWAP_MCP_RATE_PER_IP must be a whole number from 1 to 1000000: got 0/],
+      [["--http"], { TAOSWAP_MCP_MAX_QUEUE: "500" }, /TAOSWAP_MCP_MAX_QUEUE must be a whole number from 0 to 60: got 500/],
+      [
+        ["--http"],
+        { TAOSWAP_MCP_ALLOWED_HOSTS: "mcp.example.org:443" },
+        /TAOSWAP_MCP_ALLOWED_HOSTS must list host names.*got mcp\.example\.org:443/,
+      ],
+      [["--port", "8080"], {}, /--port and --host serve HTTP: add --http/],
+    ];
+    for (const [args, env, expected] of cases) {
+      const run = launch(args, env);
+      assert.equal(await run.exited, 2, args.join(" "));
+      assert.match(run.stderr(), expected);
+    }
+  });
+});
