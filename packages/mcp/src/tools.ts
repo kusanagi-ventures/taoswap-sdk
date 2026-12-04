@@ -32,6 +32,12 @@ function define<S extends z.ZodObject>(
 
 const netuid = z.number().int().min(0).describe("Subnet netuid; 0 is root.");
 const coldkey = z.string().min(3).describe("Coldkey SS58 address (starts with 5).");
+const validatorKey = z.string().min(3).describe("Validator hotkey SS58 address, its coldkey, or a coldkey it was swapped from.");
+const days = (description: string) =>
+  z
+    .union([z.number().int().min(1).max(730), z.literal("all")])
+    .optional()
+    .describe(description);
 const sortDir = z.enum(["asc", "desc"]).optional().describe("Sort direction, desc by default.");
 const fields = (defaults: string) =>
   z
@@ -62,6 +68,8 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
     "validator_hotkey,validator_coldkey,identity.name,take,apy_7d,apy_30d,apy_7d_alpha,total_stake,dominance,count_delegators";
   const neuronFields = "uid,hotkey,coldkey,type,stake,vtrust,incentive,dividends,emission,daily_rewards";
   const balanceFields = "date,snapshot_at,total_tao,total_usd,free,staked_tao,staked_alpha_in_tao";
+  const subnetHistoryFields =
+    "date,emission_value_tao,emission_ema_percent,tao_in_pool,alpha_in_pool,moving_price,market_cap,holders_count,top10_share,nakamoto_coefficient,alpha_burned_day";
 
   return [
     define({
@@ -145,6 +153,27 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
       }),
     }),
     define({
+      name: "get_subnet_history",
+      title: "Subnet daily history",
+      operation: "/v2/subnets/{netuid}/history/",
+      description:
+        "One subnet's history from GET /v2/subnets/{netuid}/history/, one row per UTC day, oldest first, from the day its current occupant registered: emissions in TAO per block, emission share in percent, pool reserves in TAO (tao_in_pool) and alpha (alpha_in_pool), moving price in TAO per alpha, market cap in TAO, holders and their concentration (top10_share and hhi_normalized, fractions from 0 to 1), burned alpha in alpha rao. Before dTAO most fields are null. The last 30 days here unless days or a date bound says otherwise. Rows are large (about 45 fields), so this tool keeps a short field list unless `fields` asks for more.",
+      input: z.strictObject({
+        netuid,
+        days: days(
+          "Days of history, 30 here by default, 730 at most; all returns every day since the subnet's current occupant registered. Ignored when date_from or date_to is given.",
+        ),
+        date_from: date("Inclusive first day"),
+        date_to: date("Inclusive last day"),
+        fields: fields(subnetHistoryFields),
+      }),
+      call: (a) => ({
+        path: `/v2/subnets/${a.netuid}/history/`,
+        query: { days: a.days ?? (a.date_from || a.date_to ? undefined : 30), date_from: a.date_from, date_to: a.date_to },
+        shape: { listKey: "results", fields: a.fields, defaultFields: subnetHistoryFields, keepLast: a.date_from === undefined },
+      }),
+    }),
+    define({
       name: "get_tao_price",
       title: "TAO price history",
       operation: "/price-history/",
@@ -198,7 +227,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
       description:
         "One validator by hotkey (its coldkey, or a coldkey it was swapped from, resolves too) from GET /v2/validators/{hotkey}/: identity, take, root and alpha yields in percent, stakes in TAO as decimal strings, daily earnings in TAO, the coldkeys its wallet was swapped from (`previous_coldkeys`, newest first), its figures per subnet (`monitoring`) and stake per subnet (`stakes`). Its daily history and its delegators come only when `include` names them.",
       input: z.strictObject({
-        hotkey: z.string().min(3).describe("Validator hotkey SS58 address, its coldkey, or a coldkey it was swapped from."),
+        hotkey: validatorKey,
         include: z
           .string()
           .optional()
@@ -213,6 +242,22 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
           page: a.page,
           page_size: a.page_size,
         },
+      }),
+    }),
+    define({
+      name: "get_validator_history",
+      title: "Validator daily history",
+      operation: "/v2/validators/{hotkey}/history/",
+      description:
+        "One validator's stake per UTC day, oldest first, from GET /v2/validators/{hotkey}/history/, every hotkey it owns added up: total, root and alpha stake in TAO, the alpha valued at spot price and, in the *_with_slippage fields, at what its holders would get selling it, with delegator and delegation counts. The path takes its hotkey, its coldkey or a coldkey it was swapped from. The last 30 days here unless days says otherwise; today's row holds live totals.",
+      input: z.strictObject({
+        hotkey: validatorKey,
+        days: days("Days of history, 30 here by default, 730 at most; all returns every day with a snapshot."),
+      }),
+      call: (a) => ({
+        path: `/v2/validators/${encodeURIComponent(a.hotkey)}/history/`,
+        query: { days: a.days ?? 30 },
+        shape: { listKey: "results", keepLast: true },
       }),
     }),
     define({

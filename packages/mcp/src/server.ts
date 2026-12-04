@@ -200,9 +200,9 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     "call_api",
     {
       title: "Call any GET operation",
-      description: `Calls one GET operation of ${API_ORIGIN} that the schema lists, for what the named tools do not cover (blocks, extrinsics, events, accounts, histories). The path is concrete, such as /v2/subnets/64/history/; the query goes in params. fields, sort_by and max_items shape large lists here. The answer states the URL to use in code.`,
+      description: `Calls one GET operation of ${API_ORIGIN} that the schema lists, for what the named tools do not cover (blocks, extrinsics, events, accounts, registrations, the network's history). The path is concrete, such as /v2/subnets/64/registrations/; the query goes in params. fields, sort_by and max_items shape large lists here. The answer states the URL to use in code.`,
       inputSchema: z.strictObject({
-        path: z.string().describe(`Concrete path such as /v2/validators/5F.../history/, or a full ${API_ORIGIN} URL.`),
+        path: z.string().describe(`Concrete path such as /blocks/5000000/events/, or a full ${API_ORIGIN} URL.`),
         params: z
           .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
           .optional()
