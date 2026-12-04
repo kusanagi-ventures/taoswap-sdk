@@ -382,6 +382,7 @@ describe("Streamable HTTP", () => {
       assert.match(String(reply.headers["content-type"]), /^text\/html/);
       assert.match(String(reply.headers["content-security-policy"]), /default-src 'none'/);
       assert.match(reply.text, /claude mcp add --transport http taoswap https:\/\/mcp\.example\.org\/mcp/);
+      assert.match(reply.text, /href="https:\/\/docs\.taoswap\.org\/developers\/mcp\/"/);
     }
     assert.match((await page("/mcp", `127.0.0.1:${http.port}`)).text, new RegExp(`http://127\\.0\\.0\\.1:${http.port}/mcp`));
     for (const host of ["evil.example", "mcp.example.org<script>"]) {

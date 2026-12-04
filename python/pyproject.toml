@@ -24,7 +24,7 @@ classifiers = [
 dependencies = ["httpx>=0.27,<1"]
 
 [project.urls]
-Homepage = "https://taoswap.org/developers"
+Homepage = "https://docs.taoswap.org/developers/"
 Documentation = "https://docs.taoswap.org/developers/api-quickstart/"
 Source = "https://github.com/kusanagi-ventures/taoswap-sdk"
 Issues = "https://github.com/kusanagi-ventures/taoswap-sdk/issues"

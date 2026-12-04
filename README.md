@@ -47,6 +47,8 @@ Every request goes to `https://api.taoswap.org`. Divide a rao amount by 10⁹ fo
 
 ## MCP server
 
+[![taoswap-mcp on Glama](https://glama.ai/mcp/servers/kusanagi-ventures/taoswap-sdk/badges/score.svg)](https://glama.ai/mcp/servers/kusanagi-ventures/taoswap-sdk)
+
 Give your assistant live Bittensor data. Every answer states the API URL it called, so the assistant can then write your code against the API. `taoswap-mcp@latest` follows releases; `taoswap-mcp@0.4.0` pins the reviewed version, whose `npm-shrinkwrap.json` fixes every dependency.
 
 **By its URL**: `https://mcp.taoswap.org/mcp` is the server Taoswap runs, over Streamable HTTP, for clients that add a server by its URL, such as claude.ai custom connectors, Claude mobile and ChatGPT. In Claude Code:
@@ -193,10 +195,11 @@ Paste this into a project's `AGENTS.md`, `CLAUDE.md` or Cursor rules (also in [`
 
 ## Links
 
-- Guide for coding agents, every operation with its parameters and limit: https://api.taoswap.org/llms.txt
+- Documentation: https://docs.taoswap.org/developers/, indexed for agents at https://docs.taoswap.org/llms.txt
 - Quickstart: https://docs.taoswap.org/developers/api-quickstart/
-- Developers page: https://taoswap.org/developers
-- OpenAPI schema: https://api.taoswap.org/schema/ (`?format=json` for JSON), interactive reference at https://api.taoswap.org/docs/
+- MCP server for AI assistants: https://docs.taoswap.org/developers/mcp/
+- Every operation with its parameters and limit, for coding agents: https://api.taoswap.org/llms.txt
+- OpenAPI schema: https://api.taoswap.org/schema/ (`?format=json` for JSON)
 - Changelog and deprecations: https://api.taoswap.org/changelog/
 - Questions and announcements: the [Kusanagi Discord](https://discord.gg/kusanagi-ventures)
 

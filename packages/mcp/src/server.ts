@@ -106,7 +106,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       version: VERSION,
       description:
         "Free Bittensor data from api.taoswap.org (subnets, prices, validators, metagraphs, wallets, trades), and taoswap.org links that prepare a trade, a transfer or a wallet for the user to sign.",
-      websiteUrl: "https://taoswap.org/developers",
+      websiteUrl: "https://docs.taoswap.org/developers/mcp/",
       icons: ICONS,
     },
     {
