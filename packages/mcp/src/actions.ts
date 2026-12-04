@@ -110,7 +110,7 @@ const prepareTrade: ActionTool = {
   title: "Prepare a trade",
   operations: ["/v2/subnets/{netuid}/", "/v2/subnets/{netuid}/validators/"],
   description:
-    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0, which the link writes root. The amount is in the sold asset. Checks that each subnet exists and that the hotkey, when given, is one of its validators, then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote.',
+    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0, which the link writes root. The amount is in the sold asset. The hotkey names the validator to stake to on a stake, else the position sold: on a swap, the position on the subnet sold, the app picking the validator on the subnet bought. Checks that each subnet exists and that the hotkey, when given, is a validator of the subnet it names, then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote.',
   input: z.strictObject({
     sell: asset.describe('What the user pays: "tao" for free TAO, or the netuid whose alpha they sell (0 for TAO staked on root).'),
     buy: asset.describe('What the user gets: "tao" for free TAO, or the netuid whose alpha they buy (0 for TAO staked on root).'),
@@ -121,7 +121,7 @@ const prepareTrade: ActionTool = {
       .string()
       .optional()
       .describe(
-        "The validator's SS58 hotkey: the one to stake to, or the one whose position is sold. Leave it out to let the app pick its preferred validator or the largest position.",
+        "The validator's SS58 hotkey. On a stake, the one to stake to; on an unstake or a swap, the one whose position on the sold subnet is sold, and on a swap the app picks the validator on the bought subnet. Leave it out to let the app pick its preferred validator or the largest position.",
       ),
   }),
   output: output(
@@ -171,10 +171,13 @@ const prepareTrade: ActionTool = {
           ? `One for one: free TAO and TAO staked on root move without a pool or a fee. ${APP_SHOWS}`
           : `Indicative, from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`,
     };
+    const onBought = buy === 0 ? "root" : `subnet ${buy}`;
     const who = hotkey
       ? type === "stake"
         ? `, with validator ${hotkey}`
-        : `, from the position with validator ${hotkey}`
+        : type === "unstake"
+          ? `, from the position with validator ${hotkey}`
+          : `, from the position with validator ${hotkey}; the app picks the validator on ${onBought}`
       : type === "stake"
         ? ", with the app's preferred validator"
         : type === "unstake"
@@ -182,7 +185,7 @@ const prepareTrade: ActionTool = {
           : ", from the largest position to the app's preferred validator";
     const what =
       type === "stake"
-        ? `Stakes ${linkAmount} TAO into ${buy === 0 ? "root" : `subnet ${buy}`}${who}.`
+        ? `Stakes ${linkAmount} TAO into ${onBought}${who}.`
         : type === "unstake"
           ? `Unstakes ${linkAmount} ${unitOf(sell)} for free TAO${who}.`
           : `Swaps ${linkAmount} ${unitOf(sell)} for ${unitOf(buy)}${who}.`;

@@ -164,6 +164,14 @@ describe("prepare_trade", () => {
     assert.equal(root.estimate?.price_impact_percent, 0);
     assert.match(String(root.estimate?.note), /^One for one: free TAO and TAO staked on root move without a pool or a fee\./);
     assert.match(textOf(await session.call("prepare_trade", { sell: 64, buy: "tao", amount: 1 })), /from the largest position\./);
+    const before = session.requests.length;
+    const sold = await session.call("prepare_trade", { sell: 64, buy: 18, amount: 1, hotkey: validator });
+    assert.match(textOf(sold), new RegExp(`from the position with validator ${validator}; the app picks the validator on subnet 18\\.`));
+    const checked = session.requests.slice(before).map((request) => new URL(request.url).pathname);
+    assert.ok(
+      checked.includes("/v2/subnets/64/validators/") && !checked.includes("/v2/subnets/18/validators/"),
+      "a swap checks the position sold",
+    );
     onlyDeclared("prepare_trade", session.requests);
     await session.close();
   });
