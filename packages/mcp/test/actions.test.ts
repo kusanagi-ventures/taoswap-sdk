@@ -130,8 +130,8 @@ describe("prepare_trade", () => {
     assert.match(textOf(foreign), /hotkey must be a Bittensor SS58 address/);
     const same = await session.call("prepare_trade", { sell: "tao", buy: "tao", amount: 1 });
     assert.match(textOf(same), /two different assets/);
-    const decimals = await session.call("prepare_trade", { sell: 64, buy: "tao", amount: "0.0000000001" });
-    assert.match(textOf(decimals), /at most 9 decimals/);
+    const decimals = await session.call("prepare_trade", { sell: 64, buy: "tao", amount: "0.0000001" });
+    assert.match(textOf(decimals), /amount must be a positive decimal with at most 6 decimals/);
     const negative = await session.call("prepare_trade", { sell: 64, buy: "tao", amount: -5 });
     assert.match(textOf(negative), /amount must be a positive decimal/);
     const range = await session.call("prepare_trade", { sell: "tao", buy: 70000, amount: 1 });
@@ -243,7 +243,9 @@ describe("prepare_transfer and prepare_new_wallet", () => {
     const foreign = await session.call("prepare_transfer", { to: polkadot, amount: 1 });
     assert.match(textOf(foreign), /belongs to another network \(SS58 prefix 0\), not Bittensor \(42\)/);
     const zero = await session.call("prepare_transfer", { to: recipient, amount: 0 });
-    for (const refused of [typo, foreign, zero]) assert.equal(refused.isError, true);
+    const precise = await session.call("prepare_transfer", { to: recipient, amount: "1.0000001" });
+    assert.match(textOf(precise), /amount must be a positive decimal with at most 6 decimals/);
+    for (const refused of [typo, foreign, zero, precise]) assert.equal(refused.isError, true);
     assert.equal(session.requests.length, 0);
     await session.close();
   });

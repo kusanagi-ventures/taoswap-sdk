@@ -55,13 +55,13 @@ def trade_link(
     """A stake (sell="tao"), an unstake (buy="tao") or a swap between two subnets, prefilled on the app's swap page.
 
     `sell` and `buy` are "tao" for free TAO or a netuid, 0 being root. `amount` is in the sold asset: TAO when selling
-    "tao", else alpha of the sold subnet, 9 decimals at most. `hotkey` is the validator to stake to, or the one whose
-    position is sold; without it, the app picks its preferred validator or the largest position.
+    "tao", else alpha of the sold subnet, 6 decimals at most, the app's input precision. `hotkey` is the validator to
+    stake to, or the one whose position is sold; without it, the app picks its preferred validator or the largest position.
     """
     sold, bought = _asset("sell", sell), _asset("buy", buy)
     if sold == bought:
         raise ValueError(f"sell and buy are both {sold}: a trade needs two different assets")
-    params = [("sell", sold), ("buy", bought), ("amount", _decimal("amount", amount, 9))]
+    params = [("sell", sold), ("buy", bought), ("amount", _decimal("amount", amount, 6))]
     if hotkey is not None:
         params.append(("hotkey", _address("hotkey", hotkey)))
     return _link(app_url, "/", params, utm)
@@ -109,8 +109,8 @@ def limit_order_link(
 
 
 def transfer_link(*, to: str, amount: Amount, app_url: str = DEFAULT_APP_URL, utm: Utm | None = None) -> str:
-    """A TAO transfer prefilled on the app's send page: `amount` in TAO, 9 decimals at most."""
-    return _link(app_url, "/send", [("to", _address("to", to)), ("amount", _decimal("amount", amount, 9))], utm)
+    """A TAO transfer prefilled on the app's send page: `amount` in TAO, 6 decimals at most, the app's input precision."""
+    return _link(app_url, "/send", [("to", _address("to", to)), ("amount", _decimal("amount", amount, 6))], utm)
 
 
 def wallet_creation_link(*, app_url: str = DEFAULT_APP_URL, utm: Utm | None = None) -> str:

@@ -24,7 +24,7 @@ export interface TradeLinkParams {
   sell: "tao" | number;
   /** `"tao"` for free TAO, or the netuid whose alpha is bought (0 is root). */
   buy: "tao" | number;
-  /** In the sold asset: TAO when selling `"tao"`, else alpha of the sold subnet. A string keeps exact decimals; 9 at most. */
+  /** In the sold asset: TAO when selling `"tao"`, else alpha of the sold subnet. 6 decimals at most, the app's input precision. */
   amount: number | string;
   /** The validator to stake to, or the one whose position is sold. Without it, the app picks its preferred validator or the largest position. */
   hotkey?: string;
@@ -46,7 +46,7 @@ export interface LimitOrderLinkParams {
 export interface TransferLinkParams {
   /** The recipient's SS58 address. */
   to: string;
-  /** In TAO, 9 decimals at most. */
+  /** In TAO, 6 decimals at most, the app's input precision. */
   amount: number | string;
 }
 
@@ -62,7 +62,7 @@ export function tradeLink(trade: TradeLinkParams, options: LinkOptions = {}): st
   const params: [string, string][] = [
     ["sell", sell],
     ["buy", buy],
-    ["amount", decimal("amount", trade.amount, 9)],
+    ["amount", decimal("amount", trade.amount, 6)],
   ];
   if (trade.hotkey !== undefined) params.push(["hotkey", address("hotkey", trade.hotkey)]);
   return link(options, "/", params);
@@ -94,7 +94,7 @@ export function limitOrderLink(order: LimitOrderLinkParams, options: LinkOptions
 export function transferLink(transfer: TransferLinkParams, options: LinkOptions = {}): string {
   return link(options, "/send", [
     ["to", address("to", transfer.to)],
-    ["amount", decimal("amount", transfer.amount, 9)],
+    ["amount", decimal("amount", transfer.amount, 6)],
   ]);
 }
 

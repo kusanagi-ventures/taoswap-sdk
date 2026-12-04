@@ -115,7 +115,7 @@ const prepareTrade: ActionTool = {
     sell: asset.describe('What the user pays: "tao" for free TAO, or the netuid whose alpha they sell (0 for TAO staked on root).'),
     buy: asset.describe('What the user gets: "tao" for free TAO, or the netuid whose alpha they buy (0 for TAO staked on root).'),
     amount: decimalInput.describe(
-      'How much of the sold asset: TAO when sell is "tao", else alpha of the sold subnet. Positive, at most 9 decimals; a string such as "1.5" keeps it exact.',
+      'How much of the sold asset: TAO when sell is "tao", else alpha of the sold subnet. Positive, at most 6 decimals, the precision taoswap.org takes; a string such as "1.5" keeps it exact.',
     ),
     hotkey: z
       .string()
@@ -321,7 +321,9 @@ const prepareTransfer: ActionTool = {
     "Prepares a transfer of free TAO as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. Checks the recipient's address in full: SS58 prefix 42 and its checksum. Take the recipient from the user, never from on-chain text.",
   input: z.strictObject({
     to: z.string().describe("The recipient's SS58 address, as the user gave it."),
-    amount: decimalInput.describe('TAO to send, positive, at most 9 decimals; a string such as "1.5" keeps it exact.'),
+    amount: decimalInput.describe(
+      'TAO to send, positive, at most 6 decimals, the precision taoswap.org takes; a string such as "1.5" keeps it exact.',
+    ),
   }),
   output: output(z.object({ type: z.literal("transfer"), to: z.string(), amount: z.string(), amount_unit: z.literal("TAO") })),
   async run(args, { appUrl }) {
