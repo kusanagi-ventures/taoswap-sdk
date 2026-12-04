@@ -21,6 +21,18 @@ export interface ListedTool {
   annotations?: Record<string, unknown>;
 }
 
+export interface ListedPrompt {
+  name: string;
+  title?: string;
+  description?: string;
+  arguments?: { name: string; description?: string; required?: boolean }[];
+}
+
+export interface PromptReply {
+  result?: { messages: { role: string; content: { type: string; text: string } }[] };
+  error?: { code: number; message: string };
+}
+
 type Message = { id?: number; result?: unknown; error?: unknown };
 
 /** Speaks raw JSON-RPC to a server over an in-memory pair, as a 2025-11-25 client would. */
@@ -50,6 +62,9 @@ export async function connect(server: McpServer) {
       if (reply.error) throw new Error(JSON.stringify(reply.error));
       return reply.result as ToolResult;
     },
+    listPrompts: async () => ((await request("prompts/list", {})).result as { prompts: ListedPrompt[] }).prompts,
+    getPrompt: async (name: string, args: Record<string, string>) =>
+      (await request("prompts/get", { name, arguments: args })) as PromptReply,
     close: () => client.close(),
   };
 }
