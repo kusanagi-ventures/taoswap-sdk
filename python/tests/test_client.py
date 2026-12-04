@@ -133,7 +133,7 @@ def test_429_waits_retry_after_then_succeeds(clock: FakeClock) -> None:
         [httpx.Response(429, headers={"Retry-After": "2"}, json=envelope("RATE_LIMITED", "slow down")), httpx.Response(200, json={"ok": 1})]
     )
     client, seen = make(lambda _: next(answers))
-    assert client.network_stats() == {"ok": 1}
+    assert dict(client.network_stats()) == {"ok": 1}
     assert len(seen) == 2
     assert clock.slept >= 2.0
 

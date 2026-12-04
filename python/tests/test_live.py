@@ -14,7 +14,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("TAOSWAP_LIVE") != "1", reason="s
 def test_live_api() -> None:
     with taoswap.Taoswap(user_agent="taoswap-live-test") as client:
         stats = client.network_stats()
-        assert re.match(r"^\d{4}-\d{2}-\d{2}$", stats["date"])
+        assert re.match(r"^\d{4}-\d{2}-\d{2}$", stats["date"] or "")
         assert stats["total_staked_tao"] > 0
 
         subnet = client.subnet(64, omit="neurons,conviction,hyperparameters")

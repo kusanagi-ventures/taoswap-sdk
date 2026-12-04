@@ -21,7 +21,7 @@ with Taoswap(user_agent="my-bot/1.0") as api:
     history = api.get("/v2/subnets/{netuid}/history/", netuid=64, days=30)
 ```
 
-Answers are plain dicts, exactly as the API serves them. Python 3.10 or later; one dependency, `httpx`.
+Answers are plain dicts, exactly as the API serves them, typed from the API's schema (see [Types](#types)). Python 3.10 or later; one dependency, `httpx`.
 
 ## Methods
 
@@ -31,27 +31,47 @@ Answers are plain dicts, exactly as the API serves them. Python 3.10 or later; o
 
 One method per stable operation, each passing its keyword arguments as query parameters:
 
-| Method                      | Operation                              |
-| --------------------------- | -------------------------------------- |
-| `subnets()`                 | `GET /v2/subnets/`                     |
-| `subnet(netuid)`            | `GET /v2/subnets/{netuid}/`            |
-| `subnet_history(netuid)`    | `GET /v2/subnets/{netuid}/history/`    |
-| `subnet_validators(netuid)` | `GET /v2/subnets/{netuid}/validators/` |
-| `subnet_candles(netuid)`    | `GET /subnet-price-history/`           |
-| `tao_price()`               | `GET /price-history/`                  |
-| `validators()`              | `GET /v2/validators/`                  |
-| `validator(hotkey)`         | `GET /v2/validators/{hotkey}/`         |
-| `validator_history(hotkey)` | `GET /v2/validators/{hotkey}/history/` |
-| `metagraph(netuid)`         | `GET /metagraph/{netuid}/`             |
-| `trades()`                  | `GET /trades/`                         |
-| `portfolio(coldkey)`        | `GET /portfolio-balance/`              |
-| `portfolio_pnl(coldkey)`    | `GET /portfolio-pnl-apy/`              |
-| `ledger(coldkey)`           | `GET /v1/account-ledger/`              |
-| `transactions(coldkey)`     | `GET /account-transactions/`           |
-| `search(q)`                 | `GET /search/`                         |
-| `network_stats()`           | `GET /network-stats/`                  |
+| Method                      | Operation                              | Returns               |
+| --------------------------- | -------------------------------------- | --------------------- |
+| `subnets()`                 | `GET /v2/subnets/`                     | `SubnetListV2`        |
+| `subnet(netuid)`            | `GET /v2/subnets/{netuid}/`            | `SubnetDetailV2`      |
+| `subnet_history(netuid)`    | `GET /v2/subnets/{netuid}/history/`    | `SubnetHistoryV2`     |
+| `subnet_validators(netuid)` | `GET /v2/subnets/{netuid}/validators/` | `SubnetValidators`    |
+| `subnet_candles(netuid)`    | `GET /subnet-price-history/`           | `SubnetPriceHistory`  |
+| `tao_price()`               | `GET /price-history/`                  | `PriceHistory`        |
+| `validators()`              | `GET /v2/validators/`                  | `ValidatorList`       |
+| `validator(hotkey)`         | `GET /v2/validators/{hotkey}/`         | `ValidatorDetailV2`   |
+| `validator_history(hotkey)` | `GET /v2/validators/{hotkey}/history/` | `ValidatorHistory`    |
+| `metagraph(netuid)`         | `GET /metagraph/{netuid}/`             | `Metagraph`           |
+| `trades()`                  | `GET /trades/`                         | `PaginatedTrade`      |
+| `portfolio(coldkey)`        | `GET /portfolio-balance/`              | `PortfolioBalance`    |
+| `portfolio_pnl(coldkey)`    | `GET /portfolio-pnl-apy/`              | `PortfolioPnlApy`     |
+| `ledger(coldkey)`           | `GET /v1/account-ledger/`              | `AccountLedger`       |
+| `transactions(coldkey)`     | `GET /account-transactions/`           | `AccountTransactions` |
+| `search(q)`                 | `GET /search/`                         | `SearchResults`       |
+| `network_stats()`           | `GET /network-stats/`                  | `NetworkStats`        |
 
 These operations are stable: Taoswap gives at least 180 days of notice before removing one.
+
+## Types
+
+The named methods return TypedDicts generated from the API's OpenAPI schema, one for each answer and for each object within it, so an editor completes their keys and mypy or pyright checks them. `taoswap.types` exports them all; `get()` and `paginate()` return `Any`.
+
+```python
+from taoswap.types import SubnetDetailV2, TradeRow
+```
+
+A nullable field is typed `X | None`. A key the schema leaves optional, such as a block that `omit=` drops, may be missing: read it with `.get()`. The types declare exactly the keys the schema declares, so mypy reports any other key; to read one the API added after your release, view the answer as a plain mapping:
+
+```python
+from collections.abc import Mapping
+from typing import Any
+
+raw: Mapping[str, Any] = subnet
+print(raw["a_new_field"])
+```
+
+At runtime the answers stay the dicts the API served, neither checked nor converted.
 
 ## Links to taoswap.org
 
