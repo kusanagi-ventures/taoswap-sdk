@@ -48,6 +48,8 @@ export function launch(env: Record<string, string> = {}) {
     },
     request,
     stderr: () => stderr,
+    /** The exit code of a server that stops on its own, such as on a bad setting. */
+    exited: () => closed,
     async close() {
       child.stdin.end();
       return closed;

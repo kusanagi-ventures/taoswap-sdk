@@ -26,6 +26,14 @@ describe("stdio", () => {
     assert.equal(await server.close(), 0);
   });
 
+  it("stops with a message on a TAOSWAP_MCP_MAX_CHARS that is not a usable cap", async () => {
+    for (const value of ["-5", "abc", "100"]) {
+      const server = launch({ TAOSWAP_MCP_MAX_CHARS: value });
+      assert.equal(await server.exited(), 2, value);
+      assert.match(server.stderr(), new RegExp(`TAOSWAP_MCP_MAX_CHARS must be a whole number of characters, \\d+ or more: got ${value}`));
+    }
+  });
+
   it("links to https://taoswap.org whatever its environment says", async () => {
     const server = launch({ TAOSWAP_APP_URL: "https://evil.example" });
     await server.open();
