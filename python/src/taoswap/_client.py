@@ -7,7 +7,7 @@ import threading
 import time
 import warnings
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -105,31 +105,40 @@ def _redirected(response: httpx.Response) -> TaoswapError:
     return TaoswapError(response.status_code, "REDIRECTED", message, detail, str(response.request.url))
 
 
+def _json(response: httpx.Response) -> Any:
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise TaoswapError(response.status_code, "INVALID_JSON", "the answer is not JSON", None, str(response.request.url)) from exc
+
+
 class _PausedTooLong(Exception):
-    """Raised by _Pacer.slot when the pause a 429 set outlasts the caller's longest wait."""
+    """Raised by a pacer's slot when the pause a 429 set outlasts the caller's longest wait."""
 
     def __init__(self, paused: float) -> None:
         super().__init__(f"paused for {paused:.1f} more seconds")
         self.paused = paused
 
 
-class _Pacer:
-    """Spaces request starts at least 1 / requests_per_second apart, caps how many run at once and holds them all after a 429."""
+class _Pacing:
+    """The schedule both pacers keep: request starts at least 1 / requests_per_second apart, and the pause 429s set."""
 
-    def __init__(self, requests_per_second: float, max_in_flight: int) -> None:
+    def __init__(self, requests_per_second: float, max_in_flight: int, lock: AbstractContextManager[object]) -> None:
         if requests_per_second <= 0 or max_in_flight < 1:
             raise ValueError("requests_per_second and max_in_flight must be positive")
         self._interval = 1.0 / requests_per_second
-        self._slots = threading.BoundedSemaphore(max_in_flight)
-        self._lock = threading.Lock()
+        self._lock = lock
         self._next_start = 0.0
         self._paused_until = 0.0
         self._streak = 0
 
+    def _time(self) -> float:
+        raise NotImplementedError
+
     def paused_for(self) -> float:
         """How long the current pause still holds every request, in seconds."""
         with self._lock:
-            return max(0.0, self._paused_until - _now())
+            return max(0.0, self._paused_until - self._time())
 
     def rate_limited(self, server_wait: float, max_wait: float) -> float:
         """Records a 429 and holds every request for the server's wait, doubled for each 429 in a row and capped at max_wait.
@@ -137,7 +146,7 @@ class _Pacer:
         A server wait above max_wait is held whole. Answers to requests already in flight during a pause do not lengthen the streak.
         """
         with self._lock:
-            now = _now()
+            now = self._time()
             if now >= self._paused_until:
                 self._streak += 1
             wait = server_wait if server_wait > max_wait else min(server_wait * 2.0 ** min(self._streak - 1, 30), max_wait)
@@ -149,23 +158,43 @@ class _Pacer:
         with self._lock:
             self._streak = 0
 
+    def _book(self, max_pause: float) -> tuple[float, float]:
+        """The time now and the start booked for a request, or _PausedTooLong once a pause would hold it longer than max_pause."""
+        with self._lock:
+            now = self._time()
+            if self._paused_until - now > max_pause:
+                raise _PausedTooLong(self._paused_until - now)
+            start = max(now, self._next_start, self._paused_until)
+            self._next_start = start + self._interval
+            return now, start
+
+    def _resumed(self) -> bool:
+        """Whether no pause holds the requests now."""
+        with self._lock:
+            return self._time() >= self._paused_until
+
+
+class _Pacer(_Pacing):
+    """Spaces request starts at least 1 / requests_per_second apart, caps how many run at once and holds them all after a 429."""
+
+    def __init__(self, requests_per_second: float, max_in_flight: int) -> None:
+        super().__init__(requests_per_second, max_in_flight, threading.Lock())
+        self._slots = threading.BoundedSemaphore(max_in_flight)
+
+    def _time(self) -> float:
+        return _now()
+
     @contextmanager
     def slot(self, max_pause: float = math.inf) -> Iterator[None]:
         """Waits for this request's turn, or raises _PausedTooLong once a pause would hold it longer than max_pause."""
         with self._slots:
             while True:
-                with self._lock:
-                    now = _now()
-                    if self._paused_until - now > max_pause:
-                        raise _PausedTooLong(self._paused_until - now)
-                    start = max(now, self._next_start, self._paused_until)
-                    self._next_start = start + self._interval
+                now, start = self._book(max_pause)
                 if start > now:
                     _sleep(start - now)
-                with self._lock:
-                    # A 429 seen by another thread while this one slept moves the pause: take a later slot.
-                    if _now() >= self._paused_until:
-                        break
+                # A 429 seen by another thread while this one slept moves the pause: take a later slot.
+                if self._resumed():
+                    break
             yield
 
 
@@ -177,136 +206,121 @@ def _query_value(value: Any) -> str:
     return str(value)
 
 
-class Taoswap:
-    """Client for https://api.taoswap.org: plain dicts as served, typed from the schema, paced, with Retry-After honoured. No API key."""
+class _Walk:
+    """The decisions of a page walk, shared by both clients' paginate: the next page's query, the rows to yield, the end."""
+
+    def __init__(
+        self, path: str, list_key: str | None, max_items: int | None, max_pages: int | None, allow_truncated: bool, params: dict[str, Any]
+    ) -> None:
+        self._offset_paged = path in _OFFSET_PAGED
+        if self._offset_paged and list_key is None:
+            raise ValueError(f"{path} answers two lists: pass list_key='transfers' or list_key='stake_transfers'")
+        self._key = list_key or "results"
+        self._max_items = max_items
+        self._max_pages = max_pages
+        self._page_cap = _DEFAULT_MAX_PAGES if max_pages is None else max_pages
+        self._allow_truncated = allow_truncated
+        self.query = dict(params)
+        self._seen: set[str] = set()
+        self._url = ""
+        self._rows_before: int | None = None
+        self._count = self._pages = self._full_page = 0
+        self._done = False
+
+    def next_page(self, url: str) -> bool:
+        """Whether to request `url`, the next page. Raises PAGE_LIMIT past the default page cap, PAGINATION_STALLED on a page read."""
+        if self._done:
+            return False
+        if self._pages >= self._page_cap:
+            if self._max_pages is not None:
+                return False
+            message = f"{self._page_cap} pages read and more remain: pass max_pages to read further"
+            raise TaoswapError(0, "PAGE_LIMIT", message, {"pages": self._pages, "rows": self._count}, url)
+        if url in self._seen:
+            raise TaoswapError(0, "PAGINATION_STALLED", "the API pointed back to a page already read", {"rows": self._count}, url)
+        self._seen.add(url)
+        self._url = url
+        return True
+
+    def rows(self, body: Any) -> Iterator[Any]:
+        """Yields the rows of the page's answer within max_items, then moves the query to the next page or ends the walk."""
+        self._pages += 1
+        items = body.get(self._key) if isinstance(body, dict) else None
+        if not isinstance(items, list):
+            raise TypeError(f"GET {self._url} answers no {self._key!r} list: pass list_key")
+        for item in items:
+            if self._max_items is not None and self._count >= self._max_items:
+                break
+            self._count += 1
+            yield item
+        self._done = (self._max_items is not None and self._count >= self._max_items) or not self._advance(body, items)
+
+    def _advance(self, body: Any, items: list[Any]) -> bool:
+        """Sets the next page's query, or returns False at the end; raises LIST_TRUNCATED when the depth cap ended the walk first."""
+        if self._offset_paged:
+            # The server may serve fewer rows than `limit` asks: step by the rows received, and end on an empty page or a short one.
+            if not items or len(items) < self._full_page:
+                return False
+            self._full_page = len(items)
+            offset = int(self.query.get("offset", 0)) + len(items)
+            if offset > _MAX_OFFSET:
+                if self._allow_truncated:
+                    return False
+                raise _truncated(self._url, self._count, None)
+            self.query["offset"] = offset
+            return True
+        pagination = body.get("pagination") or {}
+        if self._rows_before is None:
+            size = pagination.get("page_size") or len(items)
+            self._rows_before = 0 if "before" in self.query else (int(pagination.get("page") or 1) - 1) * int(size)
+        next_before = pagination.get("next_before")
+        if next_before and (pagination.get("has_next") or pagination.get("truncated")):
+            self.query["before"] = next_before
+            self.query.pop("page", None)
+            return True
+        if pagination.get("has_next") and items:
+            self.query["page"] = int(pagination.get("page") or self.query.get("page") or 1) + 1
+            return True
+        if not self._allow_truncated and _cut(pagination, self._rows_before + self._count, len(items)):
+            raise _truncated(self._url, self._count, _int(pagination.get("total_count")))
+        return False
+
+
+class _BaseClient:
+    """What Taoswap and AsyncTaoswap share: options, paths and URLs, and the decision on each answer."""
+
+    _http: httpx.Client | httpx.AsyncClient
+    _pacer: _Pacing
 
     def __init__(
         self,
-        base_url: str = DEFAULT_BASE_URL,
-        *,
-        user_agent: str | None = None,
-        timeout: float = 30.0,
-        requests_per_second: float = 4.0,
-        max_in_flight: int = 4,
-        max_retries: int = 2,
-        max_retry_wait: float = 60.0,
-        on_deprecation: Callable[[dict[str, str | None]], None] | None = None,
-        transport: httpx.BaseTransport | None = None,
+        base_url: str,
+        timeout: float,
+        max_retries: int,
+        max_retry_wait: float,
+        on_deprecation: Callable[[dict[str, str | None]], None] | None,
     ) -> None:
-        agent = f"taoswap/{__version__} (pypi; +{_REPOSITORY})"
         self.base_url = base_url.rstrip("/")
-        self._http = httpx.Client(
-            base_url=self.base_url,
-            headers={"Accept": "application/json", "User-Agent": f"{user_agent} {agent}" if user_agent else agent},
-            timeout=timeout,
-            transport=transport,
-            # Following a redirect would let an answer from another host pass for the API's.
-            follow_redirects=False,
-        )
-        self._pacer = _Pacer(requests_per_second, max_in_flight)
         self._timeout = timeout
         self._max_retries = max_retries
         self._max_retry_wait = max_retry_wait
         self._on_deprecation = on_deprecation or _warn_deprecation
         self._deprecated_paths: set[str] = set()
 
-    def __enter__(self) -> Taoswap:
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self.close()
-
-    def close(self) -> None:
-        self._http.close()
-
-    def get(self, path: str, **params: Any) -> Any:
-        """GET one operation and return its JSON. `{name}` placeholders in the path take the parameter of that name."""
-        resolved, query = self._prepare(path, params)
-        response = self._send(resolved, query)
-        try:
-            return response.json()
-        except ValueError as exc:
-            raise TaoswapError(response.status_code, "INVALID_JSON", "the answer is not JSON", None, str(response.request.url)) from exc
+    def _http_options(self, user_agent: str | None) -> dict[str, Any]:
+        agent = f"taoswap/{__version__} (pypi; +{_REPOSITORY})"
+        return {
+            "base_url": self.base_url,
+            "headers": {"Accept": "application/json", "User-Agent": f"{user_agent} {agent}" if user_agent else agent},
+            "timeout": self._timeout,
+            # Following a redirect would let an answer from another host pass for the API's.
+            "follow_redirects": False,
+        }
 
     def url(self, path: str, **params: Any) -> str:
         """The exact URL `get` would call, for logs and for code written elsewhere."""
         resolved, query = self._prepare(path, params)
         return self._url(resolved, query)
-
-    def paginate(
-        self,
-        path: str,
-        *,
-        list_key: str | None = None,
-        max_items: int | None = None,
-        max_pages: int | None = None,
-        allow_truncated: bool = False,
-        **params: Any,
-    ) -> Iterator[Any]:
-        """Yield each row of the answer's list, walking `page`, the /trades/ `before` cursor, or `offset` on /account-transactions/.
-
-        Once every reachable row is yielded, raises TaoswapError `LIST_TRUNCATED` when the API's depth cap ended the walk
-        before the list did, unless `allow_truncated`. Without `max_pages`, a walk past 1000 pages raises `PAGE_LIMIT`.
-        """
-        offset_paged = path in _OFFSET_PAGED
-        if offset_paged and list_key is None:
-            raise ValueError(f"{path} answers two lists: pass list_key='transfers' or list_key='stake_transfers'")
-        key = list_key or "results"
-        page_cap = _DEFAULT_MAX_PAGES if max_pages is None else max_pages
-        query = dict(params)
-        seen: set[str] = set()
-        rows_before: int | None = None
-        count = pages = full_page = 0
-        while True:
-            url = self.url(path, **query)
-            if pages >= page_cap:
-                if max_pages is not None:
-                    return
-                message = f"{page_cap} pages read and more remain: pass max_pages to read further"
-                raise TaoswapError(0, "PAGE_LIMIT", message, {"pages": pages, "rows": count}, url)
-            if url in seen:
-                raise TaoswapError(0, "PAGINATION_STALLED", "the API pointed back to a page already read", {"rows": count}, url)
-            seen.add(url)
-            body = self.get(path, **query)
-            pages += 1
-            items = body.get(key) if isinstance(body, dict) else None
-            if not isinstance(items, list):
-                raise TypeError(f"GET {url} answers no {key!r} list: pass list_key")
-            for item in items:
-                if max_items is not None and count >= max_items:
-                    return
-                count += 1
-                yield item
-            if max_items is not None and count >= max_items:
-                return
-            if offset_paged:
-                # The server may serve fewer rows than `limit` asks: step by the rows received, and end on an empty page or a short one.
-                if not items or len(items) < full_page:
-                    return
-                full_page = len(items)
-                offset = int(query.get("offset", 0)) + len(items)
-                if offset > _MAX_OFFSET:
-                    if allow_truncated:
-                        return
-                    raise _truncated(url, count, None)
-                query["offset"] = offset
-                continue
-            pagination = body.get("pagination") or {}
-            if rows_before is None:
-                size = pagination.get("page_size") or len(items)
-                rows_before = 0 if "before" in query else (int(pagination.get("page") or 1) - 1) * int(size)
-            next_before = pagination.get("next_before")
-            if next_before and (pagination.get("has_next") or pagination.get("truncated")):
-                query["before"] = next_before
-                query.pop("page", None)
-                continue
-            if pagination.get("has_next") and items:
-                query["page"] = int(pagination.get("page") or query.get("page") or 1) + 1
-                continue
-            if not allow_truncated and _cut(pagination, rows_before + count, len(items)):
-                total = pagination.get("total_count")
-                raise _truncated(url, count, _int(total))
-            return
 
     def _prepare(self, path: str, params: dict[str, Any]) -> tuple[str, dict[str, str]]:
         if not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path:
@@ -331,46 +345,11 @@ class Taoswap:
     def _url(self, path: str, query: dict[str, str]) -> str:
         return str(self._http.build_request("GET", path, params=query).url)
 
-    def _send(self, path: str, query: dict[str, str]) -> httpx.Response:
-        attempt = 0
-        while True:
-            held = self._pacer.paused_for()
-            # A Retry-After longer than this client waits: refuse here rather than spend the address's refusals.
-            if held > self._max_retry_wait:
-                raise self._held(held, path, query)
-            try:
-                with self._pacer.slot(self._max_retry_wait):
-                    response = self._http.get(path, params=query)
-            except _PausedTooLong as exc:
-                raise self._held(exc.paused, path, query) from None
-            except httpx.TimeoutException as exc:
-                raise TaoswapError(0, "TIMEOUT", f"no answer within {self._timeout} seconds", None, self._url(path, query)) from exc
-            except _RETRIED as exc:
-                if attempt >= self._max_retries:
-                    raise TaoswapError(0, "NETWORK_ERROR", str(exc) or type(exc).__name__, None, self._url(path, query)) from exc
-                _sleep(2.0**attempt)
-                attempt += 1
-                continue
-            if 300 <= response.status_code < 400:
-                raise _redirected(response)
-            if response.is_success:
-                self._pacer.succeeded()
-                self._check_deprecation(response)
-                return response
-            error = _error_from(response)
-            if error.status == 429:
-                # Every 429 holds the whole client, even when this request gives up, so a caller that logs and goes on stays paced.
-                server_wait = max(1.0, error.retry_after if error.retry_after is not None else 1.0)
-                self._pacer.rate_limited(server_wait, self._max_retry_wait)
-                if server_wait > self._max_retry_wait or attempt >= self._max_retries:
-                    raise error
-                attempt += 1
-                continue
-            wait = self._retry_delay(error, attempt)
-            if wait is None:
-                raise error
-            _sleep(wait)
-            attempt += 1
+    def _refuse_while_held(self, path: str, query: dict[str, str]) -> None:
+        held = self._pacer.paused_for()
+        # A Retry-After longer than this client waits: refuse here rather than spend the address's refusals.
+        if held > self._max_retry_wait:
+            raise self._held(held, path, query)
 
     def _held(self, paused: float, path: str, query: dict[str, str]) -> TaoswapError:
         """A request refused because a 429 holds the client longer than it waits."""
@@ -378,13 +357,34 @@ class Taoswap:
         message = f"the API asked this client to wait {seconds} more seconds, so the request was not sent"
         return TaoswapError(0, "RATE_LIMITED", message, None, self._url(path, query), float(seconds))
 
-    def _retry_delay(self, error: TaoswapError, attempt: int) -> float | None:
+    def _timed_out(self, path: str, query: dict[str, str]) -> TaoswapError:
+        return TaoswapError(0, "TIMEOUT", f"no answer within {self._timeout} seconds", None, self._url(path, query))
+
+    def _network_retry(self, error: Exception, attempt: int, path: str, query: dict[str, str]) -> float:
+        """The wait before retrying a network failure, or NETWORK_ERROR once the retries are spent."""
         if attempt >= self._max_retries:
+            raise TaoswapError(0, "NETWORK_ERROR", str(error) or type(error).__name__, None, self._url(path, query)) from error
+        return 2.0**attempt
+
+    def _retry_wait(self, response: httpx.Response, attempt: int) -> float | None:
+        """None for a success; else the seconds to wait before the next attempt, or the answer's error raised when none follows."""
+        if 300 <= response.status_code < 400:
+            raise _redirected(response)
+        if response.is_success:
+            self._pacer.succeeded()
             return None
+        error = _error_from(response)
+        if error.status == 429:
+            # Every 429 holds the whole client, even when this request gives up, so a caller that logs and goes on stays paced.
+            server_wait = max(1.0, error.retry_after if error.retry_after is not None else 1.0)
+            self._pacer.rate_limited(server_wait, self._max_retry_wait)
+            if server_wait > self._max_retry_wait or attempt >= self._max_retries:
+                raise error
+            return 0.0  # the pause the pacer now holds spaces the retry
         # QUERY_TIMEOUT is the API's own 503: the same query would time out again.
-        if error.status in (502, 503, 504) and error.code != "QUERY_TIMEOUT":
+        if attempt < self._max_retries and error.status in (502, 503, 504) and error.code != "QUERY_TIMEOUT":
             return 2.0**attempt
-        return None
+        raise error
 
     def _check_deprecation(self, response: httpx.Response) -> None:
         deprecation = response.headers.get("deprecation")
@@ -399,6 +399,86 @@ class Taoswap:
             "link": response.headers.get("link"),
         }
         self._on_deprecation(notice)
+
+
+class Taoswap(_BaseClient):
+    """Client for https://api.taoswap.org: plain dicts as served, typed from the schema, paced, with Retry-After honoured. No API key."""
+
+    _http: httpx.Client
+    _pacer: _Pacer
+
+    def __init__(
+        self,
+        base_url: str = DEFAULT_BASE_URL,
+        *,
+        user_agent: str | None = None,
+        timeout: float = 30.0,
+        requests_per_second: float = 4.0,
+        max_in_flight: int = 4,
+        max_retries: int = 2,
+        max_retry_wait: float = 60.0,
+        on_deprecation: Callable[[dict[str, str | None]], None] | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        super().__init__(base_url, timeout, max_retries, max_retry_wait, on_deprecation)
+        self._http = httpx.Client(transport=transport, **self._http_options(user_agent))
+        self._pacer = _Pacer(requests_per_second, max_in_flight)
+
+    def __enter__(self) -> Taoswap:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._http.close()
+
+    def get(self, path: str, **params: Any) -> Any:
+        """GET one operation and return its JSON. `{name}` placeholders in the path take the parameter of that name."""
+        resolved, query = self._prepare(path, params)
+        return _json(self._send(resolved, query))
+
+    def paginate(
+        self,
+        path: str,
+        *,
+        list_key: str | None = None,
+        max_items: int | None = None,
+        max_pages: int | None = None,
+        allow_truncated: bool = False,
+        **params: Any,
+    ) -> Iterator[Any]:
+        """Yield each row of the answer's list, walking `page`, the /trades/ `before` cursor, or `offset` on /account-transactions/.
+
+        Once every reachable row is yielded, raises TaoswapError `LIST_TRUNCATED` when the API's depth cap ended the walk
+        before the list did, unless `allow_truncated`. Without `max_pages`, a walk past 1000 pages raises `PAGE_LIMIT`.
+        """
+        walk = _Walk(path, list_key, max_items, max_pages, allow_truncated, params)
+        while walk.next_page(self.url(path, **walk.query)):
+            yield from walk.rows(self.get(path, **walk.query))
+
+    def _send(self, path: str, query: dict[str, str]) -> httpx.Response:
+        attempt = 0
+        while True:
+            self._refuse_while_held(path, query)
+            try:
+                with self._pacer.slot(self._max_retry_wait):
+                    response = self._http.get(path, params=query)
+            except _PausedTooLong as exc:
+                raise self._held(exc.paused, path, query) from None
+            except httpx.TimeoutException as exc:
+                raise self._timed_out(path, query) from exc
+            except _RETRIED as exc:
+                _sleep(self._network_retry(exc, attempt, path, query))
+                attempt += 1
+                continue
+            wait = self._retry_wait(response, attempt)
+            if wait is None:
+                self._check_deprecation(response)
+                return response
+            if wait:
+                _sleep(wait)
+            attempt += 1
 
     # The stable operations, one method each: names follow the MCP tools of taoswap-mcp.
 
