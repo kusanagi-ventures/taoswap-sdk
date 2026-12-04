@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "Taoswap SDK",
-  "description": "Free, keyless JSON API for Bittensor data: subnets, alpha prices and candles, validators and yields, metagraphs, coldkey portfolios, PnL, ledgers and trades. Typed JavaScript and Python clients and an MCP server.",
+  "description": "Free Bittensor data API with no key: subnets, alpha prices and candles, validators and yields, metagraphs, wallet portfolios, PnL, ledgers and trades. Typed JavaScript and Python clients and an MCP server.",
   "excludeFolders": [
     ".github",
     "openapi",
