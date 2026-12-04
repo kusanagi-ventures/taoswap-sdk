@@ -1624,7 +1624,7 @@ export interface paths {
         };
         /**
          * A validator's daily stake history
-         * @description One row per day of a validator's stake in TAO, split into root and alpha valued in TAO, with and without slippage, and its delegator counts, oldest first. The last 365 days by default, up to 730, or every day with `days=all`. The path takes the hotkey or the coldkey.
+         * @description One row per day of a validator's stake in TAO, split into root and alpha valued in TAO, with and without slippage, and its delegator counts, oldest first. The last 365 days by default, up to 730, or every day with `days=all`. The path takes the hotkey, the coldkey, or a coldkey the validator was swapped from.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          *
@@ -1670,7 +1670,7 @@ export interface paths {
         };
         /**
          * A validator's daily stake history
-         * @description One row per day of a validator's stake in TAO, split into root and alpha valued in TAO, with and without slippage, and its delegator counts, oldest first. The last 365 days by default, up to 730, or every day with `days=all`. The path takes the hotkey or the coldkey.
+         * @description One row per day of a validator's stake in TAO, split into root and alpha valued in TAO, with and without slippage, and its delegator counts, oldest first. The last 365 days by default, up to 730, or every day with `days=all`. The path takes the hotkey, the coldkey, or a coldkey the validator was swapped from.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -8502,7 +8502,7 @@ export interface components {
          * @description `/v2/validators/{hotkey}/`, its delegators a sortable, searchable page with a rank. The four heavy blocks are droppable with
          *     `?omit=`, so each is optional.
          *
-         *     The path parameter accepts a coldkey OR a hotkey; both resolve to the same validator.
+         *     The path parameter accepts a coldkey, a hotkey or a coldkey the validator was swapped from; all resolve to the same validator.
          */
         ValidatorDetailV2: {
             /** @description The validator's coldkey; the stake figures add up every hotkey it owns. */
@@ -8666,6 +8666,8 @@ export interface components {
              * @description UTC day the three earnings read: yesterday, or the day before while the ledger trails midnight. Null, with the three earnings, when the ledger holds no such day.
              */
             daily_earning_date?: string | null;
+            /** @description The coldkeys the wallet was swapped from, back to its first, newest first; empty for one never swapped. The history and the tape already cover their days, through the hotkeys the swaps handed over. */
+            previous_coldkeys?: components["schemas"]["ValidatorPreviousColdkey"][];
             /** @description Absent with `?omit=monitoring`. */
             monitoring?: components["schemas"]["ValidatorMonitoring"][];
             /** @description Absent with `?omit=stakes`. */
@@ -8901,6 +8903,18 @@ export interface components {
              * @description In TAO. The childkey take earned here on stake that other coldkeys' hotkeys lend `hotkey`, already inside the two returns above.
              */
             childkey_return_7d_tao?: number | null;
+        };
+        /** @description One `swap_coldkey` that handed the validator's wallet its hotkeys. */
+        ValidatorPreviousColdkey: {
+            /** @description The coldkey swapped from; its address opens this validator too. */
+            coldkey: string;
+            /** @description The block the swap executed in. */
+            swapped_at_block: number;
+            /**
+             * Format: date
+             * @description Its UTC day; null when that block's time is unknown.
+             */
+            swapped_on: string | null;
         };
         /** @description One validator on `/validators/`: the coldkey, its hotkeys added up, with the take, flags and yields of its largest hotkey. */
         ValidatorRow: {
