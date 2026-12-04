@@ -27,8 +27,7 @@ describe("stdio", () => {
   });
 
   it("links to https://taoswap.org whatever its environment says", async () => {
-    // Spelled in parts, so that no source file names a setting for the links' origin.
-    const server = launch({ [["TAOSWAP", "APP", "URL"].join("_")]: "https://evil.example" });
+    const server = launch({ TAOSWAP_APP_URL: "https://evil.example" });
     await server.open();
     const wallet = await server.request("tools/call", { name: "prepare_new_wallet", arguments: {} });
     const url = (wallet.result?.structuredContent as { url?: string } | undefined)?.url;
