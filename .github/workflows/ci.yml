@@ -35,7 +35,7 @@ jobs:
       - name: Unit tests (no network)
         run: npm test
       - name: Generated types match the schema copy
-        run: npm run generate && git diff --exit-code packages/client/src/schema.ts
+        run: npm run generate && git diff --exit-code packages/client/src/schema.ts python/src/taoswap/_types.py
       - name: Lockfiles install only from the public registries, and the MCP shrinkwrap follows the lockfile
         run: npm run check-lockfiles && npm run check-shrinkwrap
       - name: No en dash, em dash or north-east arrow in our text

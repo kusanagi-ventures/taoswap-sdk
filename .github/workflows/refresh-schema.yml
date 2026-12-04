@@ -36,7 +36,7 @@ jobs:
       - run: npm run generate
       - id: diff
         run: |
-          if git diff --quiet -- openapi/taoswap-api.json packages/client/src/schema.ts; then
+          if git diff --quiet -- openapi/taoswap-api.json packages/client/src/schema.ts python/src/taoswap/_types.py; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -60,7 +60,7 @@ jobs:
           TESTS: ${{ steps.tests.outcome }}
         run: |
           mkdir -p "$RUNNER_TEMP/refresh"
-          cp openapi/taoswap-api.json packages/client/src/schema.ts "$RUNNER_TEMP/refresh/"
+          cp openapi/taoswap-api.json packages/client/src/schema.ts python/src/taoswap/_types.py "$RUNNER_TEMP/refresh/"
           {
             echo "The daily refresh found a new schema."
             echo
@@ -102,17 +102,18 @@ jobs:
           VERSION: ${{ needs.refresh.outputs.version }}
           REFRESH: ${{ runner.temp }}/refresh
         run: |
-          for file in taoswap-api.json schema.ts body.md; do
+          for file in taoswap-api.json schema.ts _types.py body.md; do
             test -f "$REFRESH/$file" && test ! -L "$REFRESH/$file" || { echo "the artifact lacks $file"; exit 1; }
           done
           cp "$REFRESH/taoswap-api.json" openapi/taoswap-api.json
           cp "$REFRESH/schema.ts" packages/client/src/schema.ts
-          test -z "$(git status --porcelain -- ':!openapi/taoswap-api.json' ':!packages/client/src/schema.ts')"
+          cp "$REFRESH/_types.py" python/src/taoswap/_types.py
+          test -z "$(git status --porcelain -- ':!openapi/taoswap-api.json' ':!packages/client/src/schema.ts' ':!python/src/taoswap/_types.py')"
           branch="schema-refresh"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$branch"
-          git add openapi/taoswap-api.json packages/client/src/schema.ts
+          git add openapi/taoswap-api.json packages/client/src/schema.ts python/src/taoswap/_types.py
           git commit -m "chore(openapi): refresh the schema copy to API $VERSION"
           git push --force origin "$branch"
           if [ "$(gh pr view "$branch" --json state --jq .state 2>/dev/null)" = "OPEN" ]; then
