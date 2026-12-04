@@ -411,7 +411,7 @@ class Taoswap:
         return self.get("/v2/validators/", **params)
 
     def validator(self, hotkey: str, **params: Any) -> Any:
-        """One validator by hotkey or coldkey: GET /v2/validators/{hotkey}/."""
+        """One validator by hotkey, coldkey or a coldkey it was swapped from: GET /v2/validators/{hotkey}/."""
         return self.get("/v2/validators/{hotkey}/", hotkey=hotkey, **params)
 
     def validator_history(self, hotkey: str, **params: Any) -> Any:
