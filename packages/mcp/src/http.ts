@@ -117,6 +117,16 @@ export function createHttpServer(options: HttpOptions): Server {
       res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8", "Cache-Control": "no-store" });
       return void res.end(req.method === "HEAD" ? undefined : options.metrics.render());
     }
+    // People open the URL wherever it is shared; MCP clients never ask for HTML.
+    if ((path === "/" || path === "/mcp") && (req.method === "GET" || req.method === "HEAD") && wantsPage(req)) {
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "public, max-age=300",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src https://taoswap.org",
+        "X-Content-Type-Options": "nosniff",
+      });
+      return void res.end(req.method === "HEAD" ? undefined : landingPage(serverUrl(req, options.allowedHosts)));
+    }
     if (path === "/healthz") {
       if (req.method !== "GET" && req.method !== "HEAD") return reply(res, 405, "Method not allowed.", { Allow: "GET, HEAD" });
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -336,6 +346,57 @@ function reply(
 }
 
 const CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
+
+function wantsPage(req: IncomingMessage): boolean {
+  const accept = String(req.headers.accept ?? "");
+  return accept.includes("text/html") && !accept.includes("text/event-stream");
+}
+
+/** The URL clients add, from a Host the server accepts and that holds nothing but a name and a port. */
+function serverUrl(req: IncomingMessage, allowedHosts: string[] | undefined): string {
+  const host = (req.headers.host ?? "").toLowerCase();
+  if (!/^[a-z0-9.-]{1,253}(:\d{1,5})?$/.test(host)) return "https://<this host>/mcp";
+  if (allowedHosts && !validateHostHeader(host, allowedHosts).ok) return "https://<this host>/mcp";
+  const local = /^(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d+)?$/.test(host);
+  return `${local ? "http" : "https"}://${host}/mcp`;
+}
+
+const html = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+
+function landingPage(url: string): string {
+  const at = html(url);
+  const about = "Live Bittensor data for AI assistants: subnets, prices, validators and portfolios, free and without an API key.";
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taoswap MCP server</title>
+<meta name="description" content="${about}">
+<meta property="og:title" content="Taoswap MCP server">
+<meta property="og:description" content="${about}">
+<meta property="og:image" content="https://taoswap.org/icons/icon-512x512.png">
+<style>
+body { font: 16px/1.55 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto; padding: 0 1.25rem; color: #151716; }
+pre, code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: #f2f2ef; }
+pre { padding: 0.75rem 1rem; overflow-x: auto; }
+code { padding: 0.1rem 0.3rem; }
+</style>
+</head>
+<body>
+<h1>Taoswap MCP server</h1>
+<p>This address serves AI assistants, not browsers: it is an MCP server with live Bittensor data (subnets, prices, validators and portfolios), free and without an API key. Trades come back as taoswap.org links that you review and sign in your own wallet.</p>
+<h2>Add it to your assistant</h2>
+<p>Claude Code:</p>
+<pre>claude mcp add --transport http taoswap ${at}</pre>
+<p>Codex:</p>
+<pre>codex mcp add taoswap --url ${at}</pre>
+<p>claude.ai, Claude mobile, ChatGPT and other clients: add a custom connector with the URL <code>${at}</code>.</p>
+<p>Tools, prompts and settings: <a href="https://github.com/kusanagi-ventures/taoswap-sdk/tree/main/packages/mcp">taoswap-mcp on GitHub</a>. The API itself: <a href="https://taoswap.org/developers">taoswap.org/developers</a>.</p>
+</body>
+</html>
+`;
+}
 
 interface Message {
   id?: unknown;
