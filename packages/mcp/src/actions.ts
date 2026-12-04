@@ -51,6 +51,7 @@ const output = (action: z.ZodObject, estimate?: z.ZodObject) =>
 const unitOf = (side: "tao" | number) => (side === "tao" ? "TAO" : side === 0 ? "TAO staked on root" : `alpha of subnet ${side}`);
 const round = (value: number) => Number(value.toPrecision(6));
 const percent = (value: number) => `${Number(value.toPrecision(3))}%`;
+const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 
 /** Builds the link, turning a value out of format into a refusal the model can correct. */
 function linkOrRefuse(build: () => string): string {
@@ -91,18 +92,25 @@ async function readSubnet(client: Taoswap, netuid: number): Promise<{ price: num
   return { price, pool, check: { check: `subnet ${netuid} exists`, url } };
 }
 
-async function checkValidator(client: Taoswap, netuid: number, hotkey: string): Promise<Check> {
+/**
+ * A stake's hotkey must be among the validators of the subnet bought. A position sold can outlive its validator's permit or
+ * registration, and taoswap.org refuses a hotkey that holds none, so an unstake or a swap only reports one missing from the list.
+ */
+async function checkValidator(client: Taoswap, netuid: number, hotkey: string, stake: boolean): Promise<{ check: Check; listed: boolean }> {
   const url = client.url(`/v2/subnets/${netuid}/validators/`, VALIDATOR_QUERY);
-  const found = await refusingMissingSubnet(netuid, url, async () => {
+  const listed = await refusingMissingSubnet(netuid, url, async () => {
     const rows = client.paginate("/v2/subnets/{netuid}/validators/", { path: { netuid }, query: VALIDATOR_QUERY }, { maxPages: 4 });
     for await (const row of rows) if (row.hotkey === hotkey) return true;
     return false;
   });
-  if (!found)
+  if (!listed && stake)
     throw new ActionRefused(
       `hotkey ${hotkey} is not a validator of subnet ${netuid} (GET ${url}). Ask the user for a validator listed there, or leave hotkey out to let the app pick. No link was prepared.`,
     );
-  return { check: `hotkey ${hotkey} is a validator of subnet ${netuid}`, url };
+  const check = listed
+    ? `hotkey ${hotkey} is a validator of subnet ${netuid}`
+    : `hotkey ${hotkey} is not among subnet ${netuid}'s validators today; taoswap.org checks that the user holds a position with it`;
+  return { check: { check, url }, listed };
 }
 
 const prepareTrade: ActionTool = {
@@ -110,7 +118,7 @@ const prepareTrade: ActionTool = {
   title: "Prepare a trade",
   operations: ["/v2/subnets/{netuid}/", "/v2/subnets/{netuid}/validators/"],
   description:
-    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0, which the link writes root. The amount is in the sold asset. The hotkey names the validator to stake to on a stake, else the position sold: on a swap, the position on the subnet sold, the app picking the validator on the subnet bought. Checks that each subnet exists and that the hotkey, when given, is a validator of the subnet it names, then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote.',
+    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0, which the link writes root. The amount is in the sold asset. The hotkey names the validator to stake to on a stake, else the position sold: on a swap, the position on the subnet sold, the app picking the validator on the subnet bought. Checks that each subnet exists and, on a stake, that the hotkey is a validator of the subnet bought; on an unstake or a swap, a hotkey missing from the validators of the subnet sold is reported, not refused, since taoswap.org checks that the user holds a position with it. Then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote.',
   input: z.strictObject({
     sell: asset.describe('What the user pays: "tao" for free TAO, or the netuid whose alpha they sell (0 for TAO staked on root).'),
     buy: asset.describe('What the user gets: "tao" for free TAO, or the netuid whose alpha they buy (0 for TAO staked on root).'),
@@ -153,9 +161,10 @@ const prepareTrade: ActionTool = {
     const hotkeyNetuid = type === "stake" ? buy : sell;
     const [subnets, validator] = await Promise.all([
       Promise.all(netuids.map((netuid) => readSubnet(client, netuid))),
-      hotkey === undefined || typeof hotkeyNetuid !== "number" ? undefined : checkValidator(client, hotkeyNetuid, hotkey),
+      hotkey === undefined || typeof hotkeyNetuid !== "number" ? undefined : checkValidator(client, hotkeyNetuid, hotkey, type === "stake"),
     ]);
-    const found = [...local, ...subnets.map((subnet) => subnet.check), ...(validator ? [validator] : [])];
+    const confirmed = [...local, ...subnets.map((subnet) => subnet.check), ...(validator?.listed ? [validator.check] : [])];
+    const found = [...confirmed, ...(validator && !validator.listed ? [validator.check] : [])];
     const pools = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.pool ? [[netuid, subnets[i].pool] as const] : [])));
     const figures = estimateTrade(sell, buy, Number(linkAmount), pools);
     const estimate = figures && {
@@ -201,7 +210,13 @@ const prepareTrade: ActionTool = {
         ...(estimate ? { estimate } : {}),
         checks: found,
       },
-      text: [`${OPEN}: ${url}`, what, about, `Checked: ${found.map((c) => c.check).join("; ")}.`].join("\n"),
+      text: [
+        `${OPEN}: ${url}`,
+        what,
+        about,
+        `Checked: ${confirmed.map((c) => c.check).join("; ")}.`,
+        ...(validator && !validator.listed ? [sentence(validator.check.check)] : []),
+      ].join("\n"),
     };
   },
 };
