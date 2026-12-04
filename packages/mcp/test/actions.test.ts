@@ -118,6 +118,10 @@ describe("prepare_trade", () => {
     assert.match(textOf(result), new RegExp(`^hotkey ${stranger} is not a validator of subnet 64 \\(GET .*/v2/subnets/64/validators/`));
     assert.match(textOf(result), /leave hotkey out to let the app pick\. No link was prepared\.$/);
     const root = await session.call("prepare_trade", { sell: 0, buy: "tao", amount: 1, hotkey: validator });
+    assert.ok(
+      session.requests.some((request) => new URL(request.url).pathname === "/v2/subnets/0/validators/"),
+      "the API names root 0",
+    );
     assert.match(textOf(root), /is not a validator of subnet 0/, "an unstake checks the subnet sold");
     await session.close();
   });
@@ -152,6 +156,7 @@ describe("prepare_trade", () => {
     assert.deepEqual(swap.estimate?.prices, { "18": 0.024, "64": 0.068039032 });
     assert.ok(Math.abs((swap.estimate?.receive as number) - (100 * 0.068039032) / 0.024) / ((100 * 0.068039032) / 0.024) < 0.001);
     const root = structured(await session.call("prepare_trade", { sell: "tao", buy: 0, amount: 5 }));
+    assert.equal(root.url, `https://taoswap.org/?sell=tao&buy=root&amount=5&${utm}`);
     assert.deepEqual(root.estimate && { receive: root.estimate.receive, unit: root.estimate.receive_unit }, {
       receive: 5,
       unit: "TAO staked on root",

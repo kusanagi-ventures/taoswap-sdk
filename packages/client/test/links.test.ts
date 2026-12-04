@@ -11,7 +11,8 @@ describe("trade links", () => {
     assert.equal(tradeLink({ sell: "tao", buy: 64, amount: 10 }), "https://taoswap.org/?sell=tao&buy=64&amount=10");
     assert.equal(tradeLink({ sell: 64, buy: "tao", amount: "250.5" }), "https://taoswap.org/?sell=64&buy=tao&amount=250.5");
     assert.equal(tradeLink({ sell: 64, buy: 18, amount: 0.25 }), "https://taoswap.org/?sell=64&buy=18&amount=0.25");
-    assert.equal(tradeLink({ sell: "tao", buy: 0, amount: 1 }), "https://taoswap.org/?sell=tao&buy=0&amount=1", "root is netuid 0");
+    assert.equal(tradeLink({ sell: "tao", buy: 0, amount: 1 }), "https://taoswap.org/?sell=tao&buy=root&amount=1", "netuid 0 is root");
+    assert.equal(tradeLink({ sell: 0, buy: 64, amount: 1 }), "https://taoswap.org/?sell=root&buy=64&amount=1");
   });
 
   it("name the validator, then the campaign fields", () => {
@@ -24,6 +25,7 @@ describe("trade links", () => {
   it("refuse a trade without two assets, a netuid out of range and a malformed hotkey", () => {
     assert.throws(() => tradeLink({ sell: "tao", buy: "tao", amount: 1 }), /two different assets/);
     assert.throws(() => tradeLink({ sell: 64, buy: 64, amount: 1 }), /two different assets/);
+    assert.throws(() => tradeLink({ sell: 0, buy: 0, amount: 1 }), /sell and buy are both root/);
     assert.throws(() => tradeLink({ sell: "tao", buy: 65536, amount: 1 }), /netuid from 0 to 65535: got 65536/);
     assert.throws(() => tradeLink({ sell: "tao", buy: -1, amount: 1 }), /netuid from 0 to 65535/);
     assert.throws(() => tradeLink({ sell: "tao", buy: 6.5, amount: 1 }), /netuid from 0 to 65535/);

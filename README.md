@@ -122,7 +122,7 @@ A site, a bot or an assistant can prepare an action as a taoswap.org link: the u
 | Transfer             | `https://taoswap.org/send?to=<address>&amount=1.5`                    |
 | Wallet creation      | `https://taoswap.org/wallet/create`                                   |
 
-Amounts are in the sold asset: TAO to stake, alpha of the sold subnet to unstake or swap, with 6 decimals at most, the app's input precision: taoswap.org refuses a link with more. Root is netuid 0. `hotkey=<address>` names the validator to stake to, or the one whose position is sold; without it, the app picks its preferred validator or the largest position. A limit order takes TAO to buy or alpha to sell, with 6 decimals at most (`amount=all` sells a whole position), a price in TAO per alpha and an expiry of 1, 7 or 30 days. The app never replaces a value in silence. Add your own `utm_source` and `utm_medium` to count your visitors.
+Amounts are in the sold asset: TAO to stake, alpha of the sold subnet to unstake or swap, with 6 decimals at most, the app's input precision: taoswap.org refuses a link with more. Root is written `root` (netuid 0), as in `/?sell=tao&buy=root&amount=10`. `hotkey=<address>` names the validator to stake to, or the one whose position is sold; without it, the app picks its preferred validator or the largest position. A limit order takes TAO to buy or alpha to sell, with 6 decimals at most (`amount=all` sells a whole position), a price in TAO per alpha and an expiry of 1, 7 or 30 days. The app never replaces a value in silence. Add your own `utm_source` and `utm_medium` to count your visitors.
 
 ```ts
 import { tradeLink } from "taoswap";

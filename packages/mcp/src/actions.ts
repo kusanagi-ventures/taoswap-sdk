@@ -110,7 +110,7 @@ const prepareTrade: ActionTool = {
   title: "Prepare a trade",
   operations: ["/v2/subnets/{netuid}/", "/v2/subnets/{netuid}/validators/"],
   description:
-    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0. The amount is in the sold asset. Checks that each subnet exists and that the hotkey, when given, is one of its validators, then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote.',
+    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0, which the link writes root. The amount is in the sold asset. Checks that each subnet exists and that the hotkey, when given, is one of its validators, then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote.',
   input: z.strictObject({
     sell: asset.describe('What the user pays: "tao" for free TAO, or the netuid whose alpha they sell (0 for TAO staked on root).'),
     buy: asset.describe('What the user gets: "tao" for free TAO, or the netuid whose alpha they buy (0 for TAO staked on root).'),

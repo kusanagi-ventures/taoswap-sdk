@@ -85,14 +85,14 @@ transferLink({ to: recipient, amount: "1.5" });
 walletCreationLink();
 ```
 
-| Builder              | Link                                                     | Amount                                                                                   |
-| -------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `tradeLink`          | `/?sell=<tao or netuid>&buy=<tao or netuid>&amount=<x>`  | In the sold asset: TAO, or alpha of the sold subnet; 6 decimals at most                  |
-| `limitOrderLink`     | `/swap/limit?buy=<netuid>&amount=<x>&price=<p>&expiry=7` | TAO for a buy, alpha for a sell, or `"all"` to sell a whole position; 6 decimals at most |
-| `transferLink`       | `/send?to=<address>&amount=<x>`                          | TAO, 6 decimals at most                                                                  |
-| `walletCreationLink` | `/wallet/create`                                         | none                                                                                     |
+| Builder              | Link                                                                | Amount                                                                                   |
+| -------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `tradeLink`          | `/?sell=<tao, root or netuid>&buy=<tao, root or netuid>&amount=<x>` | In the sold asset: TAO, or alpha of the sold subnet; 6 decimals at most                  |
+| `limitOrderLink`     | `/swap/limit?buy=<netuid>&amount=<x>&price=<p>&expiry=7`            | TAO for a buy, alpha for a sell, or `"all"` to sell a whole position; 6 decimals at most |
+| `transferLink`       | `/send?to=<address>&amount=<x>`                                     | TAO, 6 decimals at most                                                                  |
+| `walletCreationLink` | `/wallet/create`                                                    | none                                                                                     |
 
-A trade sells `"tao"` (free TAO) or a subnet's alpha by netuid, 0 being root: `sell: "tao"` stakes, `buy: "tao"` unstakes, two netuids swap. `hotkey` names the validator to stake to, or the one whose position is sold; without it, the app picks its preferred validator or the largest position. A limit order's price is in TAO per alpha, its expiry 1, 7 or 30 days (30 when left out), and `usd` may replace its amount. Every builder takes `{ appUrl, utm }`: `appUrl` is `https://taoswap.org` by default, and `utm` writes `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` and `utm_content`.
+A trade sells `"tao"` (free TAO) or a subnet's alpha by netuid, 0 being root, which the link writes `root`: `sell: "tao"` stakes, `buy: "tao"` unstakes, two netuids swap. `hotkey` names the validator to stake to, or the one whose position is sold; without it, the app picks its preferred validator or the largest position. A limit order's price is in TAO per alpha, its expiry 1, 7 or 30 days (30 when left out), and `usd` may replace its amount. Every builder takes `{ appUrl, utm }`: `appUrl` is `https://taoswap.org` by default, and `utm` writes `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` and `utm_content`.
 
 The builders check formats only and call nothing: a netuid from 0 to 65535 (1 for a limit order), a positive amount within its decimals, and an address of 48 base58 characters starting with 5. A browser has no blake2b to verify an address's checksum: the Python builders and the MCP server verify it. Six decimals is the app's input precision, and taoswap.org refuses a link with more. A value out of format throws a `TypeError`; the app itself never replaces a value in silence.
 

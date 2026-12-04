@@ -20,9 +20,9 @@ export interface LinkOptions {
 }
 
 export interface TradeLinkParams {
-  /** `"tao"` for free TAO, or the netuid whose alpha is sold (0 is root). */
+  /** `"tao"` for free TAO, or the netuid whose alpha is sold: 0 is root, which the link writes `root`, the app's own form. */
   sell: "tao" | number;
-  /** `"tao"` for free TAO, or the netuid whose alpha is bought (0 is root). */
+  /** `"tao"` for free TAO, or the netuid whose alpha is bought: 0 is root, written `root`. */
   buy: "tao" | number;
   /** In the sold asset: TAO when selling `"tao"`, else alpha of the sold subnet. 6 decimals at most, the app's input precision. */
   amount: number | string;
@@ -130,7 +130,7 @@ function origin(appUrl: string): string {
 
 function asset(name: string, value: unknown): string {
   if (value === "tao") return value;
-  if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 65535) return String(value);
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 65535) return value === 0 ? "root" : String(value);
   throw new TypeError(`${name} must be "tao" or a netuid from 0 to 65535: got ${shown(value)}`);
 }
 
