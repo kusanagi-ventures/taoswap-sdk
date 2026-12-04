@@ -78,6 +78,14 @@ describe("amounts", () => {
     }
     assert.throws(() => tradeLink({ sell: "tao", buy: 64, amount: undefined as unknown as number }), /got undefined/);
   });
+
+  it("read a long run of zeros in linear time", () => {
+    const zeros = "0".repeat(200_000);
+    const started = performance.now();
+    assert.equal(amount(`1.${zeros}`), "1");
+    assert.throws(() => amount(`1.${zeros}1`), /at most 6 decimals/);
+    assert.ok(performance.now() - started < 1000, "200,000 zeros took over a second");
+  });
 });
 
 describe("limit order links", () => {
