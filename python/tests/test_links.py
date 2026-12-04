@@ -19,7 +19,8 @@ def test_trade_links_prefill_a_stake_an_unstake_and_a_swap() -> None:
     assert trade_link(sell="tao", buy=64, amount=10) == "https://taoswap.org/?sell=tao&buy=64&amount=10"
     assert trade_link(sell=64, buy="tao", amount="250.5") == "https://taoswap.org/?sell=64&buy=tao&amount=250.5"
     assert trade_link(sell=64, buy=18, amount=Decimal("0.25")) == "https://taoswap.org/?sell=64&buy=18&amount=0.25"
-    assert trade_link(sell="tao", buy=0, amount=1) == "https://taoswap.org/?sell=tao&buy=0&amount=1"
+    assert trade_link(sell="tao", buy=0, amount=1) == "https://taoswap.org/?sell=tao&buy=root&amount=1"
+    assert trade_link(sell=0, buy=64, amount=1) == "https://taoswap.org/?sell=root&buy=64&amount=1"
     assert trade_link(sell="tao", buy=64, amount=10, hotkey=HOTKEY, utm=MCP) == (
         f"https://taoswap.org/?sell=tao&buy=64&amount=10&hotkey={HOTKEY}&utm_source=taoswap-mcp&utm_medium=mcp"
     )
@@ -30,6 +31,7 @@ def test_trade_links_prefill_a_stake_an_unstake_and_a_swap() -> None:
     [
         ("tao", "tao", "two different assets"),
         (64, 64, "two different assets"),
+        (0, 0, "sell and buy are both root"),
         ("tao", 65536, "netuid from 0 to 65535: got 65536"),
         ("tao", -1, "netuid from 0 to 65535"),
         ("tao", True, "netuid from 0 to 65535: got True"),
