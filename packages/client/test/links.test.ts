@@ -42,16 +42,16 @@ describe("amounts", () => {
   const amount = (value: number | string) => new URL(tradeLink({ sell: "tao", buy: 64, amount: value })).searchParams.get("amount");
 
   it("write a plain decimal, without an exponent or padding zeros", () => {
-    assert.equal(amount(1e-7), "0.0000001");
-    assert.equal(amount(0.000000001), "0.000000001");
+    assert.equal(amount(0.000001), "0.000001");
     assert.equal(amount(1e21), "1000000000000000000000");
     assert.equal(amount("007.500"), "7.5");
-    assert.equal(amount("1.2345678900"), "1.23456789");
-    assert.equal(amount("0.123456789"), "0.123456789");
+    assert.equal(amount("1.2345600000"), "1.23456");
+    assert.equal(amount("0.123456"), "0.123456");
     assert.equal(amount(123456789.123), "123456789.123");
+    assert.match(limitOrderLink({ side: "buy", netuid: 64, price: 5e-9 }), /price=0\.000000005$/);
   });
 
-  it("refuse zero, a negative, a non-finite number, a tenth decimal and anything but plain digits", () => {
+  it("refuse zero, a negative, a non-finite number, a seventh decimal and anything but plain digits", () => {
     for (const value of [
       0,
       "0",
@@ -61,7 +61,9 @@ describe("amounts", () => {
       Number.NaN,
       Number.POSITIVE_INFINITY,
       0.1 + 0.2,
-      1.0000000001,
+      1e-7,
+      "0.0000001",
+      1.0000001,
       "1e-7",
       " 1",
       "1,5",
@@ -70,7 +72,7 @@ describe("amounts", () => {
       "",
       "0x10",
     ]) {
-      assert.throws(() => amount(value), /amount must be a positive decimal with at most 9 decimals/, String(value));
+      assert.throws(() => amount(value), /amount must be a positive decimal with at most 6 decimals/, String(value));
     }
     assert.throws(() => tradeLink({ sell: "tao", buy: 64, amount: undefined as unknown as number }), /got undefined/);
   });
@@ -113,6 +115,7 @@ describe("transfer and wallet links", () => {
     assert.equal(transferLink({ to: recipient, amount: "1.5" }), `https://taoswap.org/send?to=${recipient}&amount=1.5`);
     assert.throws(() => transferLink({ to: "5Grwva", amount: 1 }), /to must be a Bittensor SS58 address/);
     assert.throws(() => transferLink({ to: recipient, amount: 0 }), /amount must be a positive decimal/);
+    assert.throws(() => transferLink({ to: recipient, amount: "1.0000001" }), /amount must be a positive decimal with at most 6 decimals/);
   });
 
   it("open the wallet creation page", () => {

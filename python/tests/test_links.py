@@ -67,13 +67,12 @@ def amount_of(value: Any) -> str:
 @pytest.mark.parametrize(
     ("value", "written"),
     [
-        (1e-7, "0.0000001"),
-        (0.000000001, "0.000000001"),
+        (1e-6, "0.000001"),
         (1e21, "1000000000000000000000"),
         ("007.500", "7.5"),
-        ("1.2345678900", "1.23456789"),
+        ("1.2345600000", "1.23456"),
         (Decimal("1E+2"), "100"),
-        (Decimal("0.123456789"), "0.123456789"),
+        (Decimal("0.123456"), "0.123456"),
         (123456789.123, "123456789.123"),
     ],
 )
@@ -84,12 +83,13 @@ def test_amounts_are_plain_decimals(value: Any, written: str) -> None:
 @pytest.mark.parametrize(
     "value",
     [
-        *(0, "0", "0.000", -1, "-1", Decimal("-1"), float("nan"), float("inf"), Decimal("NaN"), 0.1 + 0.2, 1.0000000001),
+        *(0, "0", "0.000", -1, "-1", Decimal("-1"), float("nan"), float("inf"), Decimal("NaN"), 0.1 + 0.2, 1.0000001, 1e-7),
+        *("0.0000001", Decimal("0.0000001")),
         *("1e-7", " 1", "1,5", ".5", "5.", "", "0x10", "\u0663", True, None, [1]),
     ],
 )
 def test_amounts_out_of_format_are_refused(value: Any) -> None:
-    with pytest.raises(ValueError, match="amount must be a positive decimal with at most 9 decimals"):
+    with pytest.raises(ValueError, match="amount must be a positive decimal with at most 6 decimals"):
         amount_of(value)
 
 
@@ -110,6 +110,7 @@ def test_limit_order_links_keep_the_decimals_the_page_reads() -> None:
     with pytest.raises(ValueError, match="at most 6 decimals"):
         limit_order_link(side="buy", netuid=64, amount="0.1234567")
     assert limit_order_link(side="buy", netuid=64, price="0.000000001").endswith("price=0.000000001")
+    assert limit_order_link(side="buy", netuid=64, price=5e-9).endswith("price=0.000000005")
     with pytest.raises(ValueError, match=r"price must be .* at most 9 decimals"):
         limit_order_link(side="buy", netuid=64, price="0.0000000001")
     with pytest.raises(ValueError, match=r"usd must be .* at most 2 decimals"):
@@ -137,6 +138,8 @@ def test_transfer_and_wallet_links() -> None:
     assert transfer_link(to=RECIPIENT, amount="1.5") == f"https://taoswap.org/send?to={RECIPIENT}&amount=1.5"
     with pytest.raises(ValueError, match="amount must be a positive decimal"):
         transfer_link(to=RECIPIENT, amount=0)
+    with pytest.raises(ValueError, match="amount must be a positive decimal with at most 6 decimals"):
+        transfer_link(to=RECIPIENT, amount="1.0000001")
     assert wallet_creation_link() == "https://taoswap.org/wallet/create"
     assert wallet_creation_link(utm=MCP) == "https://taoswap.org/wallet/create?utm_source=taoswap-mcp&utm_medium=mcp"
 
