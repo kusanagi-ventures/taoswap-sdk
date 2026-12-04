@@ -10,8 +10,6 @@ export class ActionRefused extends Error {
 
 export interface ActionContext {
   client: Taoswap;
-  /** The app's https origin, which every prepared link opens. */
-  appUrl: string;
 }
 
 export interface Check {
@@ -150,9 +148,9 @@ const prepareTrade: ActionTool = {
       note: z.string(),
     }),
   ),
-  async run(args, { client, appUrl }) {
+  async run(args, { client }) {
     const { sell, buy, amount, hotkey } = args as { sell: "tao" | number; buy: "tao" | number; amount: number | string; hotkey?: string };
-    const url = linkOrRefuse(() => tradeLink({ sell, buy, amount, ...(hotkey === undefined ? {} : { hotkey }) }, { appUrl, utm: UTM }));
+    const url = linkOrRefuse(() => tradeLink({ sell, buy, amount, ...(hotkey === undefined ? {} : { hotkey }) }, { utm: UTM }));
     const linkAmount = new URL(url).searchParams.get("amount") ?? "";
     const type = sell === "tao" ? "stake" : buy === "tao" ? "unstake" : "swap";
     const local = hotkey === undefined ? [] : [checkAddress("hotkey", hotkey)];
@@ -260,7 +258,7 @@ const prepareLimitOrder: ActionTool = {
       note: z.string(),
     }),
   ),
-  async run(args, { client, appUrl }) {
+  async run(args, { client }) {
     const { side, netuid, amount, price, expiry_days } = args as {
       side: "buy" | "sell";
       netuid: number;
@@ -269,10 +267,7 @@ const prepareLimitOrder: ActionTool = {
       expiry_days?: 1 | 7 | 30;
     };
     const url = linkOrRefuse(() =>
-      limitOrderLink(
-        { side, netuid, amount, price, ...(expiry_days === undefined ? {} : { expiryDays: expiry_days }) },
-        { appUrl, utm: UTM },
-      ),
+      limitOrderLink({ side, netuid, amount, price, ...(expiry_days === undefined ? {} : { expiryDays: expiry_days }) }, { utm: UTM }),
     );
     const params = new URL(url).searchParams;
     const linkAmount = params.get("amount") ?? "";
@@ -344,10 +339,10 @@ const prepareTransfer: ActionTool = {
     ),
   }),
   output: output(z.object({ type: z.literal("transfer"), to: z.string(), amount: z.string(), amount_unit: z.literal("TAO") })),
-  async run(args, { appUrl }) {
+  async run(args) {
     const { to, amount } = args as { to: string; amount: number | string };
     const check = checkAddress("to", to);
-    const url = linkOrRefuse(() => transferLink({ to, amount }, { appUrl, utm: UTM }));
+    const url = linkOrRefuse(() => transferLink({ to, amount }, { utm: UTM }));
     const linkAmount = new URL(url).searchParams.get("amount") ?? "";
     return {
       structured: { url, action: { type: "transfer", to, amount: linkAmount, amount_unit: "TAO" }, checks: [check] },
@@ -368,8 +363,8 @@ const prepareNewWallet: ActionTool = {
     "Returns the taoswap.org link where the user creates a wallet in their own browser. The app shows its recovery phrase to the user alone: never ask for it, nor accept it.",
   input: z.strictObject({}),
   output: output(z.object({ type: z.literal("create_wallet") })),
-  async run(_args, { appUrl }) {
-    const url = walletCreationLink({ appUrl, utm: UTM });
+  async run() {
+    const url = walletCreationLink({ utm: UTM });
     return {
       structured: { url, action: { type: "create_wallet" }, checks: [] },
       text: [

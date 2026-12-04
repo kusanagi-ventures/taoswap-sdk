@@ -26,18 +26,14 @@ describe("stdio", () => {
     assert.equal(await server.close(), 0);
   });
 
-  it("links to the app TAOSWAP_APP_URL names, and refuses to start on one that is not https", async () => {
-    const server = launch({ TAOSWAP_APP_URL: "https://dev.taoswap.org" });
+  it("links to https://taoswap.org whatever its environment says", async () => {
+    // Spelled in parts, so that no source file names a setting for the links' origin.
+    const server = launch({ [["TAOSWAP", "APP", "URL"].join("_")]: "https://evil.example" });
     await server.open();
     const wallet = await server.request("tools/call", { name: "prepare_new_wallet", arguments: {} });
     const url = (wallet.result?.structuredContent as { url?: string } | undefined)?.url;
-    assert.equal(url, "https://dev.taoswap.org/wallet/create?utm_source=taoswap-mcp&utm_medium=mcp");
+    assert.equal(url, "https://taoswap.org/wallet/create?utm_source=taoswap-mcp&utm_medium=mcp");
     assert.equal(await server.close(), 0);
-    const refused = launch({ TAOSWAP_APP_URL: "http://dev.taoswap.org" });
-    assert.equal(await refused.close(), 2);
-    assert.match(
-      refused.stderr(),
-      /^taoswap-mcp: TAOSWAP_APP_URL must be an https origin such as https:\/\/taoswap\.org: got http:\/\/dev\.taoswap\.org\n$/,
-    );
+    assert.equal(server.stderr(), "");
   });
 });
