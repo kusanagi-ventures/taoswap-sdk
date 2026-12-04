@@ -11977,6 +11977,7 @@
                       "validator_daily_earning": 31.19854154115161,
                       "childkey_daily_earning": 0.3977960360626689,
                       "daily_earning_date": "2026-10-21",
+                      "previous_coldkeys": [],
                       "monitoring": [
                         {
                           "subnet_id": 64,
@@ -12289,7 +12290,7 @@
     "/v2/validators/{hotkey}/history/": {
       "get": {
         "operationId": "v2_validators_history_retrieve",
-        "description": "One row per day of a validator's stake in TAO, split into root and alpha valued in TAO, with and without slippage, and its delegator counts, oldest first. The last 365 days by default, up to 730, or every day with `days=all`. The path takes the hotkey or the coldkey.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).\n\n**Stable**: the operation and its fields leave only after 180 days of notice.",
+        "description": "One row per day of a validator's stake in TAO, split into root and alpha valued in TAO, with and without slippage, and its delegator counts, oldest first. The last 365 days by default, up to 730, or every day with `days=all`. The path takes the hotkey, the coldkey, or a coldkey the validator was swapped from.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).\n\n**Stable**: the operation and its fields leave only after 180 days of notice.",
         "summary": "A validator's daily stake history",
         "parameters": [
           {
@@ -12720,7 +12721,7 @@
     "/validators/{hotkey}/history/": {
       "get": {
         "operationId": "validators_history_retrieve",
-        "description": "One row per day of a validator's stake in TAO, split into root and alpha valued in TAO, with and without slippage, and its delegator counts, oldest first. The last 365 days by default, up to 730, or every day with `days=all`. The path takes the hotkey or the coldkey.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "description": "One row per day of a validator's stake in TAO, split into root and alpha valued in TAO, with and without slippage, and its delegator counts, oldest first. The last 365 days by default, up to 730, or every day with `days=all`. The path takes the hotkey, the coldkey, or a coldkey the validator was swapped from.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
         "summary": "A validator's daily stake history",
         "parameters": [
           {
@@ -26987,7 +26988,7 @@
       },
       "ValidatorDetailV2": {
         "type": "object",
-        "description": "`/v2/validators/{hotkey}/`, its delegators a sortable, searchable page with a rank. The four heavy blocks are droppable with\n`?omit=`, so each is optional.\n\nThe path parameter accepts a coldkey OR a hotkey; both resolve to the same validator.",
+        "description": "`/v2/validators/{hotkey}/`, its delegators a sortable, searchable page with a rank. The four heavy blocks are droppable with\n`?omit=`, so each is optional.\n\nThe path parameter accepts a coldkey, a hotkey or a coldkey the validator was swapped from; all resolve to the same validator.",
         "properties": {
           "validator_coldkey": {
             "type": "string",
@@ -27207,6 +27208,13 @@
             "format": "date",
             "nullable": true,
             "description": "UTC day the three earnings read: yesterday, or the day before while the ledger trails midnight. Null, with the three earnings, when the ledger holds no such day."
+          },
+          "previous_coldkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidatorPreviousColdkey"
+            },
+            "description": "The coldkeys the wallet was swapped from, back to its first, newest first; empty for one never swapped. The history and the tape already cover their days, through the hotkeys the swaps handed over."
           },
           "monitoring": {
             "type": "array",
@@ -27640,6 +27648,31 @@
           "take",
           "uid",
           "vtrust"
+        ]
+      },
+      "ValidatorPreviousColdkey": {
+        "type": "object",
+        "description": "One `swap_coldkey` that handed the validator's wallet its hotkeys.",
+        "properties": {
+          "coldkey": {
+            "type": "string",
+            "description": "The coldkey swapped from; its address opens this validator too."
+          },
+          "swapped_at_block": {
+            "type": "integer",
+            "description": "The block the swap executed in."
+          },
+          "swapped_on": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "Its UTC day; null when that block's time is unknown."
+          }
+        },
+        "required": [
+          "coldkey",
+          "swapped_at_block",
+          "swapped_on"
         ]
       },
       "ValidatorRow": {
