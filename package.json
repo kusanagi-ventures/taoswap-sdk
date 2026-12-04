@@ -12,7 +12,7 @@
     "node": ">=20.3"
   },
   "scripts": {
-    "generate": "openapi-typescript openapi/taoswap-api.json --output packages/client/src/schema.ts",
+    "generate": "openapi-typescript openapi/taoswap-api.json --output packages/client/src/schema.ts && node openapi/python-types.mjs",
     "refresh-schema": "node openapi/refresh.mjs",
     "check-manifest": "node openapi/check-manifest.mjs",
     "shrinkwrap": "node packages/mcp/scripts/shrinkwrap.mjs",
