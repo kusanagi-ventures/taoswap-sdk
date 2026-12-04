@@ -26,7 +26,10 @@ export interface TradeLinkParams {
   buy: "tao" | number;
   /** In the sold asset: TAO when selling `"tao"`, else alpha of the sold subnet. 6 decimals at most, the app's input precision. */
   amount: number | string;
-  /** The validator to stake to, or the one whose position is sold. Without it, the app picks its preferred validator or the largest position. */
+  /**
+   * The validator to stake to, or the one whose position is sold: on a swap between subnets, the position on `sell`, and the app picks
+   * the validator on `buy`. Without it, the app picks its preferred validator or the largest position.
+   */
   hotkey?: string;
 }
 

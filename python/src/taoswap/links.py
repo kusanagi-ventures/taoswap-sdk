@@ -55,9 +55,10 @@ def trade_link(
     """A stake (sell="tao"), an unstake (buy="tao") or a swap between two subnets, prefilled on the app's swap page.
 
     `sell` and `buy` are "tao" for free TAO or a netuid, 0 being root, which the link writes "root", the app's own form.
-    `amount` is in the sold asset: TAO when selling
-    "tao", else alpha of the sold subnet, 6 decimals at most, the app's input precision. `hotkey` is the validator to
-    stake to, or the one whose position is sold; without it, the app picks its preferred validator or the largest position.
+    `amount` is in the sold asset: TAO when selling "tao", else alpha of the sold subnet, 6 decimals at most, the app's
+    input precision. `hotkey` is the validator to stake to, or the one whose position is sold: on a swap between subnets,
+    the position on `sell`, and the app picks the validator on `buy`. Without it, the app picks its preferred validator
+    or the largest position.
     """
     sold, bought = _asset("sell", sell), _asset("buy", buy)
     if sold == bought:
