@@ -20,5 +20,11 @@
         "type": "stdio"
       }
     }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.taoswap.org/mcp"
+    }
   ]
 }
