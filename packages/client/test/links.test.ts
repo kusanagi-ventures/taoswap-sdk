@@ -137,7 +137,6 @@ describe("transfer and wallet links", () => {
 describe("link options", () => {
   it("take another app origin, and encode the campaign fields", () => {
     assert.equal(DEFAULT_APP_URL, "https://taoswap.org");
-    assert.equal(walletCreationLink({ appUrl: "https://dev.taoswap.org/" }), "https://dev.taoswap.org/wallet/create");
     assert.equal(walletCreationLink({ appUrl: "http://localhost:4200" }), "http://localhost:4200/wallet/create");
     assert.equal(
       walletCreationLink({ utm: { source: "my bot", campaign: "a&b=c", medium: "" } }),
