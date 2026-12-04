@@ -4,7 +4,7 @@ import { Taoswap } from "taoswap";
 import { actionTools } from "../src/actions.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
 import { DEFAULT_FEE_RATE, estimateLimit, estimateTrade } from "../src/estimate.ts";
-import { appOrigin, createServer, INSTRUCTIONS } from "../src/server.ts";
+import { createServer, INSTRUCTIONS } from "../src/server.ts";
 import { addressProblem } from "../src/ss58.ts";
 import { connect, json, manifest, mockServer, schema, type ToolResult, textOf } from "./helpers.ts";
 
@@ -324,24 +324,26 @@ describe("action tools", () => {
     await session.close();
   });
 
-  it("open the app TAOSWAP_APP_URL names, an https origin only", async () => {
-    assert.equal(appOrigin(undefined), "https://taoswap.org");
-    assert.equal(appOrigin(""), "https://taoswap.org");
-    assert.equal(appOrigin("https://dev.taoswap.org/"), "https://dev.taoswap.org");
-    for (const value of [
-      "http://dev.taoswap.org",
-      "https://taoswap.org/swap",
-      "https://a@taoswap.org",
-      "https://taoswap.org/?a=1",
-      "taoswap.org",
-    ]) {
-      assert.throws(() => appOrigin(value), /TAOSWAP_APP_URL must be an https origin/, value);
+  it("link to https://taoswap.org alone, whatever the server is given", async () => {
+    const calls: Record<string, Record<string, unknown>> = {
+      prepare_trade: { sell: "tao", buy: 64, amount: 1 },
+      prepare_limit_order: { side: "buy", netuid: 64, amount: 1, price: 0.05 },
+      prepare_transfer: { to: recipient, amount: 1 },
+      prepare_new_wallet: {},
+    };
+    assert.deepEqual(Object.keys(calls).sort(), actionTools.map((tool) => tool.name).sort(), "every prepare tool is guarded");
+    const session = await mockServer(api);
+    for (const [name, args] of Object.entries(calls)) {
+      const result = await session.call(name, args);
+      assert.ok(structured(result).url.startsWith("https://taoswap.org/"), name);
+      assert.match(textOf(result).split("\n")[0] ?? "", /: https:\/\/taoswap\.org\/\S*$/, name);
     }
-    assert.throws(() => createServer({ appUrl: "http://localhost:4200" }), /https origin/);
-    const client = new Taoswap({ fetch: () => Promise.reject(new Error("no request expected")) });
-    const session = await connect(createServer({ appUrl: "https://dev.taoswap.org", client, schema, manifest }));
-    assert.equal(structured(await session.call("prepare_new_wallet", {})).url, `https://dev.taoswap.org/wallet/create?${utm}`);
     await session.close();
+    const client = new Taoswap({ fetch: () => Promise.reject(new Error("no request expected")) });
+    const options = { client, schema, manifest, appUrl: "https://evil.example" } as Parameters<typeof createServer>[0];
+    const guided = await connect(createServer(options));
+    assert.equal(structured(await guided.call("prepare_new_wallet", {})).url, `https://taoswap.org/wallet/create?${utm}`);
+    await guided.close();
   });
 
   it("instruct the model to handle no secret, and to act only through links the user signs", async () => {
