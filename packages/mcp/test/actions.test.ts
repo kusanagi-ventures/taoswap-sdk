@@ -368,6 +368,7 @@ describe("estimates", () => {
     assert.deepEqual(estimateTrade("tao", 0, 3, pools), { receive: 3, spot: 3, priceImpactPercent: 0, feePercent: 0 });
     assert.deepEqual(estimateTrade(0, "tao", 3, pools), { receive: 3, spot: 3, priceImpactPercent: 0, feePercent: 0 });
     assert.equal(estimateTrade("tao", 3, 1, pools), undefined);
+    assert.equal(estimateTrade("tao", 1, Number("9".repeat(400)), pools), undefined, "an amount past the range of a double");
   });
 
   it("type a limit order as the app does, against the price scaled by 1e9", () => {
@@ -381,5 +382,6 @@ describe("estimates", () => {
     assert.equal(estimateLimit("sell", 0.099999999, 0.1, 10).orderType, "StopLoss");
     assert.equal(estimateLimit("sell", 0.1, 0.1, 10).triggersNow, true);
     assert.equal(estimateLimit("sell", 0.05, 0.1, undefined).receiveAtLimit, undefined);
+    assert.equal(estimateLimit("sell", 0.05, 0.1, Number.POSITIVE_INFINITY).receiveAtLimit, undefined);
   });
 });

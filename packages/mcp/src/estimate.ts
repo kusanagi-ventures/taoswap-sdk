@@ -48,6 +48,7 @@ export function estimateTrade(
   amount: number,
   pools: ReadonlyMap<number, Pool>,
 ): TradeEstimate | undefined {
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
   const from = sell === "tao" || sell === 0 ? null : pools.get(sell);
   const to = buy === "tao" || buy === 0 ? null : pools.get(buy);
   if (from === undefined || to === undefined) return undefined;
@@ -78,6 +79,7 @@ export function estimateLimit(side: "buy" | "sell", limitPrice: number, currentP
     distancePercent: ((limitPrice - currentPrice) / currentPrice) * 100,
     // A buy triggers at or below its limit, a take-profit at or above it, a stop-loss at or below it.
     triggersNow: orderType === "LimitBuy" ? current <= limit : orderType === "TakeProfit" ? current >= limit : current <= limit,
-    receiveAtLimit: amount === undefined ? undefined : side === "buy" ? amount / limitPrice : amount * limitPrice,
+    receiveAtLimit:
+      amount === undefined || !Number.isFinite(amount) ? undefined : side === "buy" ? amount / limitPrice : amount * limitPrice,
   };
 }
