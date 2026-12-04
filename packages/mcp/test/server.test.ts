@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { actionTools } from "../src/actions.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
 import { CLIENT_OPTIONS, VERSION } from "../src/server.ts";
 import { curatedTools } from "../src/tools.ts";
@@ -24,16 +25,28 @@ const minimalArgs: Record<string, Record<string, unknown>> = {
 };
 
 describe("tool catalog", () => {
-  it("maps every curated tool to its manifest operation, and back", () => {
-    const fromTools = Object.fromEntries(curated.map((tool) => [tool.name, tool.operation]));
+  it("maps every named tool to its manifest operations, and back", () => {
+    const fromTools: Record<string, string[]> = Object.fromEntries([
+      ...curated.map((tool) => [tool.name, [tool.operation]]),
+      ...actionTools.filter((tool) => tool.operations.length > 0).map((tool) => [tool.name, [...tool.operations].sort()]),
+    ]);
+    const pairs = Object.entries(manifest.operations).flatMap(([path, users]) => users.mcp.map((name) => [name, path] as const));
     const fromManifest = Object.fromEntries(
-      Object.entries(manifest.operations).flatMap(([path, users]) => users.mcp.map((name) => [name, path])),
+      [...new Set(pairs.map(([name]) => name))].map((name) => [
+        name,
+        pairs
+          .filter(([other]) => other === name)
+          .map(([, path]) => path)
+          .sort(),
+      ]),
     );
     assert.deepEqual(fromTools, fromManifest);
   });
 
-  it("calls only stable operations from the curated tools", () => {
+  it("calls only stable operations from the named tools", () => {
     for (const tool of curated) assert.ok(operations.find((o) => o.path === tool.operation)?.stable, tool.name);
+    for (const tool of actionTools)
+      for (const path of tool.operations) assert.ok(operations.find((o) => o.path === path)?.stable, `${tool.name} ${path}`);
   });
 
   it("keeps VERSION in step with package.json and server.json", () => {
@@ -71,10 +84,11 @@ describe("tool catalog", () => {
 });
 
 describe("MCP server", () => {
-  it("lists the curated tools plus the two generic ones, with instructions", async () => {
+  it("lists the curated tools, the action tools and the two generic ones, with instructions", async () => {
     const session = await mockServer(() => json({}));
     const names = (await session.listTools()).map((tool) => tool.name).sort();
-    assert.deepEqual(names, [...curated.map((tool) => tool.name), "call_api", "list_api_operations"].sort());
+    const expected = [...curated.map((tool) => tool.name), ...actionTools.map((tool) => tool.name), "call_api", "list_api_operations"];
+    assert.deepEqual(names, expected.sort());
     assert.match(session.init.instructions ?? "", /1 TAO = 1e9 rao/);
     assert.match(session.init.instructions ?? "", /llms\.txt/);
     await session.close();

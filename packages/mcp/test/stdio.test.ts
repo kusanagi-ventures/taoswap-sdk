@@ -10,7 +10,7 @@ describe("stdio", () => {
     assert.equal(init.protocolVersion, "2025-11-25");
     const list = await server.request("tools/list", {});
     const names = ((list.result?.tools ?? []) as { name: string }[]).map((tool) => tool.name);
-    assert.equal(names.length, 17);
+    assert.equal(names.length, 21);
     assert.ok(names.includes("call_api") && names.includes("list_api_operations") && names.includes("list_subnets"));
     const described = await server.request("tools/call", { name: "list_api_operations", arguments: { search: "metagraph" } });
     assert.match(JSON.stringify(described.result), /GET \/metagraph\/\{netuid\}\/ \(stable/);
@@ -22,7 +22,22 @@ describe("stdio", () => {
     const server = launch();
     const _meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
     const list = await server.request("tools/list", { _meta });
-    assert.equal(((list.result?.tools ?? []) as unknown[]).length, 17);
+    assert.equal(((list.result?.tools ?? []) as unknown[]).length, 21);
     assert.equal(await server.close(), 0);
+  });
+
+  it("links to the app TAOSWAP_APP_URL names, and refuses to start on one that is not https", async () => {
+    const server = launch({ TAOSWAP_APP_URL: "https://dev.taoswap.org" });
+    await server.open();
+    const wallet = await server.request("tools/call", { name: "prepare_new_wallet", arguments: {} });
+    const url = (wallet.result?.structuredContent as { url?: string } | undefined)?.url;
+    assert.equal(url, "https://dev.taoswap.org/wallet/create?utm_source=taoswap-mcp&utm_medium=mcp");
+    assert.equal(await server.close(), 0);
+    const refused = launch({ TAOSWAP_APP_URL: "http://dev.taoswap.org" });
+    assert.equal(await refused.close(), 2);
+    assert.match(
+      refused.stderr(),
+      /^taoswap-mcp: TAOSWAP_APP_URL must be an https origin such as https:\/\/taoswap\.org: got http:\/\/dev\.taoswap\.org\n$/,
+    );
   });
 });

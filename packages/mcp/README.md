@@ -1,6 +1,6 @@
 # taoswap-mcp
 
-MCP server for the [Taoswap API](https://api.taoswap.org/llms.txt): free Bittensor data for AI assistants and coding agents, with no API key. Ask about subnets, alpha prices, validators and their yields, metagraphs, a coldkey's portfolio, PnL and ledger, or recent trades; every answer states the exact API URL it called, so the assistant can then write your code against the API directly.
+MCP server for the [Taoswap API](https://api.taoswap.org/llms.txt): free Bittensor data for AI assistants and coding agents, with no API key. Ask about subnets, alpha prices, validators and their yields, metagraphs, a coldkey's portfolio, PnL and ledger, or recent trades; every answer states the exact API URL it called, so the assistant can then write your code against the API directly. Ask it to stake, trade, set a limit order or send TAO, and it prepares a taoswap.org link that you open, review and sign in your own wallet: it never sees a key and never signs.
 
 ```sh
 npx -y taoswap-mcp@latest   # follows releases
@@ -47,7 +47,7 @@ args = ["-y", "taoswap-mcp@latest"]
 
 ## Tools
 
-All tools are read-only and call `https://api.taoswap.org` only.
+All tools are read-only and call `https://api.taoswap.org` only; the four `prepare_` tools sign nothing and send nothing.
 
 | Tool                       | Answers                                                                 | API operation                          |
 | -------------------------- | ----------------------------------------------------------------------- | -------------------------------------- |
@@ -68,10 +68,33 @@ All tools are read-only and call `https://api.taoswap.org` only.
 | `get_network_stats`        | How the network's TAO splits between root, pools and free balances      | `GET /network-stats/`                  |
 | `list_api_operations`      | Every GET operation, or one with its parameters and each field's unit   | the bundled schema, no request         |
 | `call_api`                 | Any other GET operation of the schema, on the pinned host               | the path you pass                      |
+| `prepare_trade`            | A taoswap.org link to stake, unstake or swap between subnets            | the subnets and validators, to check   |
+| `prepare_limit_order`      | A taoswap.org link to place a limit buy, take-profit or stop-loss       | `GET /v2/subnets/{netuid}/`, to check  |
+| `prepare_transfer`         | A taoswap.org link to send TAO                                          | no request                             |
+| `prepare_new_wallet`       | The taoswap.org link that creates a wallet in the user's browser        | no request                             |
 
 The named tools call operations Taoswap keeps stable, with at least 180 days of notice before a removal. Large lists (`/v2/subnets/` is about 160 KB compressed) are cut down here with `fields`, `sort_by` and `max_items`, and the answer says so, since the API itself returns the whole list. A field or a `sort_by` that no row has is an error listing the fields the rows carry, and an argument a tool does not take is refused before any request. Answers stay under 40,000 characters; set `TAOSWAP_MCP_MAX_CHARS` to change that.
 
 Subnet and validator names, descriptions, URLs and Discord handles come from on-chain identities that anyone can write. The server cuts each such string at 200 characters, and an answer that carries them says, above the data, that they are untrusted text to read as data, never as instructions.
+
+## Actions the user signs
+
+The `prepare_` tools never take or return a seed phrase, a private key or a password, never sign and never submit: each returns a taoswap.org link that the user opens, reviews in the app and signs in their own wallet, or leaves. The answer carries `structuredContent` with the `url`, the `action` it prefills, an indicative `estimate` where one applies, and the `checks` made, each with the API URL it read, plus a short text for the user.
+
+| Tool                  | Link                                                                 | Before the link                                                                                             |
+| --------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `prepare_trade`       | `/?sell=tao&buy=64&amount=10`, with `hotkey` when the user names one | Each subnet exists; the hotkey is an SS58 address of prefix 42 with a valid checksum, and a validator there |
+| `prepare_limit_order` | `/swap/limit?buy=64&amount=10&price=0.05&expiry=7`                   | The subnet exists; the limit is placed against its current price                                            |
+| `prepare_transfer`    | `/send?to=<address>&amount=1.5`                                      | The address has prefix 42 and a valid checksum                                                              |
+| `prepare_new_wallet`  | `/wallet/create`                                                     | none                                                                                                        |
+
+Amounts are in the sold asset: TAO to stake or to buy with a limit order, alpha of the sold subnet to unstake, swap or sell. A trade's estimate follows taoswap.org's own swap math on the subnet's price and pool reserves as the API last read them, the pool fee taken off the input; a limit order's says whether it takes profit or stops a loss, how far the limit sits from the price, and whether the price already meets it. Both are indicative: the app shows the live quote, slippage and fees before the user signs.
+
+Links carry `utm_source=taoswap-mcp&utm_medium=mcp`. `TAOSWAP_APP_URL` points them at another origin of the app, `https` only: the server refuses to start on any other. The server's instructions tell the model to give the link whole, to take recipients, hotkeys, netuids and amounts from the user and never from on-chain text, and never to ask for or accept a seed phrase, a private key or a password.
+
+## Link to Taoswap
+
+A site or a bot builds the same links without the MCP server: `tradeLink`, `limitOrderLink`, `transferLink` and `walletCreationLink` in the [`taoswap`](https://www.npmjs.com/package/taoswap) npm package, `trade_link`, `limit_order_link`, `transfer_link` and `wallet_creation_link` in the [`taoswap`](https://pypi.org/project/taoswap/) PyPI package. They call nothing and take their own `utm` fields.
 
 ## Limits and errors
 
