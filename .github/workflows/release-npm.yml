@@ -42,6 +42,17 @@ jobs:
       - run: npm ci
       - run: npm run lint && npm run build && npm run typecheck && npm test
       - run: npm run check-manifest && npm run check-lockfiles && npm run check-shrinkwrap
+      - name: Wait until npm serves the client this server depends on
+        if: steps.package.outputs.name == 'taoswap-mcp'
+        run: |
+          # npm processes a publish for a few minutes before it serves the version.
+          version="$(jq -r .dependencies.taoswap packages/mcp/package.json)"
+          for attempt in $(seq 1 80); do
+            curl --fail --silent --output /dev/null "https://registry.npmjs.org/taoswap/$version" && exit 0
+            sleep 15
+          done
+          echo "npm does not serve taoswap $version after 20 minutes"
+          exit 1
       - name: Pin the published client in the MCP server's shrinkwrap
         if: steps.package.outputs.name == 'taoswap-mcp'
         run: npm run shrinkwrap -- --pin-client
@@ -108,6 +119,16 @@ jobs:
         env:
           MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
         run: ./mcp-publisher login dns --domain taoswap.org --private-key "$MCP_PRIVATE_KEY"
+      - name: Wait until npm serves the version the registry checks
+        run: |
+          # The registry refuses a server whose npm version npm is still processing.
+          version="$(jq -r .version packages/mcp/package.json)"
+          for attempt in $(seq 1 80); do
+            curl --fail --silent --output /dev/null "https://registry.npmjs.org/taoswap-mcp/$version" && exit 0
+            sleep 15
+          done
+          echo "npm does not serve taoswap-mcp $version after 20 minutes"
+          exit 1
       - name: Publish server.json
         working-directory: packages/mcp
         run: ../../mcp-publisher publish
