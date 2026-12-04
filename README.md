@@ -83,7 +83,7 @@ command = "npx"
 args = ["-y", "taoswap-mcp@latest"]
 ```
 
-It offers 15 named tools (subnets, subnet detail and candles, TAO price, validators, a subnet's validators, metagraph, a coldkey's balance, PnL, ledger and transfers, trades, search, network stats), `list_api_operations` to read any operation's parameters and field units, and `call_api` for every other GET operation. The [package README](packages/mcp) lists them.
+It offers 15 named tools (subnets, subnet detail and candles, TAO price, validators, a subnet's validators, metagraph, a coldkey's balance, PnL, ledger and transfers, trades, search, network stats), `list_api_operations` to read any operation's parameters and field units, and `call_api` for every other GET operation. Four more, `prepare_trade`, `prepare_limit_order`, `prepare_transfer` and `prepare_new_wallet`, check an action against the API and return it as a taoswap.org link that you open, review and sign in your own wallet: the server never sees a key and never signs. The [package README](packages/mcp) lists them all.
 
 ## JavaScript and TypeScript
 
@@ -108,6 +108,35 @@ with Taoswap(user_agent="my-app/1.0") as api:
 ```
 
 More in the [package README](python).
+
+## Link to Taoswap
+
+A site, a bot or an assistant can prepare an action as a taoswap.org link: the user opens it, reviews the prefilled form and signs in their own wallet. Nothing is signed or sent before they do, and no key or seed phrase leaves their wallet.
+
+| Action               | Link                                                                  |
+| -------------------- | --------------------------------------------------------------------- |
+| Stake                | `https://taoswap.org/?sell=tao&buy=64&amount=10`                      |
+| Unstake              | `https://taoswap.org/?sell=64&buy=tao&amount=250.5`                   |
+| Swap between subnets | `https://taoswap.org/?sell=64&buy=18&amount=100`                      |
+| Limit order          | `https://taoswap.org/swap/limit?buy=64&amount=10&price=0.05&expiry=7` |
+| Transfer             | `https://taoswap.org/send?to=<address>&amount=1.5`                    |
+| Wallet creation      | `https://taoswap.org/wallet/create`                                   |
+
+Amounts are in the sold asset: TAO to stake, alpha of the sold subnet to unstake or swap, with 9 decimals at most; root is netuid 0. `hotkey=<address>` names the validator to stake to, or the one whose position is sold; without it, the app picks its preferred validator or the largest position. A limit order takes TAO to buy or alpha to sell, with 6 decimals at most (`amount=all` sells a whole position), a price in TAO per alpha and an expiry of 1, 7 or 30 days. The app never replaces a value in silence. Add your own `utm_source` and `utm_medium` to count your visitors.
+
+```ts
+import { tradeLink } from "taoswap";
+
+tradeLink({ sell: "tao", buy: 64, amount: 10 }, { utm: { source: "my-site" } });
+```
+
+```python
+from taoswap import trade_link
+
+trade_link(sell="tao", buy=64, amount=10, utm={"source": "my-bot"})
+```
+
+The builders call nothing: the npm ones check each value's format, and the Python ones also check each address's SS58 checksum. The [MCP server](packages/mcp) checks the subnet and the validator against the API too.
 
 ## Any language
 
