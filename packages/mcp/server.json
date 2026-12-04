@@ -4,6 +4,23 @@
   "title": "Taoswap Bittensor API",
   "description": "Free Bittensor data from Taoswap, and taoswap.org links to stake, trade or send that the user signs.",
   "websiteUrl": "https://taoswap.org/developers",
+  "icons": [
+    {
+      "src": "https://taoswap.org/icons/icon-512x512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    },
+    {
+      "src": "https://taoswap.org/icons/icon-192x192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    },
+    {
+      "src": "https://taoswap.org/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
   "repository": {
     "url": "https://github.com/kusanagi-ventures/taoswap-sdk",
     "source": "github",

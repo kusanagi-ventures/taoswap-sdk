@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Taoswap } from "taoswap";
 import { clientKey, createHttpServer, type HttpOptions } from "../src/http.ts";
+import { MAX_CLIENT_NAMES, Metrics } from "../src/metrics.ts";
 import { CLIENT_OPTIONS, createServer } from "../src/server.ts";
 import { Upstream, type UpstreamOptions, upstreamClient } from "../src/upstream.ts";
 import { connect, example, json, manifest, schema } from "./helpers.ts";
@@ -42,9 +43,11 @@ async function serve(
   let release = () => {};
   const calls: string[] = [];
   let arrivals = 0;
+  const metrics = options.metrics ? { metrics: options.metrics } : {};
   const upstream = new Upstream({
     requestsPerSecond: 1000,
     ...upstreamOptions,
+    ...metrics,
     fetch: async (request) => {
       calls.push(request.url);
       await open;
@@ -60,7 +63,7 @@ async function serve(
       return upstream.fetch(request);
     },
   });
-  const server = createHttpServer({ factory: () => createServer({ client, schema, manifest }), ...options });
+  const server = createHttpServer({ factory: () => createServer({ client, schema, manifest, ...metrics }), ...options });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   return {
@@ -302,6 +305,71 @@ describe("Streamable HTTP", () => {
     assert.match(JSON.parse(host.text).error.message, /Invalid Host: evil\.example/);
     assert.equal((await post(http.port, listCall(3), { ...modern("tools/list"), origin: "http://localhost:6274" })).status, 200);
     await http.close();
+  });
+
+  it("serves Prometheus counters at /metrics when given metrics, and nothing there otherwise", async () => {
+    const plain = await serve();
+    assert.equal((await send(plain.port, { path: "/metrics" })).status, 404);
+    await plain.close();
+
+    const metrics = new Metrics("9.9.9");
+    const http = await serve({ metrics, ratePerIp: 5 });
+    const initialize = (id: number, name: unknown) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "initialize",
+      params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name, version: "1" } },
+    });
+    assert.equal((await post(http.port, initialize(1, "Claude Code"))).status, 200);
+    assert.equal((await post(http.port, initialize(2, 'evil"\nname'))).status, 200);
+    const discover = {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "server/discover",
+      params: { _meta: { ..._meta, "io.modelcontextprotocol/clientInfo": { name: "Codex", version: "1" } } },
+    };
+    assert.equal((await post(http.port, discover, modern("server/discover"))).status, 200);
+    await post(http.port, subnetCall(4, 64), modern("tools/call", "get_subnet"));
+    await post(
+      http.port,
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "fetch", arguments: { id: "nope" }, _meta } },
+      modern("tools/call", "fetch"),
+    );
+    assert.equal((await post(http.port, listCall(6), modern("tools/list"))).status, 429);
+
+    const reply = await send(http.port, { path: "/metrics" });
+    assert.equal(reply.status, 200);
+    assert.match(String(reply.headers["content-type"]), /^text\/plain; version=0\.0\.4/);
+    const lines = reply.text.split("\n");
+    for (const line of [
+      'taoswap_mcp_info{version="9.9.9"} 1',
+      'taoswap_mcp_connections_total{client="claude-code"} 1',
+      'taoswap_mcp_connections_total{client="evil-name"} 1',
+      'taoswap_mcp_connections_total{client="codex"} 1',
+      'taoswap_mcp_requests_total{method="initialize",status="200"} 2',
+      'taoswap_mcp_requests_total{method="server/discover",status="200"} 1',
+      'taoswap_mcp_requests_total{method="tools/call",status="200"} 2',
+      'taoswap_mcp_requests_total{method="unread",status="429"} 1',
+      'taoswap_mcp_tool_calls_total{tool="get_subnet",outcome="ok"} 1',
+      'taoswap_mcp_tool_calls_total{tool="fetch",outcome="error"} 1',
+      'taoswap_mcp_tool_seconds_count{tool="get_subnet"} 1',
+      'taoswap_mcp_tool_seconds_bucket{tool="get_subnet",le="+Inf"} 1',
+      'taoswap_mcp_upstream_requests_total{result="sent"} 1',
+      "taoswap_mcp_upstream_queued 0",
+    ])
+      assert.ok(lines.includes(line), `${line} in\n${reply.text}`);
+    assert.equal((await send(http.port, { path: "/metrics", method: "POST" })).status, 405);
+    await http.close();
+  });
+
+  it("counts at most a fixed number of client names, and the rest as other", () => {
+    const metrics = new Metrics("0");
+    for (let n = 0; n <= MAX_CLIENT_NAMES + 5; n++) metrics.connection(`client ${n}`);
+    metrics.connection(undefined);
+    const rendered = metrics.render();
+    assert.equal(rendered.match(/^taoswap_mcp_connections_total\{client="client-\d+"\} 1$/gm)?.length, MAX_CLIENT_NAMES);
+    assert.match(rendered, /^taoswap_mcp_connections_total\{client="other"\} 6$/m);
+    assert.match(rendered, /^taoswap_mcp_connections_total\{client="unnamed"\} 1$/m);
   });
 
   it("serves GET /healthz, answers 405 to anything but POST on /mcp and 404 elsewhere", async () => {

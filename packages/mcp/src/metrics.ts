@@ -1,0 +1,156 @@
+/** Distinct client names counted under their own label; later ones count as "other", whatever a client sends. */
+export const MAX_CLIENT_NAMES = 32;
+
+const METHODS = new Set([
+  "initialize",
+  "server/discover",
+  "ping",
+  "tools/list",
+  "tools/call",
+  "prompts/list",
+  "prompts/get",
+  "resources/list",
+  "resources/templates/list",
+  "resources/read",
+  "completion/complete",
+  "logging/setLevel",
+  "notifications/initialized",
+  "notifications/cancelled",
+]);
+
+const BUCKETS = [0.05, 0.25, 1, 2.5, 5, 10, 20, 40];
+
+type Labels = Record<string, string>;
+
+const escapeLabel = (value: string) => value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n");
+const keyOf = (labels: Labels) =>
+  Object.entries(labels)
+    .map(([name, value]) => `${name}="${escapeLabel(value)}"`)
+    .join(",");
+
+class Family {
+  readonly values = new Map<string, number>();
+  readonly name: string;
+  readonly help: string;
+  readonly type: "counter" | "gauge";
+
+  constructor(name: string, help: string, type: "counter" | "gauge") {
+    this.name = name;
+    this.help = help;
+    this.type = type;
+  }
+
+  add(labels: Labels, by = 1): void {
+    const key = keyOf(labels);
+    this.values.set(key, (this.values.get(key) ?? 0) + by);
+  }
+
+  lines(): string[] {
+    const series = [...this.values].map(([key, value]) => `${this.name}${key ? `{${key}}` : ""} ${value}`);
+    return [`# HELP ${this.name} ${this.help}`, `# TYPE ${this.name} ${this.type}`, ...series];
+  }
+}
+
+/** Counters that a server shared by many users keeps for Prometheus, in its text format at GET /metrics. */
+export class Metrics {
+  readonly #requests = new Family(
+    "taoswap_mcp_requests_total",
+    "Requests at /mcp, by JSON-RPC method (unread when refused before its body was read) and HTTP status.",
+    "counter",
+  );
+  readonly #connections = new Family(
+    "taoswap_mcp_connections_total",
+    "Clients starting a conversation: initialize up to protocol 2025-11-25, server/discover from 2026-07-28, by the name they give.",
+    "counter",
+  );
+  readonly #toolCalls = new Family(
+    "taoswap_mcp_tool_calls_total",
+    "Tool calls, by tool and outcome: ok, error (an answer flagged as an error) or failed (the call threw).",
+    "counter",
+  );
+  readonly #upstream = new Family(
+    "taoswap_mcp_upstream_requests_total",
+    "API requests of the tools, by result: cached, joined (an identical request in flight), sent, or busy (the queue was full).",
+    "counter",
+  );
+  readonly #seconds = new Map<string, { buckets: number[]; sum: number; count: number }>();
+  readonly #gauges: Array<{ name: string; help: string; read: () => number }> = [];
+  readonly #clientNames = new Set<string>();
+  readonly #version: string;
+
+  constructor(version: string) {
+    this.#version = version;
+  }
+
+  request(method: string | undefined, status: number): void {
+    const label = method === undefined ? "unread" : METHODS.has(method) ? method : "other";
+    this.#requests.add({ method: label, status: String(status) });
+  }
+
+  connection(clientName: unknown): void {
+    this.#connections.add({ client: this.#clientLabel(clientName) });
+  }
+
+  toolCall(tool: string, outcome: "ok" | "error" | "failed", seconds: number): void {
+    this.#toolCalls.add({ tool, outcome });
+    const histogram = this.#seconds.get(tool) ?? { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 };
+    BUCKETS.forEach((bound, at) => {
+      if (seconds <= bound) histogram.buckets[at] = (histogram.buckets[at] ?? 0) + 1;
+    });
+    histogram.sum += seconds;
+    histogram.count++;
+    this.#seconds.set(tool, histogram);
+  }
+
+  upstream(result: "cached" | "joined" | "sent" | "busy"): void {
+    this.#upstream.add({ result });
+  }
+
+  /** A value read at each scrape, such as the requests waiting for their turn. */
+  gauge(name: string, help: string, read: () => number): void {
+    this.#gauges.push({ name, help, read });
+  }
+
+  render(): string {
+    const lines = [
+      "# HELP taoswap_mcp_info The server's version.",
+      "# TYPE taoswap_mcp_info gauge",
+      `taoswap_mcp_info{version="${escapeLabel(this.#version)}"} 1`,
+      ...this.#requests.lines(),
+      ...this.#connections.lines(),
+      ...this.#toolCalls.lines(),
+      "# HELP taoswap_mcp_tool_seconds Seconds a tool call took, by tool.",
+      "# TYPE taoswap_mcp_tool_seconds histogram",
+    ];
+    for (const [tool, histogram] of this.#seconds) {
+      const name = escapeLabel(tool);
+      BUCKETS.forEach((bound, at) => {
+        lines.push(`taoswap_mcp_tool_seconds_bucket{tool="${name}",le="${bound}"} ${histogram.buckets[at]}`);
+      });
+      lines.push(`taoswap_mcp_tool_seconds_bucket{tool="${name}",le="+Inf"} ${histogram.count}`);
+      lines.push(`taoswap_mcp_tool_seconds_sum{tool="${name}"} ${histogram.sum}`);
+      lines.push(`taoswap_mcp_tool_seconds_count{tool="${name}"} ${histogram.count}`);
+    }
+    lines.push(...this.#upstream.lines());
+    for (const gauge of this.#gauges)
+      lines.push(`# HELP ${gauge.name} ${gauge.help}`, `# TYPE ${gauge.name} gauge`, `${gauge.name} ${gauge.read()}`);
+    return `${lines.join("\n")}\n`;
+  }
+
+  /** A client's name as a label: lowercase letters, digits, dots and dashes, the first names seen kept, the rest "other". */
+  #clientLabel(name: unknown): string {
+    const label =
+      typeof name === "string"
+        ? name
+            .toLowerCase()
+            .replace(/[^a-z0-9._-]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 40)
+        : "";
+    if (label === "") return "unnamed";
+    if (this.#clientNames.has(label)) return label;
+    if (this.#clientNames.size >= MAX_CLIENT_NAMES) return "other";
+    this.#clientNames.add(label);
+    return label;
+  }
+}

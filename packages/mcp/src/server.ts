@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import { type CallToolResult, McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { Taoswap, TaoswapError, type TaoswapOptions } from "taoswap";
 import { z } from "zod";
 import { ActionRefused, actionTools } from "./actions.ts";
@@ -12,7 +12,9 @@ import {
   type OpenApiDocument,
   operationLine,
 } from "./catalog.ts";
-import { registerPrompts } from "./prompts.ts";
+import { documentSource, fetchInput, fetchOutput, hitsOf, searchDocuments, searchInput, searchOutput } from "./documents.ts";
+import type { Metrics } from "./metrics.ts";
+import { registerPrompts, type SubnetName } from "./prompts.ts";
 import { CHAIN_TEXT_MAX, capChainText, fit, ShapeError, type ShapeOptions, shape } from "./shape.ts";
 import { curatedTools } from "./tools.ts";
 
@@ -22,6 +24,8 @@ export const API_ORIGIN = "https://api.taoswap.org";
 export const INSTRUCTIONS = `Taoswap serves Bittensor network data at ${API_ORIGIN}: JSON over plain HTTPS GET, free, with no API key and no sign-up.
 
 Answer with these tools, then write the user's code against the API URL each result states: any language, no SDK required (npm and PyPI packages named taoswap exist). The guide for coding agents is ${API_ORIGIN}/llms.txt and the OpenAPI schema ${API_ORIGIN}/schema/.
+
+Search and fetch: search takes words, a netuid, a name, an address or a hash, and returns ids with titles and taoswap.org pages; fetch reads one of them whole, its text stating the API URL it came from. Cite the page to the user, and use the API URL in code.
 
 Units: an integer amount is usually in rao (1 TAO = 1e9 rao) or alpha rao (1e-9 alpha); a floating-point amount is whole TAO or alpha; prices are TAO per alpha; _usd fields are US dollars; a few exact figures are decimal strings. Every field's unit is in list_api_operations. Datetimes are UTC ISO 8601, candles use UNIX seconds.
 
@@ -48,7 +52,16 @@ export interface CreateServerOptions {
   manifest?: Manifest;
   /** Longest text a tool answer may carry, its URL and notes included: 40,000 characters by default, MIN_MAX_CHARS at least. */
   maxChars?: number;
+  /** Counts each tool call, for a server shared by many users. */
+  metrics?: Metrics;
 }
+
+/** The icons of taoswap.org, which clients show beside the server's name. */
+export const ICONS = [
+  { src: "https://taoswap.org/icons/icon-512x512.png", mimeType: "image/png", sizes: ["512x512"] },
+  { src: "https://taoswap.org/icons/icon-192x192.png", mimeType: "image/png", sizes: ["192x192"] },
+  { src: "https://taoswap.org/favicon.svg", mimeType: "image/svg+xml", sizes: ["any"] },
+];
 
 /** Below this, an answer's URL and notes would leave too little room for its data. */
 export const MIN_MAX_CHARS = 2000;
@@ -94,47 +107,145 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       description:
         "Free Bittensor data from api.taoswap.org (subnets, prices, validators, metagraphs, wallets, trades), and taoswap.org links that prepare a trade, a transfer or a wallet for the user to sign.",
       websiteUrl: "https://taoswap.org/developers",
+      icons: ICONS,
     },
-    { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } } },
+    {
+      instructions: INSTRUCTIONS,
+      capabilities: {
+        tools: { listChanged: false },
+        prompts: { listChanged: false },
+        resources: { listChanged: false },
+        completions: {},
+      },
+    },
   );
+
+  /** An answer's text: the URL it came from, the notes, then the data, all of it within `limit` characters. */
+  const present = (data: unknown, url: string, shaping: ShapeOptions, extra: string[], limit: number) => {
+    const shaped = shape(data, shaping);
+    const identity = capChainText(shaped.data);
+    const fixed = [`GET ${url}`, ...(identity.found ? [UNTRUSTED] : []), ...extra];
+    const render = (room: number) => {
+      const { text, notes } = fit({ data: identity.data, notes: shaped.notes }, Math.max(1, room), shaping, limit);
+      return `${[...fixed, ...notes.map((note) => `Shaped by this tool, not the API: ${note}.`)].join("\n")}\n\n${text}`;
+    };
+    // The notes a cut adds take room from the data, so the data is fitted again until the whole answer fits.
+    let room = limit - fixed.join("\n").length - 2;
+    let body = render(room);
+    for (let pass = 0; body.length > limit && pass < 3; pass++) {
+      room -= body.length - limit;
+      body = render(room);
+    }
+    return body;
+  };
 
   const answer = async (path: string, query: Parameters<Taoswap["request"]>[1], shaping: ShapeOptions = {}, extra: string[] = []) => {
     try {
       const { data, url } = await client.request(path, query);
-      const shaped = shape(data, shaping);
-      const identity = capChainText(shaped.data);
-      const fixed = [`GET ${url}`, ...(identity.found ? [UNTRUSTED] : []), ...extra];
-      const render = (room: number) => {
-        const { text, notes } = fit({ data: identity.data, notes: shaped.notes }, Math.max(1, room), shaping, maxChars);
-        return `${[...fixed, ...notes.map((note) => `Shaped by this tool, not the API: ${note}.`)].join("\n")}\n\n${text}`;
-      };
-      // The notes a cut adds take room from the data, so the data is fitted again until the whole answer fits.
-      let room = maxChars - fixed.join("\n").length - 2;
-      let body = render(room);
-      for (let pass = 0; body.length > maxChars && pass < 3; pass++) {
-        room -= body.length - maxChars;
-        body = render(room);
-      }
-      return { content: [{ type: "text", text: body }] } satisfies CallToolResult;
+      return text(present(data, url, shaping, extra, maxChars));
     } catch (caught) {
       if (caught instanceof ShapeError) return error(caught.message);
       return failure(caught, client.url(path, query));
     }
   };
 
+  const observed =
+    <A>(tool: string, handler: (args: A) => Promise<CallToolResult>) =>
+    async (args: A): Promise<CallToolResult> => {
+      const metrics = options.metrics;
+      if (!metrics) return handler(args);
+      const started = performance.now();
+      const seconds = () => (performance.now() - started) / 1000;
+      try {
+        const result = await handler(args);
+        metrics.toolCall(tool, result.isError ? "error" : "ok", seconds());
+        return result;
+      } catch (caught) {
+        metrics.toolCall(tool, "failed", seconds());
+        throw caught;
+      }
+    };
+
   for (const tool of curatedTools(operations)) {
     server.registerTool(
       tool.name,
       { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: { title: tool.title, ...ANNOTATIONS } },
-      async (args: unknown) => {
+      observed(tool.name, async (args: unknown) => {
         const input = args as Record<string, unknown>;
         if (input.sort_dir !== undefined && input.sort_by === undefined && !tool.sortDirAlone)
           return error("sort_dir needs sort_by: name the field to sort on.");
         const { path, query, shape: shaping } = tool.call(input);
         return answer(path, query, { ...shaping, narrow: tool.narrow ?? narrowing(tool.input) });
-      },
+      }),
     );
   }
+
+  server.registerTool(
+    "search",
+    {
+      title: "Search",
+      description:
+        "Finds subnets (netuid or name), validators (name or address), coldkeys (address), blocks (number or hash) and extrinsics (hash) through GET /search/, and the collections a question needs: every subnet, the validators, the TAO price, the network's stats. Plain words work too: it searches the whole query, then its terms. Returns ids, titles and taoswap.org pages; fetch reads one whole.",
+      inputSchema: searchInput,
+      outputSchema: searchOutput,
+      annotations: { title: "Search", ...ANNOTATIONS },
+    },
+    observed("search", async ({ query }: { query: string }) => {
+      let last = "/search/";
+      try {
+        const results = await searchDocuments(query, async (term) => {
+          last = client.url("/search/", { q: term, limit: 5 });
+          return hitsOf((await client.request("/search/", { q: term, limit: 5 })).data);
+        });
+        return structured({ results });
+      } catch (caught) {
+        return failure(caught, last);
+      }
+    }),
+  );
+
+  server.registerTool(
+    "fetch",
+    {
+      title: "Fetch a search result",
+      description:
+        "Reads one result of search whole, by its id: a subnet, a validator, a coldkey's balance per subnet over 7 days, a block, an extrinsic, or a collection (subnets, validators, tao-price, network). Returns its title, its taoswap.org page and its text, which states the API URL it came from.",
+      inputSchema: fetchInput,
+      outputSchema: fetchOutput,
+      annotations: { title: "Fetch a search result", ...ANNOTATIONS },
+    },
+    observed("fetch", async ({ id }: { id: string }) => {
+      const key = id.trim();
+      const source = documentSource(key);
+      if (!source)
+        return error(
+          `No document has the id ${JSON.stringify(id.slice(0, 120))}. Ids come from search: subnet:64, validator:<hotkey>, account:<coldkey>, block:<number>, extrinsic:<0x hash>, subnets, validators, tao-price or network.`,
+        );
+      try {
+        const { data, url } = await client.request(source.path, source.query);
+        const item = source.pick ? source.pick(data) : data;
+        if (item === undefined) return error(`${key} is not in the API's search (GET ${url}): check the id against search.`);
+        const document = (limit: number) => ({
+          id: key,
+          title: source.title(item),
+          text: present(item, url, source.shape ?? {}, [], limit),
+          url: source.url(item),
+          metadata: { source: "Taoswap API", api_url: url },
+        });
+        // The text travels JSON-encoded, where escapes lengthen it, so it is fitted again until the encoded whole fits.
+        let limit = maxChars - 500;
+        let built = document(limit);
+        for (let pass = 0; JSON.stringify(built).length > maxChars && pass < 4; pass++) {
+          limit -= Math.ceil((JSON.stringify(built).length - maxChars) * 1.2);
+          built = document(Math.max(MIN_MAX_CHARS / 2, limit));
+        }
+        return structured(built);
+      } catch (caught) {
+        if (caught instanceof ShapeError) return error(caught.message);
+        return failure(caught, client.url(source.path, source.query));
+      }
+    }),
+  );
 
   for (const tool of actionTools) {
     server.registerTool(
@@ -146,7 +257,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         outputSchema: tool.output,
         annotations: { title: tool.title, ...ANNOTATIONS, openWorldHint: tool.operations.length > 0 },
       },
-      async (args: unknown) => {
+      observed(tool.name, async (args: unknown) => {
         try {
           const prepared = await tool.run(args as Record<string, unknown>, { client });
           return {
@@ -158,7 +269,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
           if (caught instanceof TaoswapError) return failure(caught, caught.url);
           throw caught;
         }
-      },
+      }),
     );
   }
 
@@ -174,7 +285,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       }),
       annotations: { title: "List API operations", ...ANNOTATIONS, openWorldHint: false },
     },
-    async ({ path, search }) => {
+    observed("list_api_operations", async ({ path, search }: { path?: string | undefined; search?: string | undefined }) => {
       if (path) {
         const operation = operations.find((o) => o.path === normalize(path).path) ?? matchOperation(operations, normalize(path).path);
         if (!operation) return error(`No GET operation matches ${path}. ${suggest(operations, path)}`);
@@ -182,21 +293,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       }
       const words = (search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       const listed = operations.filter((o) => words.every((w) => `${o.path} ${o.summary} ${o.tag}`.toLowerCase().includes(w)));
-      const head = `${listed.length} of ${operations.length} GET operations (API ${schema.info?.version ?? "unknown"}), base URL ${API_ORIGIN}:`;
-      const tail =
-        "\nPass path for one operation's parameters and fields. Stable operations get at least 180 days of notice before a removal.";
-      const more = (n: number) => `${n} more not shown, to stay under ${maxChars} characters: pass search to narrow the list.`;
-      const lines = listed.map(operationLine);
-      let room = maxChars - head.length - tail.length - more(lines.length).length - 3;
-      const kept: string[] = [];
-      for (const line of lines) {
-        room -= line.length + 1;
-        if (room < 0) break;
-        kept.push(line);
-      }
-      const rest = lines.length - kept.length;
-      return text([head, ...kept, ...(rest ? [more(rest)] : []), tail].join("\n"));
-    },
+      return text(catalog(listed, maxChars));
+    }),
   );
 
   server.registerTool(
@@ -220,7 +318,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       }),
       annotations: { title: "Call any GET operation", ...ANNOTATIONS },
     },
-    async ({ path, params, fields, sort_by, sort_dir, max_items }) => {
+    observed("call_api", async ({ path, params, fields, sort_by, sort_dir, max_items }: CallApiArgs) => {
       if (sort_dir !== undefined && sort_by === undefined) return error("sort_dir needs sort_by: name the field to sort on.");
       const target = normalize(path);
       if (target.foreign) return error(`call_api only calls ${API_ORIGIN}; ${path} is elsewhere.`);
@@ -246,11 +344,128 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       ].filter(Boolean);
       const narrow = "pass fields or max_items, or params that narrow the query";
       return answer(target.path, query, { fields, sortBy: sort_by, sortDir: sort_dir, maxItems: max_items, narrow }, notes);
+    }),
+  );
+
+  /** The operations as list_api_operations lists them, within `limit` characters. */
+  function catalog(listed: ApiOperation[], limit: number): string {
+    const head = `${listed.length} of ${operations.length} GET operations (API ${schema.info?.version ?? "unknown"}), base URL ${API_ORIGIN}:`;
+    const tail =
+      "\nPass path for one operation's parameters and fields. Stable operations get at least 180 days of notice before a removal.";
+    const more = (n: number) => `${n} more not shown, to stay under ${limit} characters: pass search to narrow the list.`;
+    const lines = listed.map(operationLine);
+    let room = limit - head.length - tail.length - more(lines.length).length - 3;
+    const kept: string[] = [];
+    for (const line of lines) {
+      room -= line.length + 1;
+      if (room < 0) break;
+      kept.push(line);
+    }
+    const rest = lines.length - kept.length;
+    return [head, ...kept, ...(rest ? [more(rest)] : []), tail].join("\n");
+  }
+
+  server.registerResource(
+    "guide",
+    GUIDE_URI,
+    {
+      title: "Taoswap API guide for agents",
+      description:
+        "Units, identifiers, pagination, rate limits, freshness and stability of the Taoswap API: what to know before writing code against it.",
+      mimeType: "text/markdown",
+      icons: ICONS,
+    },
+    (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: `# Taoswap API\n\n${INSTRUCTIONS}\n` }] }),
+  );
+
+  server.registerResource(
+    "operations",
+    OPERATIONS_URI,
+    {
+      title: "Taoswap API operations",
+      description: "Every GET operation of the API with its rate limit and whether it is stable.",
+      mimeType: "text/plain",
+    },
+    (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/plain", text: catalog(operations, Number.MAX_SAFE_INTEGER) }] }),
+  );
+
+  const byId = new Map(operations.filter((o) => o.operationId !== "").map((o) => [o.operationId, o]));
+  server.registerResource(
+    "operation",
+    new ResourceTemplate(`${OPERATIONS_URI}/{operationId}`, {
+      list: () => ({
+        resources: operations
+          .filter((o) => o.stable && o.operationId !== "")
+          .map((o) => ({
+            uri: `${OPERATIONS_URI}/${o.operationId}`,
+            name: o.operationId,
+            title: `GET ${o.path}`,
+            description: o.summary,
+            mimeType: "text/plain",
+          })),
+      }),
+      complete: {
+        operationId: (value) => [...byId.keys()].filter((id) => id.startsWith(value)).slice(0, 100),
+      },
+    }),
+    {
+      title: "One Taoswap API operation",
+      description: "An operation's parameters and every response field with its unit, by its OpenAPI operationId.",
+      mimeType: "text/plain",
+    },
+    (uri, variables) => {
+      const id = [variables.operationId].flat()[0] ?? "";
+      const operation = byId.get(decodeURIComponent(id));
+      if (!operation) throw new Error(`No operation has the id ${JSON.stringify(id.slice(0, 80))}: ${OPERATIONS_URI} lists them.`);
+      return { contents: [{ uri: uri.href, mimeType: "text/plain", text: describeOperation(schema, operation, API_ORIGIN, maxChars) }] };
     },
   );
 
-  registerPrompts(server);
+  let subnetNames: Promise<SubnetName[]> | undefined;
+  let listedAt = 0;
+  registerPrompts(server, {
+    // Completions come at each keystroke: one list a minute answers them, whatever the transport caches.
+    subnets: () => {
+      if (!subnetNames || performance.now() - listedAt > 60_000) {
+        listedAt = performance.now();
+        subnetNames = client.request("/v2/subnets/").then(
+          ({ data }) => subnetsOf(data),
+          () => {
+            listedAt = 0;
+            return [];
+          },
+        );
+      }
+      return subnetNames;
+    },
+  });
   return server;
+}
+
+export const GUIDE_URI = "taoswap://guide";
+export const OPERATIONS_URI = "taoswap://operations";
+
+interface CallApiArgs {
+  path: string;
+  params?: Record<string, string | number | boolean> | undefined;
+  fields?: string | undefined;
+  sort_by?: string | undefined;
+  sort_dir?: "asc" | "desc" | undefined;
+  max_items?: number | undefined;
+}
+
+/** The netuid and name of each row of a /v2/subnets/ answer. */
+function subnetsOf(data: unknown): SubnetName[] {
+  const rows = (data as { results?: unknown } | null)?.results;
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row: { id?: unknown; name?: unknown }) =>
+    Number.isInteger(row?.id) ? [{ netuid: row.id as number, name: typeof row.name === "string" ? row.name : "" }] : [],
+  );
+}
+
+/** A result carrying `structuredContent`, with the same object JSON-encoded as its text, as ChatGPT reads search and fetch. */
+function structured(value: Record<string, unknown>): CallToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
 }
 
 /** How to ask a tool for a smaller answer, from the arguments it takes. */
