@@ -45,9 +45,12 @@ export interface CreateServerOptions {
   client?: Taoswap;
   schema?: OpenApiDocument;
   manifest?: Manifest;
-  /** Longest text a tool answer may carry, 40,000 characters by default. */
+  /** Longest text a tool answer may carry, its URL and notes included: 40,000 characters by default, MIN_MAX_CHARS at least. */
   maxChars?: number;
 }
+
+/** Below this, an answer's URL and notes would leave too little room for its data. */
+export const MIN_MAX_CHARS = 2000;
 
 const bundled = new Map<string, unknown>();
 const readBundled = <T>(name: string): T => {
@@ -76,6 +79,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
   const schema = options.schema ?? readBundled<OpenApiDocument>("./taoswap-api.json");
   const manifest = options.manifest ?? readBundled<Manifest>("./manifest.json");
   const maxChars = options.maxChars ?? 40_000;
+  if (!Number.isInteger(maxChars) || maxChars < MIN_MAX_CHARS)
+    throw new RangeError(`maxChars must be a whole number of characters, ${MIN_MAX_CHARS} or more: got ${maxChars}`);
   const operations = indexOperations(schema, manifest);
 
   const server = new McpServer(
@@ -87,7 +92,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "Free Bittensor data from api.taoswap.org (subnets, prices, validators, metagraphs, wallets, trades), and taoswap.org links that prepare a trade, a transfer or a wallet for the user to sign.",
       websiteUrl: "https://taoswap.org/developers",
     },
-    { instructions: INSTRUCTIONS, capabilities: { tools: {} } },
+    { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
   );
 
   const answer = async (path: string, query: Parameters<Taoswap["request"]>[1], shaping: ShapeOptions = {}, extra: string[] = []) => {
@@ -95,14 +100,19 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       const { data, url } = await client.request(path, query);
       const shaped = shape(data, shaping);
       const identity = capChainText(shaped.data);
-      const { text, notes } = fit({ data: identity.data, notes: shaped.notes }, maxChars, shaping);
-      const header = [
-        `GET ${url}`,
-        ...(identity.found ? [UNTRUSTED] : []),
-        ...extra,
-        ...notes.map((note) => `Shaped by this tool, not the API: ${note}.`),
-      ];
-      return { content: [{ type: "text", text: `${header.join("\n")}\n\n${text}` }] } satisfies CallToolResult;
+      const fixed = [`GET ${url}`, ...(identity.found ? [UNTRUSTED] : []), ...extra];
+      const render = (room: number) => {
+        const { text, notes } = fit({ data: identity.data, notes: shaped.notes }, Math.max(1, room), shaping, maxChars);
+        return `${[...fixed, ...notes.map((note) => `Shaped by this tool, not the API: ${note}.`)].join("\n")}\n\n${text}`;
+      };
+      // The notes a cut adds take room from the data, so the data is fitted again until the whole answer fits.
+      let room = maxChars - fixed.join("\n").length - 2;
+      let body = render(room);
+      for (let pass = 0; body.length > maxChars && pass < 3; pass++) {
+        room -= body.length - maxChars;
+        body = render(room);
+      }
+      return { content: [{ type: "text", text: body }] } satisfies CallToolResult;
     } catch (caught) {
       if (caught instanceof ShapeError) return error(caught.message);
       return failure(caught, client.url(path, query));
@@ -169,15 +179,20 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       }
       const words = (search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       const listed = operations.filter((o) => words.every((w) => `${o.path} ${o.summary} ${o.tag}`.toLowerCase().includes(w)));
+      const head = `${listed.length} of ${operations.length} GET operations (API ${schema.info?.version ?? "unknown"}), base URL ${API_ORIGIN}:`;
+      const tail =
+        "\nPass path for one operation's parameters and fields. Stable operations get at least 180 days of notice before a removal.";
+      const more = (n: number) => `${n} more not shown, to stay under ${maxChars} characters: pass search to narrow the list.`;
       const lines = listed.map(operationLine);
-      return text(
-        [
-          `${listed.length} of ${operations.length} GET operations (API ${schema.info?.version ?? "unknown"}), base URL ${API_ORIGIN}:`,
-          ...lines,
-          "",
-          "Pass path for one operation's parameters and fields. Stable operations get at least 180 days of notice before a removal.",
-        ].join("\n"),
-      );
+      let room = maxChars - head.length - tail.length - more(lines.length).length - 3;
+      const kept: string[] = [];
+      for (const line of lines) {
+        room -= line.length + 1;
+        if (room < 0) break;
+        kept.push(line);
+      }
+      const rest = lines.length - kept.length;
+      return text([head, ...kept, ...(rest ? [more(rest)] : []), tail].join("\n"));
     },
   );
 

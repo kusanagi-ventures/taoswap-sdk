@@ -191,11 +191,12 @@ export function capChainText(data: unknown): { data: unknown; found: boolean } {
   return { data: walk(data, false), found };
 }
 
-/** Keeps a tool answer under `maxChars` by cutting its list further, or its text as a last resort. */
+/** Keeps a tool answer under `maxChars` by cutting its list further, or its text as a last resort; the notes name `stated` as the cap. */
 export function fit(
   shaped: Shaped,
   maxChars: number,
   options: Pick<ShapeOptions, "listKey" | "keepLast" | "narrow"> = {},
+  stated = maxChars,
 ): { text: string; notes: string[] } {
   let text = JSON.stringify(shaped.data);
   const advice = options.narrow ? `: ${options.narrow}` : "";
@@ -213,10 +214,10 @@ export function fit(
     }
     const label = list.key ? `\`${list.key}\`` : "the list";
     const which = options.keepLast ? "last" : "first";
-    notes.push(`${label} cut to its ${which} ${keep} of ${list.items.length} rows to stay under ${maxChars} characters${advice}`);
+    notes.push(`${label} cut to its ${which} ${keep} of ${list.items.length} rows to stay under ${stated} characters${advice}`);
   }
   if (text.length > maxChars) {
-    notes.push(`answer cut at ${maxChars} of ${text.length} characters, so the JSON below is incomplete${advice}`);
+    notes.push(`answer cut to stay under ${stated} characters (${text.length} in full), so the JSON below is incomplete${advice}`);
     text = text.slice(0, maxChars);
   }
   return { text, notes };

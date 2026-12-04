@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { actionTools } from "../src/actions.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
-import { CLIENT_OPTIONS, VERSION } from "../src/server.ts";
+import { CLIENT_OPTIONS, createServer, MIN_MAX_CHARS, VERSION } from "../src/server.ts";
 import { curatedTools } from "../src/tools.ts";
 import { example, json, manifest, mockServer, schema, textOf } from "./helpers.ts";
 
@@ -324,10 +324,31 @@ describe("MCP server", () => {
     const rows = Array.from({ length: 500 }, (_, uid) => ({ uid, hotkey: hotkey, coldkey, stake: uid }));
     const session = await mockServer(() => json({ subnet: { netuid: 1 }, count: 500, neurons: rows }), 4000);
     const result = await session.call("get_metagraph", { netuid: 1, max_items: 500, fields: "*" });
-    const [header, body] = textOf(result).split("\n\n");
+    const whole = textOf(result);
+    const [header, body] = whole.split("\n\n");
     assert.match(header ?? "", /cut to its first \d+ of 500 rows to stay under 4000 characters: pass fields or max_items\./);
-    assert.ok((body ?? "").length <= 4000);
+    assert.ok(whole.length <= 4000, `${whole.length} characters, the URL and notes included`);
     assert.ok(JSON.parse(body ?? "").neurons.length < 500);
+    await session.close();
+  });
+
+  it("cuts the list of operations under the cap and says how to narrow it", async () => {
+    const session = await mockServer(() => json({}), MIN_MAX_CHARS);
+    const listing = textOf(await session.call("list_api_operations", {}));
+    assert.ok(listing.length <= MIN_MAX_CHARS, `${listing.length} characters`);
+    assert.match(listing, new RegExp(`\\d+ more not shown, to stay under ${MIN_MAX_CHARS} characters: pass search to narrow the list\\.`));
+    await session.close();
+  });
+
+  it("refuses a cap too small to hold an answer's URL and notes", () => {
+    for (const maxChars of [-5, 0, MIN_MAX_CHARS - 1, 2500.5])
+      assert.throws(() => createServer({ maxChars, schema, manifest }), RangeError, String(maxChars));
+  });
+
+  it("advertises a tool list that never changes", async () => {
+    const session = await mockServer(() => json({}));
+    const capabilities = (session.init as { capabilities?: { tools?: unknown } }).capabilities;
+    assert.deepEqual(capabilities?.tools, { listChanged: false });
     await session.close();
   });
 
