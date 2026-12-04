@@ -79,6 +79,12 @@ def _error_from(response: httpx.Response) -> TaoswapError:
     return TaoswapError(response.status_code, code, message, detail, str(response.request.url), _retry_after(response, detail))
 
 
+def _redirected(response: httpx.Response) -> TaoswapError:
+    message = "the API answered with a redirect, which this client does not follow"
+    detail = {"location": response.headers.get("location")}
+    return TaoswapError(response.status_code, "REDIRECTED", message, detail, str(response.request.url))
+
+
 class _PausedTooLong(Exception):
     """Raised by _Pacer.slot when the pause a 429 set outlasts the caller's longest wait."""
 
@@ -174,6 +180,8 @@ class Taoswap:
             headers={"Accept": "application/json", "User-Agent": f"{user_agent} {agent}" if user_agent else agent},
             timeout=timeout,
             transport=transport,
+            # Following a redirect would let an answer from another host pass for the API's.
+            follow_redirects=False,
         )
         self._pacer = _Pacer(requests_per_second, max_in_flight)
         self._timeout = timeout
@@ -323,6 +331,8 @@ class Taoswap:
                 _sleep(2.0**attempt)
                 attempt += 1
                 continue
+            if 300 <= response.status_code < 400:
+                raise _redirected(response)
             if response.is_success:
                 self._pacer.succeeded()
                 self._check_deprecation(response)
