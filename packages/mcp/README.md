@@ -54,9 +54,11 @@ All tools are read-only and call `https://api.taoswap.org` only; the four `prepa
 | `list_subnets`             | Every subnet with price, market cap, emission and volume, sortable here | `GET /v2/subnets/`                     |
 | `get_subnet`               | One subnet: identity, price, pools, emission, burn, holders, dereg risk | `GET /v2/subnets/{netuid}/`            |
 | `get_subnet_candles`       | OHLCV candles of a subnet's alpha price                                 | `GET /subnet-price-history/`           |
+| `get_subnet_history`       | A subnet's emissions, pool reserves, price, holders and burns per day   | `GET /v2/subnets/{netuid}/history/`    |
 | `get_tao_price`            | Daily TAO price in USD or EUR                                           | `GET /price-history/`                  |
 | `list_validators`          | Validators with take, root and alpha yields, stake and delegators       | `GET /v2/validators/`                  |
 | `get_validator`            | One validator, its subnets, history and delegators                      | `GET /v2/validators/{hotkey}/`         |
+| `get_validator_history`    | A validator's root and alpha stake and its delegator counts per day     | `GET /v2/validators/{hotkey}/history/` |
 | `list_subnet_validators`   | A subnet's validators with their yields                                 | `GET /v2/subnets/{netuid}/validators/` |
 | `get_metagraph`            | A subnet's neurons: stake, vtrust, incentive, dividends, rewards        | `GET /metagraph/{netuid}/`             |
 | `get_portfolio`            | A coldkey's balance per day                                             | `GET /portfolio-balance/`              |

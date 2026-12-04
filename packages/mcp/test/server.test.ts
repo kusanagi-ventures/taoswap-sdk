@@ -14,7 +14,9 @@ const hotkey = "5GKH9FPPnWSUoeeTJp19wVtd84XqFW4pyK2ijV2GsFbhTrP1";
 const minimalArgs: Record<string, Record<string, unknown>> = {
   get_subnet: { netuid: 64 },
   get_subnet_candles: { netuid: 64 },
+  get_subnet_history: { netuid: 64 },
   get_validator: { hotkey },
+  get_validator_history: { hotkey },
   list_subnet_validators: { netuid: 64 },
   get_metagraph: { netuid: 64 },
   get_portfolio: { coldkey },
@@ -173,6 +175,43 @@ describe("MCP server", () => {
     assert.match(newest, /cut to its last \d+ of 200 rows/);
     assert.match(fromStart, /cut to its first \d+ of 200 rows/);
     assert.equal(JSON.parse(fromStart.split("\n\n")[1] ?? "{}").results[0].time, results[0]?.time);
+    await session.close();
+  });
+
+  it("reads the last 30 days of a daily history unless days or a date bound says otherwise", async () => {
+    const session = await mockServer(() => json({ results: [] }));
+    await session.call("get_subnet_history", { netuid: 64 });
+    await session.call("get_subnet_history", { netuid: 64, date_from: "2026-01-01" });
+    await session.call("get_subnet_history", { netuid: 64, days: "all" });
+    await session.call("get_validator_history", { hotkey });
+    await session.call("get_validator_history", { hotkey, days: 365 });
+    const urls = session.requests.map((request) => new URL(request.url));
+    assert.deepEqual(
+      urls.map((url) => url.searchParams.get("days")),
+      ["30", null, "all", "30", "365"],
+    );
+    assert.equal(urls[1]?.searchParams.get("date_from"), "2026-01-01");
+    assert.equal(urls[3]?.pathname, `/v2/validators/${hotkey}/history/`);
+    const refused = await session.call("get_validator_history", { hotkey, days: 731 });
+    assert.equal(refused.isError, true);
+    assert.equal(session.requests.length, 5);
+    await session.close();
+  });
+
+  it("keeps the newest days of a daily history the size cap cuts, or the first ones from date_from", async () => {
+    const day = (n: number) => ({ date: new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slice(0, 10), tao_in_pool: n, stake_tao: n });
+    const results = Array.from({ length: 200 }, (_, n) => day(n));
+    const session = await mockServer(() => json({ netuid: 64, count: 200, results }), 4000);
+    const body = (text: string) => JSON.parse(text.split("\n\n")[1] ?? "{}").results as { date: string }[];
+    const newest = textOf(await session.call("get_subnet_history", { netuid: 64, days: 200 }));
+    const fromStart = textOf(await session.call("get_subnet_history", { netuid: 64, date_from: "2026-01-01" }));
+    const validator = textOf(await session.call("get_validator_history", { hotkey, days: 200 }));
+    assert.match(newest, /cut to its last \d+ of 200 rows to stay under 4000 characters: pass fields or fewer days\./);
+    assert.equal(body(newest).at(-1)?.date, results.at(-1)?.date);
+    assert.match(fromStart, /cut to its first \d+ of 200 rows/);
+    assert.equal(body(fromStart)[0]?.date, results[0]?.date);
+    assert.match(validator, /cut to its last \d+ of 200 rows to stay under 4000 characters: pass fewer days\./);
+    assert.equal(body(validator).at(-1)?.date, results.at(-1)?.date);
     await session.close();
   });
 

@@ -83,7 +83,7 @@ command = "npx"
 args = ["-y", "taoswap-mcp@latest"]
 ```
 
-It offers 15 named tools (subnets, subnet detail and candles, TAO price, validators, a subnet's validators, metagraph, a coldkey's balance, PnL, ledger and transfers, trades, search, network stats), `list_api_operations` to read any operation's parameters and field units, and `call_api` for every other GET operation. Four more, `prepare_trade`, `prepare_limit_order`, `prepare_transfer` and `prepare_new_wallet`, check an action against the API and return it as a taoswap.org link that you open, review and sign in your own wallet: the server never sees a key and never signs. The [package README](packages/mcp) lists them all.
+It offers 17 named tools (subnets, subnet detail, candles and daily history, TAO price, validators, a validator's daily history, a subnet's validators, metagraph, a coldkey's balance, PnL, ledger and transfers, trades, search, network stats), `list_api_operations` to read any operation's parameters and field units, and `call_api` for every other GET operation. Four more, `prepare_trade`, `prepare_limit_order`, `prepare_transfer` and `prepare_new_wallet`, check an action against the API and return it as a taoswap.org link that you open, review and sign in your own wallet: the server never sees a key and never signs. The [package README](packages/mcp) lists them all.
 
 ## JavaScript and TypeScript
 
