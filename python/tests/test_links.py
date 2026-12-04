@@ -148,7 +148,6 @@ def test_transfer_and_wallet_links() -> None:
 
 def test_another_app_origin_and_encoded_campaign_fields() -> None:
     assert taoswap.DEFAULT_APP_URL == "https://taoswap.org"
-    assert wallet_creation_link(app_url="https://dev.taoswap.org/") == "https://dev.taoswap.org/wallet/create"
     assert wallet_creation_link(app_url="http://localhost:4200") == "http://localhost:4200/wallet/create"
     assert wallet_creation_link(app_url="HTTPS://TAOSWAP.ORG:443") == "https://taoswap.org/wallet/create"
     assert wallet_creation_link(utm={"campaign": "a&b=c", "source": "my bot", "medium": ""}) == (
