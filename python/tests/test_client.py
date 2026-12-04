@@ -119,6 +119,15 @@ def test_html_gateway_error_and_removed_operation() -> None:
     assert caught.value.replacement == "/v2/new/"
 
 
+def test_a_redirect_is_refused_instead_of_followed_to_another_host() -> None:
+    elsewhere = "https://elsewhere.example/v2/subnets/"
+    client, seen = make(lambda _: httpx.Response(301, headers={"location": elsewhere}))
+    with pytest.raises(taoswap.TaoswapError) as caught:
+        client.subnets()
+    assert (caught.value.code, caught.value.status, caught.value.detail) == ("REDIRECTED", 301, {"location": elsewhere})
+    assert len(seen) == 1
+
+
 def test_429_waits_retry_after_then_succeeds(clock: FakeClock) -> None:
     answers = iter(
         [httpx.Response(429, headers={"Retry-After": "2"}, json=envelope("RATE_LIMITED", "slow down")), httpx.Response(200, json={"ok": 1})]

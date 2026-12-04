@@ -88,6 +88,8 @@ const isTimeout = (error: unknown) => (error as { name?: unknown } | null)?.name
 const NETWORK_FAILURE =
   /^(fetch failed|failed to fetch|networkerror when attempting to fetch resource\.?|load failed|network request failed)$/i;
 const isNetworkFailure = (error: unknown) => error instanceof TypeError && NETWORK_FAILURE.test(error.message);
+// Browsers hide a manual redirect behind an opaque answer with status 0; Node returns the 3xx itself.
+const isRedirect = (response: Response) => response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400);
 
 export class Taoswap {
   readonly baseUrl: string;
@@ -256,6 +258,10 @@ export class Taoswap {
         await sleep(1000 * 2 ** attempt);
         continue;
       }
+      if (isRedirect(response)) {
+        await response.body?.cancel().catch(() => undefined);
+        throw redirected(response, request.url);
+      }
       if (response.ok) {
         this.#pacer.succeeded();
         this.#checkDeprecation(response, request.url);
@@ -278,7 +284,12 @@ export class Taoswap {
   #prepare(request: Request): Request {
     const headers = new Headers(request.headers);
     if (this.#userAgent) headers.set("User-Agent", this.#userAgent);
-    return new Request(request, { headers, signal: AbortSignal.any([request.signal, AbortSignal.timeout(this.#timeoutMs)]) });
+    return new Request(request, {
+      headers,
+      // Following a redirect would let an answer from another host pass for the API's.
+      redirect: "manual",
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(this.#timeoutMs)]),
+    });
   }
 
   #retryDelay(error: TaoswapError, attempt: number): number | undefined {
@@ -320,6 +331,11 @@ function truncated(url: string, rows: number, total: number | null): TaoswapErro
     { rows, total_count: total },
     url,
   );
+}
+
+function redirected(response: Response, url: string): TaoswapError {
+  const message = "the API answered with a redirect, which this client does not follow";
+  return new TaoswapError(response.status, "REDIRECTED", message, { location: response.headers.get("location") }, url);
 }
 
 /** A request refused because a 429 holds the client longer than it waits. */

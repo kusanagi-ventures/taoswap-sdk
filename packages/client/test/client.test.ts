@@ -95,6 +95,19 @@ describe("Taoswap client", () => {
     assert.equal(calls.length, 1);
   });
 
+  it("refuses a redirect instead of following it to another host", async () => {
+    const { client, calls } = mock(
+      () => new Response(null, { status: 301, headers: { location: "https://elsewhere.example/v2/subnets/" } }),
+    );
+    const error = await client.request("/v2/subnets/").catch((e) => e);
+    assert.ok(error instanceof TaoswapError);
+    assert.equal(error.code, "REDIRECTED");
+    assert.equal(error.status, 301);
+    assert.deepEqual(error.detail, { location: "https://elsewhere.example/v2/subnets/" });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.redirect, "manual");
+  });
+
   it("waits out a 429's Retry-After once, then succeeds", async () => {
     await withFakeClock(async () => {
       const { client, at } = mock((_, call) =>
