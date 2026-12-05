@@ -103,7 +103,7 @@ Amounts are in the sold asset: TAO to stake or to buy with a limit order, alpha 
 
 ### Without the web
 
-`prepare_trade` also returns the trade as `call`, the unsigned call of the chain's `SubtensorModule` that a Bittensor wallet on the user's machine can sign: btcli, the Bittensor SDK, or the [`taoswap-signer`](https://www.npmjs.com/package/taoswap-signer) server, which keeps a wallet locally and signs such trades under caps the user sets. This server still signs nothing and holds no key.
+`prepare_trade` also returns the trade as `call`, the unsigned call of the chain's `SubtensorModule`, for a Bittensor wallet on the user's machine. The Bittensor SDK or polkadot.js signs it as written. btcli and the [`taoswap-signer`](https://github.com/kusanagi-ventures/taoswap-sdk/tree/main/packages/signer) server, which keeps a wallet locally and trades under caps the user sets, place the same trade from its figures. The text tells the model to show the call to the user and to have it signed only once they approve. This server still signs nothing and holds no key.
 
 | Trade                          | `call.method`               | `limit_price`                                                  |
 | ------------------------------ | --------------------------- | -------------------------------------------------------------- |
@@ -112,7 +112,11 @@ Amounts are in the sold asset: TAO to stake or to buy with a limit order, alpha 
 | Swap between two subnets       | `swap_stake_limit`          | The least alpha received per alpha sold                        |
 | Stake on root, unstake from it | `add_stake`, `remove_stake` | None: root trades one TAO for one                              |
 
-`call.args` carries the arguments by the names the runtime gives them, amounts in rao as decimal text, with `allow_partial` off, so the call fills whole within its limit or fails. `tolerance_percent` (1 by default, from 0.01 to 50) sets how far the limit sits from the price the API last read, returned as `reference_price`: the trade's own price impact counts against it, and the text says when a trade is too large for its tolerance. Without a `hotkey`, a stake goes to Taoswap's validator, the app's default, and the text says so. No call is returned where none can be built from the request alone: a swap with root on one side, an unstake or a swap without the `hotkey` of the position sold, or a subnet without a price. The text then says why, and the link still works.
+`call.args` carries the arguments by the names the runtime gives them, amounts in rao as decimal text, with `allow_partial` off, so the call fills whole within its limit or fails. `tolerance_percent` (1 by default, from 0.01 to 50) sets how far the limit sits from the price the API last read, returned as `reference_price` with its unit: the trade's own price impact counts against it, and the text says when a trade is too large for its tolerance, which a swap meets at about half the size its average rate suggests. Without a `hotkey`, a stake goes to Taoswap's validator, the app's default, and the text and `call.note` say so.
+
+A call differs from the link in two ways. A swap's call carries one hotkey, so the stake stays with the same validator on the subnet bought, where the link lets the app pick one. And nothing checks the call against the user's positions: the wallet that signs must hold the position sold, or the call fails on chain and its fee is paid.
+
+No call is returned where a safe one cannot be built from the request alone: a swap with root on one side, a swap whose hotkey does not validate the subnet bought, an unstake or a swap without the `hotkey` of the position sold, a subnet without a price or with one too small for a limit in whole rao to hold the tolerance, or an amount past what the chain's u64 holds. The text then says why, and the link still works.
 
 `prepare_new_wallet` lists, beside its link, the ways to create a wallet on the user's own machine (btcli, the taoswap-signer server). The recovery phrase stays on that machine: this server never sees it.
 

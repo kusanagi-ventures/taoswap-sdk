@@ -3,6 +3,7 @@
 /** Taoswap's validator (Kusanagi), which taoswap.org stakes to when the user names none. */
 export const HOUSE_HOTKEY = "5CszMVts9ueMUSKdAwLFSLT7u4oyxN7fUBpo8Z3ETw1ggMUV";
 export const DEFAULT_TOLERANCE_PERCENT = 1;
+const U64_MAX = 0xffff_ffff_ffff_ffffn;
 
 export type CallMethod = "add_stake" | "add_stake_limit" | "remove_stake" | "remove_stake_limit" | "swap_stake_limit";
 
@@ -69,10 +70,18 @@ export function priceToRao(price: number, rounding: "floor" | "ceil"): bigint {
  */
 export function tradeCall(input: TradeCallInput): TradeCall {
   const { sell, buy, hotkey, prices } = input;
-  const amount = toRao(input.amount).toString();
+  const rao = toRao(input.amount);
+  if (rao > U64_MAX) return { call: undefined, reason: "the amount is past what the chain's u64 holds" };
+  const amount = rao.toString();
   const tolerance = input.tolerancePercent / 100;
   const noPrice = (netuid: number) => `the API serves no price for subnet ${netuid}, so no limit can be set`;
-  const unbounded = "the limit rounds to 0 rao, which the chain reads as no limit";
+  // A limit is a whole number of rao: at a price of a few rao it sits further from the price than the tolerance asked for.
+  const unheld = (limit: bigint, reference: number) =>
+    limit <= 0n
+      ? "the limit rounds to 0 rao, which the chain reads as no limit"
+      : Math.abs(Number(limit) / 1e9 / reference - 1) > 2 * tolerance
+        ? "the price is too small for a limit in whole rao to hold this tolerance"
+        : undefined;
 
   if (sell === "tao" && typeof buy === "number") {
     const staked = { hotkey: hotkey ?? HOUSE_HOTKEY, netuid: buy, amount_staked: amount };
@@ -82,7 +91,8 @@ export function tradeCall(input: TradeCallInput): TradeCall {
     const price = prices.get(buy);
     if (price === undefined) return { call: undefined, reason: noPrice(buy) };
     const limit = priceToRao(price * (1 + tolerance), "ceil");
-    if (limit <= 0n) return { call: undefined, reason: unbounded };
+    const reason = unheld(limit, price);
+    if (reason) return { call: undefined, reason };
     return {
       call: {
         pallet: "SubtensorModule",
@@ -104,7 +114,8 @@ export function tradeCall(input: TradeCallInput): TradeCall {
     const price = prices.get(sell);
     if (price === undefined) return { call: undefined, reason: noPrice(sell) };
     const limit = priceToRao(price * (1 - tolerance), "floor");
-    if (limit <= 0n) return { call: undefined, reason: unbounded };
+    const reason = unheld(limit, price);
+    if (reason) return { call: undefined, reason };
     return {
       call: {
         pallet: "SubtensorModule",
@@ -125,7 +136,8 @@ export function tradeCall(input: TradeCallInput): TradeCall {
     if (to === undefined) return { call: undefined, reason: noPrice(buy) };
     const ratio = from / to;
     const limit = priceToRao(ratio * (1 - tolerance), "floor");
-    if (limit <= 0n) return { call: undefined, reason: unbounded };
+    const reason = unheld(limit, ratio);
+    if (reason) return { call: undefined, reason };
     return {
       call: {
         pallet: "SubtensorModule",
