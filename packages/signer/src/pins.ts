@@ -2,8 +2,18 @@
  * The only calls this package signs, pinned: their pallet and call indices, their arguments' names and layouts. A node's metadata
  * never decides the bytes signed; it can only disagree with a pin, and then nothing is signed until the package is updated.
  */
-import { type Extension, type Metadata, palletNamed, shape, storageNamed, variantsOf } from "./metadata.ts";
-import { bool, compact, concat, u8, u16, u32, u64 } from "./scale.ts";
+import {
+  type Decoded,
+  decodeAll,
+  type Extension,
+  isEnum,
+  type Metadata,
+  palletNamed,
+  shape,
+  storageNamed,
+  variantsOf,
+} from "./metadata.ts";
+import { bool, compact, concat, equal, u8, u16, u32, u64 } from "./scale.ts";
 
 const ACCOUNT = "[u8;32]";
 
@@ -51,9 +61,9 @@ export const PINS = {
     palletIndex: 16,
     callIndex: 0,
     args: [
-      ["real", "MultiAddress"],
-      ["force_proxy_type", "Option<ProxyType>"],
-      ["call", "RuntimeCall"],
+      ["real", "enum:MultiAddress"],
+      ["force_proxy_type", "Option<enum:ProxyType>"],
+      ["call", "enum:RuntimeCall"],
     ],
   },
 } as const satisfies Record<string, Pin>;
@@ -62,16 +72,23 @@ export const PINS = {
 const STAKING_PROXY = { name: "Staking", index: 8 } as const;
 const ADDRESS_ID = { name: "Id", index: 0 } as const;
 const SR25519 = { name: "Sr25519", index: 1 } as const;
+const HASH_DISABLED = { name: "Disabled", index: 0 } as const;
+
+/**
+ * The runtime's transaction version, which its maintainers raise when a call's index or arguments change. It is part of every
+ * signature, so a runtime that raised it refuses what this package signs, whatever a node says of that runtime.
+ */
+export const TRANSACTION_VERSION = 2;
 
 /** What each transaction extension adds to the transaction (`extra`) and to the signed payload alone (`implicit`). */
 const EXTENSIONS: Record<string, { extra: string; implicit: string }> = {
   CheckSpecVersion: { extra: "()", implicit: "u32" },
   CheckTxVersion: { extra: "()", implicit: "u32" },
   CheckGenesis: { extra: "()", implicit: ACCOUNT },
-  CheckMortality: { extra: "Era", implicit: ACCOUNT },
+  CheckMortality: { extra: "enum:Era", implicit: ACCOUNT },
   CheckNonce: { extra: "Compact<u32>", implicit: "()" },
   ChargeTransactionPayment: { extra: "Compact<u64>", implicit: "()" },
-  CheckMetadataHash: { extra: "Mode", implicit: `Option<${ACCOUNT}>` },
+  CheckMetadataHash: { extra: "enum:Mode", implicit: `Option<${ACCOUNT}>` },
 };
 
 /** The runtime API methods read, with their arguments' layouts; their answers are decoded by the metadata and checked where read. */
@@ -91,7 +108,9 @@ const STORAGE: readonly (readonly [pallet: string, name: string, hashers: string
 export class RuntimeMismatch extends Error {
   override readonly name = "RuntimeMismatch";
   constructor(what: string) {
-    super(`${what}. This runtime is not the one taoswap-signer was written for, so nothing is signed: update taoswap-signer.`);
+    // `what` quotes names out of the node's metadata, and the message reaches the model: nothing but the characters of a layout.
+    const quoted = what.replace(/[^\w :;,.<>()[\]{}'-]/g, "?").slice(0, 400);
+    super(`${quoted}. This runtime is not the one taoswap-signer was written for, so nothing is signed: update taoswap-signer.`);
   }
 }
 
@@ -103,6 +122,9 @@ export function verifyPins(metadata: Metadata): void {
     const pallet = palletNamed(metadata, pin.pallet);
     if (pallet.index !== pin.palletIndex) throw differs(`the index of pallet ${pin.pallet}`, pallet.index, pin.palletIndex);
     if (pallet.calls === undefined) throw new RuntimeMismatch(`pallet ${pin.pallet} has no calls`);
+    const outer = variantsOf(metadata, metadata.extrinsic.call).find((variant) => variant.name === pin.pallet);
+    if (outer?.index !== pin.palletIndex || outer.fields.length !== 1 || outer.fields[0]?.type !== pallet.calls)
+      throw new RuntimeMismatch(`a call does not reach pallet ${pin.pallet} at index ${pin.palletIndex}`);
     const call = variantsOf(metadata, pallet.calls).find((variant) => variant.name === name);
     if (!call) throw new RuntimeMismatch(`the runtime has no ${pin.pallet}.${name}`);
     if (call.index !== pin.callIndex) throw differs(`the index of ${pin.pallet}.${name}`, call.index, pin.callIndex);
@@ -115,8 +137,9 @@ export function verifyPins(metadata: Metadata): void {
   const [real, forced] = proxyCall?.fields ?? [];
   const has = (type: number | undefined, pin: { name: string; index: number }, layout?: string) => {
     const variant = type === undefined ? undefined : variantsOf(metadata, type).find((v) => v.name === pin.name);
-    const field = variant?.fields[0];
-    return variant?.index === pin.index && (layout === undefined || (field !== undefined && shape(metadata, field.type) === layout));
+    const [field, ...more] = variant?.fields ?? [];
+    if (variant?.index !== pin.index || more.length > 0) return false;
+    return layout === undefined ? field === undefined : field !== undefined && shape(metadata, field.type) === layout;
   };
   if (!has(real?.type, ADDRESS_ID, ACCOUNT)) throw new RuntimeMismatch("MultiAddress::Id is not variant 0 holding an account");
   const some = forced === undefined ? undefined : variantsOf(metadata, forced.type).find((v) => v.name === "Some")?.fields[0];
@@ -137,6 +160,14 @@ export function verifyPins(metadata: Metadata): void {
         `${pinned.extra} and ${pinned.implicit}`,
       );
     seen.add(extension.identifier);
+    // An era is written as two bytes: every lifetime but the endless one is a variant holding one byte.
+    if (extension.identifier === "CheckMortality") {
+      const mortal = variantsOf(metadata, extension.extra).filter((variant) => variant.index !== 0);
+      const oneByte = mortal.every((variant) => variant.fields.length === 1 && shape(metadata, variant.fields[0]?.type ?? -1) === "u8");
+      if (mortal.length !== 255 || !oneByte) throw new RuntimeMismatch("a transaction's lifetime is not written as two bytes");
+    }
+    if (extension.identifier === "CheckMetadataHash" && !has(extension.extra, HASH_DISABLED))
+      throw new RuntimeMismatch("CheckMetadataHash's mode Disabled is not variant 0");
   }
   for (const identifier of Object.keys(EXTENSIONS))
     if (!seen.has(identifier)) throw new RuntimeMismatch(`the runtime has no transaction extension ${identifier}`);
@@ -225,6 +256,70 @@ export function throughStakingProxy(real: Uint8Array, call: Uint8Array): Uint8Ar
   return concat(head("proxy"), u8(ADDRESS_ID.index), account(real), u8(1), u8(STAKING_PROXY.index), call);
 }
 
+/** The trade's arguments by the names the runtime gives them, in its order. */
+function argumentsOf(call: TradeCall): [name: string, value: Decoded][] {
+  const hotkey: [string, Decoded] = ["hotkey", call.hotkey];
+  switch (call.method) {
+    case "add_stake":
+      return [hotkey, ["netuid", call.netuid], ["amount_staked", call.amount]];
+    case "remove_stake":
+      return [hotkey, ["netuid", call.netuid], ["amount_unstaked", call.amount]];
+    case "add_stake_limit":
+      return [hotkey, ["netuid", call.netuid], ["amount_staked", call.amount], ["limit_price", call.limit], ["allow_partial", false]];
+    case "remove_stake_limit":
+      return [hotkey, ["netuid", call.netuid], ["amount_unstaked", call.amount], ["limit_price", call.limit], ["allow_partial", false]];
+    case "remove_stake_full_limit":
+      return [hotkey, ["netuid", call.netuid], ["limit_price", call.limit]];
+    case "swap_stake_limit":
+      return [
+        hotkey,
+        ["origin_netuid", call.origin],
+        ["destination_netuid", call.destination],
+        ["alpha_amount", call.amount],
+        ["limit_price", call.limit],
+        ["allow_partial", false],
+      ];
+  }
+}
+
+const isRecord = (value: Decoded): value is { [field: string]: Decoded } =>
+  typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) && !isEnum(value);
+
+const sameValue = (found: Decoded | undefined, wanted: Decoded) =>
+  wanted instanceof Uint8Array ? found instanceof Uint8Array && equal(found, wanted) : found === wanted;
+
+/**
+ * Reads `bytes` back as the verified runtime itself decodes them, and throws unless they are this trade, whole, and nothing else,
+ * through the Staking proxy of `real` when one is given. `encodeCall` writes its bytes by hand: this is what holds each call,
+ * before it is signed, to the runtime that will run it.
+ */
+export function confirmCall(metadata: Metadata, bytes: Uint8Array, call: TradeCall, real?: Uint8Array): void {
+  const unread = new RuntimeMismatch(`the runtime does not read the bytes of ${call.method} as that call`);
+  const inside = (value: Decoded | undefined, pallet: string, method: string): Decoded => {
+    if (value === undefined || !isEnum(value) || value.name !== pallet || !isEnum(value.value) || value.value.name !== method) throw unread;
+    return value.value.value;
+  };
+  let read: Decoded | undefined;
+  try {
+    read = decodeAll(metadata, metadata.extrinsic.call, bytes);
+  } catch {
+    throw unread;
+  }
+  if (real !== undefined) {
+    const proxied = inside(read, "Proxy", "proxy");
+    if (!isRecord(proxied) || Object.keys(proxied).join() !== "real,force_proxy_type,call") throw unread;
+    const { real: account, force_proxy_type: type } = proxied;
+    const forReal = account !== undefined && isEnum(account) && account.name === ADDRESS_ID.name && sameValue(account.value, real);
+    const staking = type !== undefined && isEnum(type) && type.name === STAKING_PROXY.name && type.value === null;
+    if (!forReal || !staking) throw unread;
+    read = proxied.call;
+  }
+  const args = inside(read, "SubtensorModule", call.method);
+  const wanted = argumentsOf(call);
+  const named = isRecord(args) && Object.keys(args).join() === wanted.map(([name]) => name).join();
+  if (!named || !wanted.every(([name, value]) => sameValue(args[name], value))) throw unread;
+}
+
 export interface SigningContext {
   specVersion: number;
   transactionVersion: number;
@@ -239,6 +334,7 @@ export const ERA_PERIOD = 32;
 
 /** A mortal era of ERA_PERIOD blocks born at `birth`. */
 export function era(birth: number): Uint8Array {
+  if (!Number.isSafeInteger(birth) || birth < 0) throw new RangeError("a block number is a whole number");
   const phase = birth % ERA_PERIOD;
   return u16((Math.log2(ERA_PERIOD) - 1) | (phase << 4));
 }
@@ -246,6 +342,7 @@ export function era(birth: number): Uint8Array {
 /** The two byte strings the extensions add, in the runtime's order: to the transaction, and to the signed payload alone. */
 export function extensionBytes(extensions: readonly Extension[], context: SigningContext): { extra: Uint8Array; implicit: Uint8Array } {
   const none = new Uint8Array(0);
+  if (context.genesisHash.length !== 32 || context.birth.hash.length !== 32) throw new RangeError("a block hash is 32 bytes");
   const extra: Record<string, Uint8Array> = {
     CheckMortality: era(context.birth.number),
     CheckNonce: compact(context.nonce),

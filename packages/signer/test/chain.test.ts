@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { NETWORKS, refusalText } from "../src/chain.ts";
+import { RuntimeMismatch } from "../src/pins.ts";
 import { Rpc, RpcError } from "../src/rpc.ts";
-import { blockHash, DEV_ADDRESS, FakeNode, OTHER, VALIDATOR } from "./helpers.ts";
+import { blockHash, DEV_ADDRESS, FakeNode, metadataAnswer, OTHER, VALIDATOR } from "./helpers.ts";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -23,12 +24,38 @@ describe("the JSON-RPC client", () => {
     const lost = await down.call("author_submitExtrinsic", ["0x00"]).catch((caught) => caught as RpcError);
     assert.ok(lost instanceof RpcError);
     assert.equal(lost.code, undefined);
-    assert.match(lost.message, /got no answer from https:\/\/node\.test: socket hang up/);
+    assert.match(lost.message, /got no answer from node\.test: socket hang up/);
 
     const proxy = new Rpc("https://node.test", { spacingMs: 0, retries: 0, fetch: async () => json({ error: "Bad gateway" }, 502) });
     const gateway = await proxy.call("chain_getHeader").catch((caught) => caught as RpcError);
     assert.equal((gateway as RpcError).code, undefined, "a proxy's own error is no verdict of the node");
     assert.match((gateway as RpcError).message, /got HTTP 502 .*: Bad gateway/);
+
+    // A gateway that forwarded the call and then timed out can answer with a JSON-RPC code of its own.
+    const timeout = new Rpc("https://node.test", {
+      spacingMs: 0,
+      retries: 0,
+      fetch: async () => json({ jsonrpc: "2.0", id: 1, error: { code: -32603, message: "upstream timeout" } }, 504),
+    });
+    const late = await timeout.call("author_submitExtrinsic", ["0x00"]).catch((caught) => caught as RpcError);
+    assert.equal((late as RpcError).code, undefined, "a code is the node's verdict only on an answer the node gave");
+    assert.match((late as RpcError).message, /got HTTP 504 from node\.test: upstream timeout/);
+  });
+
+  it("names the node by its host, and cuts what the node says", async () => {
+    const keyed = new Rpc("https://user:secret@node.test/v1/api-key-123", {
+      spacingMs: 0,
+      retries: 0,
+      fetch: async () => json({ jsonrpc: "2.0", id: 1, error: { code: 1010, message: "x".repeat(500) } }),
+    });
+    const refusal = await keyed.call("chain_getHeader").catch((caught) => caught as RpcError);
+    assert.ok((refusal as RpcError).message.length < 260);
+    const down = new Rpc("https://user:secret@node.test/v1/api-key-123", {
+      spacingMs: 0,
+      fetch: async () => Promise.reject(new Error("no")),
+    });
+    const lost = await down.call("chain_getHeader").catch((caught) => caught as RpcError);
+    assert.equal((lost as RpcError).message, "chain_getHeader got no answer from node.test: no");
   });
 
   it("waits and sends again when a public node says too many requests, then gives up without a code", async () => {
@@ -106,6 +133,46 @@ describe("the chain", () => {
     chain.forgetRuntime();
     assert.equal((await chain.runtime()).specVersion, 500);
     assert.equal(node.metadataRequests, 2);
+    node.codeHash = `0x${"beef".repeat(16)}`;
+    chain.forgetRuntime();
+    await chain.runtime();
+    assert.equal(node.metadataRequests, 3, "new code under the same version is read and checked again");
+  });
+
+  it("reads the version, the code and the metadata at one block, so none can come from another runtime", async () => {
+    const node = new FakeNode();
+    await node.chain().runtime();
+    const at = blockHash(node.finalized);
+    const read = (method: string, name?: string) =>
+      node.calls.find((call) => call.method === method && (name === undefined || call.params[0] === name))?.params;
+    assert.deepEqual(read("state_getRuntimeVersion"), [at]);
+    assert.deepEqual(read("state_getStorageHash"), ["0x3a636f6465", at]);
+    assert.deepEqual(read("state_call", "Metadata_metadata_at_version"), ["Metadata_metadata_at_version", "0x0f000000", at]);
+  });
+
+  it("trusts no runtime once one fails its checks, and none of another transaction version", async () => {
+    const node = new FakeNode();
+    const chain = node.chain();
+    await chain.runtime();
+    node.specVersion = 499;
+    node.metadataAnswer = metadataAnswer.subarray(0, 5000);
+    chain.forgetRuntime();
+    await assert.rejects(chain.runtime(), RangeError);
+    await assert.rejects(chain.runtime(), RangeError, "the runtime before it is not served in its place");
+    await assert.rejects(chain.price(64), RangeError);
+    node.metadataAnswer = metadataAnswer;
+    assert.equal((await chain.runtime()).specVersion, 499);
+
+    node.transactionVersion = 3;
+    chain.forgetRuntime();
+    await assert.rejects(
+      chain.runtime(),
+      (caught) => caught instanceof RuntimeMismatch && /the transaction version is 3, pinned as 2/.test(caught.message),
+    );
+    await assert.rejects(chain.runtime(), RuntimeMismatch);
+    node.transactionVersion = 2;
+    node.codeHash = "0x00";
+    await assert.rejects(chain.runtime(), /node\.test gave no readable runtime version: nothing is signed without one/);
   });
 
   it("reads balances, prices, simulations, positions and proxies through the runtime's own types", async () => {
@@ -149,7 +216,7 @@ describe("the chain", () => {
     assert.deepEqual(await chain.find(Uint8Array.of(0xbe, 0xef), 1001, 1002), { block: 1002, blockHash: blockHash(1002), index: 2 });
     assert.equal(await chain.find(Uint8Array.of(0xbe, 0xef), 1001, 1001), undefined);
     assert.equal(await chain.find(Uint8Array.of(0xbe), 1001, 1002), undefined, "a transaction is matched whole");
-    assert.equal(await chain.find(Uint8Array.of(0xbe, 0xef), 1003, 1010), undefined, "a block the node does not have yet");
+    await assert.rejects(chain.find(Uint8Array.of(0xbe, 0xef), 1003, 1010), /node\.test does not serve block 1003 yet/);
   });
 
   it("puts the chain's custom refusals into words", () => {

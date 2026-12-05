@@ -84,13 +84,18 @@ interface Position {
   stake: bigint;
 }
 
-type Verdict = { error: { code: number; message: string; data?: string } } | { drop: true } | undefined;
+/** `landed` answers the error for a transaction the node took all the same, as a node does for one it already holds. */
+type Verdict = { error: { code: number; message: string; data?: string }; landed?: boolean } | { drop: true } | undefined;
 
 /** A node answering the JSON-RPC methods the signer calls, from a state the test sets. */
 export class FakeNode {
   readonly calls: { method: string; params: unknown[] }[] = [];
   genesis: string = NETWORKS.finney.genesisHash;
   specVersion = SPEC_VERSION;
+  transactionVersion = 2;
+  codeHash = `0x${"c0de".repeat(16)}`;
+  /** The metadata answer, for a test to serve another runtime's. */
+  metadataAnswer: Uint8Array = metadataAnswer;
   metadataRequests = 0;
   finalized = 1000;
   best = 1002;
@@ -130,7 +135,9 @@ export class FakeNode {
       case "chain_getBlockHash":
         return params[0] === 0 ? this.genesis : Number(params[0]) <= this.best ? blockHash(Number(params[0])) : null;
       case "state_getRuntimeVersion":
-        return { specVersion: this.specVersion, transactionVersion: 2 };
+        return { specVersion: this.specVersion, transactionVersion: this.transactionVersion };
+      case "state_getStorageHash":
+        return params[0] === "0x3a636f6465" ? this.codeHash : null;
       case "chain_getFinalizedHead":
         return blockHash(this.finalized);
       case "chain_getHeader":
@@ -143,7 +150,7 @@ export class FakeNode {
         const transaction = String(params[0]);
         this.submitted.push(transaction);
         const verdict = this.verdict(transaction);
-        if (verdict && "error" in verdict) return { rpcError: verdict.error };
+        if (verdict && "error" in verdict && !verdict.landed) return { rpcError: verdict.error };
         const records = this.include?.(transaction);
         if (records) {
           this.best = Math.max(this.best, this.finalized + 2);
@@ -151,6 +158,7 @@ export class FakeNode {
         }
         // The node took the transaction and its answer was lost on the way back.
         if (verdict && "drop" in verdict) throw new Error("socket hang up");
+        if (verdict && "error" in verdict) return { rpcError: verdict.error };
         return "0x00";
       }
       case "state_getStorage":
@@ -190,7 +198,7 @@ export class FakeNode {
     switch (name) {
       case "Metadata_metadata_at_version":
         this.metadataRequests++;
-        return toHex(metadataAnswer);
+        return toHex(this.metadataAnswer);
       case "SwapRuntimeApi_current_alpha_price":
         return toHex(u64(price));
       case "SwapRuntimeApi_sim_swap_tao_for_alpha":
@@ -249,6 +257,7 @@ export function takeApart(transaction: string): { signer: Uint8Array; signature:
   // A compact length of one, two or four bytes, by its low two bits.
   const prefixLength = [1, 2, 4][(bytes[0] ?? 0) & 3] ?? 4;
   const body = bytes.subarray(prefixLength);
+  if (toHex(compact(body.length)) !== toHex(bytes.subarray(0, prefixLength))) throw new Error("the length prefix is not the body's length");
   if (body[0] !== 0x84 || body[1] !== 0 || body[34] !== 1) throw new Error("not a version 4 transaction signed with sr25519 by an account");
   return { signer: body.subarray(2, 34), signature: body.subarray(35, 99), rest: body.subarray(99) };
 }

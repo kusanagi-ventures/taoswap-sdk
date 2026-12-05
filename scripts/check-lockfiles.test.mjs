@@ -15,7 +15,28 @@ describe("check-lockfiles", () => {
   it("accepts the committed lockfiles", () => {
     assert.deepEqual(npmLockProblems("package-lock.json", lock()), []);
     assert.deepEqual(npmLockProblems("packages/mcp/npm-shrinkwrap.json", shrinkwrap()), []);
+    assert.deepEqual(npmLockProblems("packages/signer/npm-shrinkwrap.json", JSON.parse(read("packages/signer/npm-shrinkwrap.json"))), []);
     assert.deepEqual(uvLockProblems("python/uv.lock", uvLock), []);
+  });
+
+  it("refuses a package that runs an install script, and an entry without its tarball anywhere but the MCP server's own client", () => {
+    const scripted = lock();
+    const [key] = registryEntry(scripted);
+    scripted.packages[key].hasInstallScript = true;
+    assert.deepEqual(npmLockProblems("package-lock.json", scripted), [`package-lock.json: ${key} runs an install script`]);
+
+    const waiting = shrinkwrap();
+    delete waiting.packages["node_modules/taoswap"].resolved;
+    delete waiting.packages["node_modules/taoswap"].integrity;
+    assert.deepEqual(npmLockProblems("packages/mcp/npm-shrinkwrap.json", waiting), []);
+    for (const file of ["packages/signer/npm-shrinkwrap.json", "package-lock.json"])
+      assert.deepEqual(npmLockProblems(file, waiting), [`${file}: node_modules/taoswap has no resolved URL`]);
+    const other = shrinkwrap();
+    const [dependency] = registryEntry(other);
+    delete other.packages[dependency].resolved;
+    assert.deepEqual(npmLockProblems("packages/mcp/npm-shrinkwrap.json", other), [
+      `packages/mcp/npm-shrinkwrap.json: ${dependency} has no resolved URL`,
+    ]);
   });
 
   it("refuses a resolved URL of another package, another version or another host", () => {

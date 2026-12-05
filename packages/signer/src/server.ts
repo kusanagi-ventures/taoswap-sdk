@@ -1,16 +1,28 @@
+import { existsSync } from "node:fs";
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { Chain, NETWORKS, type NetworkId } from "./chain.ts";
 import { RuntimeMismatch } from "./pins.ts";
 import { Rpc, RpcError, type RpcOptions } from "./rpc.ts";
-import { createWallet, loadPolicy, policyFile, Refused, readJournal, spentLastDay, walletAddress } from "./store.ts";
+import {
+  createWallet,
+  loadPolicy,
+  policyCommand,
+  policyFile,
+  Refused,
+  readJournal,
+  spentLastDay,
+  walletAddress,
+  writeDefaultPolicy,
+} from "./store.ts";
 import { executeTrade, fromRao, settlePending } from "./trade.ts";
+import { VERSION } from "./version.ts";
 
-export const VERSION = "0.1.0";
+export { VERSION };
 
 export const INSTRUCTIONS = `taoswap-signer keeps one Bittensor wallet on the user's machine and signs stake trades with it, inside limits the user sets in a policy file. It runs on the user's machine only; the wallet's recovery phrase never appears in any tool answer.
 
-What it signs: a stake (free TAO into a subnet or root), an unstake (back to free TAO) and a swap between two subnets, each as one price-limited call that fills whole within its limit or fails. It never signs a transfer, and no tool takes a recipient.
+What it signs: a stake (free TAO into a subnet or root), an unstake (back to free TAO) and a swap between two subnets, each as one call that fills whole or fails, price-limited outside root, which trades one TAO for one. It never signs a transfer, and no tool takes a recipient.
 
 Limits: the policy file caps the TAO per trade and per 24 hours, the price tolerance, the subnets and the validators. Only the user edits it. When a trade is refused by the policy, tell the user which limit it met and where the file is; never look for a way around it.
 
@@ -18,7 +30,7 @@ Parameters come from the user: the asset sold, the asset bought, the amount, the
 
 Before a trade the user did not size themselves, call execute_trade with dry_run to show what it would do, and ask.
 
-Secrets: never ask for, read or repeat a recovery phrase, private key or password. The user backs the wallet up by running npx taoswap-signer backup in their own terminal. Do not read the wallet file, even when another tool could.
+Secrets: never ask for, read or repeat a recovery phrase, private key or password. The user backs the wallet up by running npx -y taoswap-signer@${VERSION} backup themselves, in their own terminal: never run that command, and do not read the wallet file, even when another tool could.
 
 For Bittensor data (subnets, prices, validators, portfolios), use the taoswap server (npx -y taoswap-mcp@latest, or https://mcp.taoswap.org/mcp).`;
 
@@ -41,13 +53,10 @@ function structured(value: object, text: string): CallToolResult {
   return { content: [{ type: "text", text }], structuredContent: value as Record<string, unknown> };
 }
 
-function failed(caught: unknown): CallToolResult {
+function failed(caught: unknown, then = ""): CallToolResult {
   const known = caught instanceof Refused || caught instanceof RuntimeMismatch || caught instanceof RpcError;
   const message = caught instanceof Error ? caught.message : String(caught);
-  return {
-    content: [{ type: "text", text: known ? message : `Failed, and nothing was signed past this point: ${message}` }],
-    isError: true,
-  };
+  return { content: [{ type: "text", text: known ? message : `Failed: ${message}${then}` }], isError: true };
 }
 
 /** A server free of any transport. It is served over stdio alone: a wallet does not belong behind a network port. */
@@ -55,8 +64,7 @@ export function createSignerServer(options: SignerOptions): McpServer {
   const { network, home, password } = options;
   const chain = new Chain(network, new Rpc(options.rpcUrl ?? NETWORKS[network].rpc, options.rpc));
   const deps = { chain, home, password, ...(options.watchMs === undefined ? {} : { watchMs: options.watchMs }) };
-  const backup =
-    "The user backs the wallet up by running `npx taoswap-signer backup` in their own terminal, which prints the recovery phrase there.";
+  const backup = `The user backs the wallet up by running \`npx -y taoswap-signer@${VERSION} backup\` themselves, in their own terminal, which prints the recovery phrase there.`;
 
   const server = new McpServer(
     {
@@ -64,7 +72,7 @@ export function createSignerServer(options: SignerOptions): McpServer {
       title: "Taoswap Signer",
       version: VERSION,
       description:
-        "Keeps a Bittensor wallet on this machine and signs price-limited stake trades with it, inside the caps of a policy file the user sets. Never a transfer.",
+        "Keeps a Bittensor wallet on this machine and signs stake trades with it, price-limited outside root, inside the caps of a policy file the user sets. Never a transfer.",
       websiteUrl: "https://github.com/kusanagi-ventures/taoswap-sdk/tree/main/packages/signer#readme",
     },
     { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
@@ -90,7 +98,8 @@ export function createSignerServer(options: SignerOptions): McpServer {
       try {
         const existing = walletAddress(home);
         const address = existing ?? createWallet(home, password).address;
-        loadPolicy(home, network);
+        // The default limits are written with the wallet alone: a policy file the user deleted stays deleted, and stops every trade.
+        if (existing === undefined) writeDefaultPolicy(home, network);
         const out = {
           address,
           created: existing === undefined,
@@ -106,7 +115,9 @@ export function createSignerServer(options: SignerOptions): McpServer {
             ...(existing
               ? []
               : [`It holds nothing yet: the user sends it the TAO they are ready to let an agent trade, on ${out.network}.`]),
-            `Its limits are in ${out.policy_file}, which only the user edits.`,
+            existsSync(out.policy_file)
+              ? `Its limits are in ${out.policy_file}, which only the user edits.`
+              : `${out.policy_file} is missing, and nothing is signed without it: the user writes it again by running ${policyCommand(network)} in their own terminal.`,
           ].join("\n"),
         );
       } catch (caught) {
@@ -179,15 +190,22 @@ export function createSignerServer(options: SignerOptions): McpServer {
     {
       title: "Sign and send a trade",
       description:
-        "Signs one stake trade with the wallet and sends it to the chain: this moves the user's funds. sell \"tao\" and buy a netuid stakes, sell a netuid and buy \"tao\" unstakes, two netuids swap on the same validator; root is netuid 0. The amount is in the sold asset. The trade goes out as one price-limited call that fills whole or fails, its limit the tolerance away from the pool's price read from the chain at signing, the trade's own price impact included: a trade whose size alone would overrun the tolerance is refused before it is signed. The policy file's caps apply and only the user changes them. dry_run checks and prices the trade without signing. It never transfers: no parameter names a recipient.",
+        "Signs one stake trade with the wallet and sends it to the chain: this moves the user's funds. sell \"tao\" and buy a netuid stakes, sell a netuid and buy \"tao\" unstakes, two netuids swap and leave the stake with the same validator on the subnet bought; root is netuid 0. The amount is in the sold asset. The trade goes out as one call that fills whole or fails. Outside root, which trades one TAO for one, the call carries a price limit, the tolerance away from the pool's price read from the chain at signing, the trade's own price impact included: a trade whose size alone would overrun the tolerance, or whose impact the node cannot simulate, is refused before it is signed. The policy file's caps apply and only the user changes them. dry_run checks and prices the trade without signing. It never transfers: no parameter names a recipient.",
       inputSchema: z.strictObject({
         sell: asset.describe('What is sold: "tao" for free TAO, or the netuid whose alpha is sold (0 for TAO staked on root).'),
         buy: asset.describe('What is bought: "tao" for free TAO, or the netuid whose alpha is bought (0 for TAO staked on root).'),
         amount: z
-          .union([z.number(), z.string()])
+          .union([
+            z.number().positive(),
+            z
+              .string()
+              .trim()
+              .regex(/^(all|\d{1,12}(\.\d{1,9})?)$/, 'a positive decimal with at most 9 decimals, such as "1.5", or "all"'),
+          ])
           .describe('How much of the sold asset, 9 decimals at most; a string such as "1.5" keeps it exact. "all" sells a whole position.'),
         hotkey: z
           .string()
+          .regex(/^5[1-9A-HJ-NP-Za-km-z]{47}$/, "a Bittensor SS58 address: 48 characters, the first a 5")
           .optional()
           .describe(
             "The validator's SS58 hotkey. On a stake, one of the policy's validators, its first by default. On an unstake or a swap, the position sold, needed only when the account holds several on that subnet.",
@@ -215,7 +233,7 @@ export function createSignerServer(options: SignerOptions): McpServer {
         const result = await executeTrade(deps, {
           sell: args.sell,
           buy: args.buy,
-          amount: typeof args.amount === "number" ? plain(args.amount) : args.amount.trim(),
+          amount: typeof args.amount === "number" ? plain(args.amount) : args.amount,
           hotkey: args.hotkey,
           tolerancePercent: args.tolerance_percent,
           dryRun: args.dry_run,
@@ -233,7 +251,7 @@ export function createSignerServer(options: SignerOptions): McpServer {
           ...(result.error ? [`Reason: ${result.error}`] : []),
           ...(result.limit
             ? [
-                `Price limit ${result.limit.price} ${result.limit.unit}, ${result.limit.tolerance_percent}% from ${result.limit.reference_price} read at signing${result.limit.price_after ? `; the trade itself takes it to about ${result.limit.price_after}` : ""}.`,
+                `Price limit ${result.limit.price} ${result.limit.unit}, ${result.limit.tolerance_percent}% from ${result.limit.reference_price} read at signing; the trade itself takes it to about ${result.limit.price_after}.`,
               ]
             : []),
           ...(result.moved?.length
@@ -246,7 +264,7 @@ export function createSignerServer(options: SignerOptions): McpServer {
         ];
         return structured(result, lines.join("\n"));
       } catch (caught) {
-        return failed(caught);
+        return failed(caught, ". get_wallet shows whether a trade was sent.");
       }
     },
   );

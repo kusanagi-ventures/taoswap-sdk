@@ -25,9 +25,17 @@ export function isPhrase(phrase: string): boolean {
  * the phrase's entropy stretched by PBKDF2 into a 32-byte seed (Substrate's way, not BIP-39's), then sr25519.
  */
 export function keypairFromPhrase(phrase: string): Keypair {
-  const entropy = mnemonicToEntropy(phrase, wordlist);
-  const seed = pbkdf2Sync(entropy, "mnemonic", 2048, 64, "sha512").subarray(0, 32);
-  const secretKey = secretFromSeed(Uint8Array.from(seed));
+  let entropy: Uint8Array;
+  try {
+    entropy = mnemonicToEntropy(phrase, wordlist);
+  } catch {
+    // The library's own error quotes the word it could not read.
+    throw new Error("not a valid recovery phrase");
+  }
+  const stretched = pbkdf2Sync(entropy, "mnemonic", 2048, 64, "sha512");
+  const seed = Uint8Array.from(stretched.subarray(0, 32));
+  const secretKey = secretFromSeed(seed);
+  for (const spent of [entropy, stretched, seed]) spent.fill(0);
   const publicKey = getPublicKey(secretKey);
   return {
     address: encodeAddress(publicKey),

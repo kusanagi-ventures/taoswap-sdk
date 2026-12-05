@@ -2,7 +2,7 @@
 import { type Chain, lastBlock, NETWORKS, type Outcome, type Position, RpcError, refusalText, type Simulation } from "./chain.ts";
 import { signTransaction } from "./extrinsic.ts";
 import { decodeAddress } from "./hash.ts";
-import { encodeCall, type TradeCall, throughStakingProxy } from "./pins.ts";
+import { confirmCall, encodeCall, RuntimeMismatch, type TradeCall, throughStakingProxy } from "./pins.ts";
 import { fromHex, toHex } from "./scale.ts";
 import {
   appendJournal,
@@ -14,6 +14,7 @@ import {
   Refused,
   readJournal,
   spentLastDay,
+  walletAddress,
 } from "./store.ts";
 
 const RAO = 1_000_000_000n;
@@ -57,7 +58,7 @@ export interface TradeResult {
   };
   call: { pallet: string; method: string; args: Record<string, string | number | boolean>; through_staking_proxy: boolean };
   /** `price_after` is where the trade's own size takes the price, by the runtime's swap simulation. */
-  limit?: { price: string; unit: string; tolerance_percent: number; reference_price: string; price_after?: string };
+  limit?: { price: string; unit: string; tolerance_percent: number; reference_price: string; price_after: string };
   expected?: { receive: string; unit: string };
   /** What the caps count the trade as, in TAO. */
   tao_value: string;
@@ -98,8 +99,8 @@ interface Plan {
   hotkey: string;
   amount: bigint;
   call: TradeCall;
-  limit: { price: bigint; reference: bigint; unit: string; after?: bigint | undefined } | undefined;
-  expected: { receive: bigint; unit: string } | undefined;
+  limit: { price: bigint; reference: bigint; unit: string; after: bigint } | undefined;
+  expected: { receive: bigint; unit: string };
   taoValue: bigint;
   /** Free TAO the account must hold, on a stake. */
   spends?: bigint;
@@ -158,30 +159,37 @@ const stepPast = (amount: bigint, raoPerUnit: bigint) => {
   return least;
 };
 
+const UNMEASURED =
+  "The node could not simulate this trade, so where its size takes the price is unknown: nothing was signed. Try again in a moment.";
+
+/** The runtime's simulation of a trade, or a refusal: a trade whose own price impact cannot be measured is not signed. */
+async function measure(simulate: () => Promise<Simulation>): Promise<Simulation> {
+  try {
+    return await simulate();
+  } catch (caught) {
+    if (caught instanceof RuntimeMismatch) throw caught;
+    throw new Refused(UNMEASURED);
+  }
+}
+
 /** The pool's price just past a trade, times 1e9: TAO per alpha between the simulated trade and one a step larger. */
-function slope(first: Simulation, second: Simulation): bigint | undefined {
+function slope(first: Simulation, second: Simulation): bigint {
   const [tao, alpha] = [second.tao - first.tao, second.alpha - first.alpha];
-  return tao > 0n && alpha > 0n ? (tao * RAO) / alpha : undefined;
+  const price = tao > 0n && alpha > 0n ? (tao * RAO) / alpha : 0n;
+  if (price <= 0n) throw new Refused(UNMEASURED);
+  return price;
 }
 
 /**
  * Where a stake of `amount` takes the pool's price, by the runtime's own swap. The chain fails a trade whose price ends past
  * its limit and keeps the fee, so the signer measures it first.
  */
-async function priceAfterStake(chain: Chain, netuid: number, amount: bigint, simulated: Simulation): Promise<bigint | undefined> {
-  const next = await chain.simulateStake(netuid, amount + stepPast(amount, RAO)).catch(() => undefined);
-  return next && slope(simulated, next);
+async function priceAfterStake(chain: Chain, netuid: number, amount: bigint, simulated: Simulation): Promise<bigint> {
+  return slope(simulated, await measure(() => chain.simulateStake(netuid, amount + stepPast(amount, RAO))));
 }
 
-async function priceAfterUnstake(
-  chain: Chain,
-  netuid: number,
-  amount: bigint,
-  price: bigint,
-  simulated: Simulation,
-): Promise<bigint | undefined> {
-  const next = await chain.simulateUnstake(netuid, amount + stepPast(amount, price)).catch(() => undefined);
-  return next && slope(simulated, next);
+async function priceAfterUnstake(chain: Chain, netuid: number, amount: bigint, price: bigint, simulated: Simulation): Promise<bigint> {
+  return slope(simulated, await measure(() => chain.simulateUnstake(netuid, amount + stepPast(amount, price))));
 }
 
 /** How far `to` sits from `from`, in percent with three decimals. */
@@ -217,18 +225,34 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
   for (const side of [sell, buy])
     if (side !== "tao" && policy.netuids !== null && !policy.netuids.includes(side))
       throw new Refused(`The policy does not allow subnet ${side}: its netuids are ${policy.netuids.join(", ") || "none"}.`);
-  const bps = BigInt(Math.round(tolerancePercent * 100));
+  const bps = toleranceBps(tolerancePercent);
   const whole = request.amount === "all";
   const priced = async (netuid: number) => {
     const price = await chain.price(netuid);
     if (price <= 0n) throw new Refused(`Subnet ${netuid} has no pool price, so no limit can bound the trade.`);
     return price;
   };
-  const floor = (price: bigint) => {
-    const limit = (price * (10_000n - bps)) / 10_000n;
-    if (limit <= 0n)
-      throw new Refused("The price limit rounds to 0 rao, which the chain reads as no limit: nothing is signed without one.");
+  // A limit is a whole number of rao, rounded toward the price so that it is never wider than the tolerance: at a price of a
+  // few rao that leaves no room, and 0 would read as no limit at all.
+  const noRoom = () =>
+    new Refused(
+      "At a price this small, a limit in whole rao leaves no room for this tolerance: nothing is signed. Raise tolerance_percent.",
+    );
+  const ceiling = (price: bigint) => {
+    const limit = (price * (10_000n + bps)) / 10_000n;
+    if (limit <= price) throw noRoom();
     return limit;
+  };
+  const floor = (price: bigint) => {
+    const limit = (price * (10_000n - bps) + 9_999n) / 10_000n;
+    if (limit <= 0n || limit >= price) throw noRoom();
+    return limit;
+  };
+  // What the caps count a sale as: its TAO at the pool's price, or what it simulates to where that is more.
+  const worth = (amount: bigint, price: bigint, simulated: Simulation) => {
+    const atPrice = (amount * price) / RAO;
+    if (simulated.tao > atPrice) return simulated.tao;
+    return atPrice;
   };
 
   if (sell === "tao") {
@@ -251,16 +275,16 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
         spends: amount,
       };
     const price = await priced(buy);
-    const limit = (price * (10_000n + bps) + 9_999n) / 10_000n;
-    const simulated = await chain.simulateStake(buy, amount).catch(() => undefined);
-    const after = simulated && (await priceAfterStake(chain, buy, amount, simulated));
+    const limit = ceiling(price);
+    const simulated = await measure(() => chain.simulateStake(buy, amount));
+    const after = await priceAfterStake(chain, buy, amount, simulated);
     return {
       kind: "stake",
       hotkey,
       amount,
       call: { method: "add_stake_limit", hotkey: decodeAddress(hotkey), netuid: buy, amount, limit },
       limit: { price: limit, reference: price, unit: "TAO per alpha", after },
-      expected: simulated && { receive: simulated.alpha, unit: unitOf(buy) },
+      expected: { receive: simulated.alpha, unit: unitOf(buy) },
       taoValue: amount,
       spends: amount,
     };
@@ -287,8 +311,8 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
       };
     const price = await priced(sell);
     const limit = floor(price);
-    const simulated = await chain.simulateUnstake(sell, amount).catch(() => undefined);
-    const after = simulated && (await priceAfterUnstake(chain, sell, amount, price, simulated));
+    const simulated = await measure(() => chain.simulateUnstake(sell, amount));
+    const after = await priceAfterUnstake(chain, sell, amount, price, simulated);
     return {
       kind: "unstake",
       hotkey: position.hotkey,
@@ -298,8 +322,8 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
         ? { method: "remove_stake_full_limit", hotkey, netuid: sell, limit }
         : { method: "remove_stake_limit", hotkey, netuid: sell, amount, limit },
       limit: { price: limit, reference: price, unit: "TAO per alpha", after },
-      expected: simulated && { receive: simulated.tao, unit: "TAO" },
-      taoValue: simulated?.tao ?? (amount * price) / RAO,
+      expected: { receive: simulated.tao, unit: "TAO" },
+      taoValue: worth(amount, price, simulated),
     };
   }
 
@@ -308,19 +332,19 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
   const [from, to] = [await priced(sell), await priced(buy)];
   const ratio = (from * RAO) / to;
   const limit = floor(ratio);
-  const sold = await chain.simulateUnstake(sell, amount).catch(() => undefined);
-  const bought = sold && (await chain.simulateStake(buy, sold.tao).catch(() => undefined));
-  const fromAfter = sold && (await priceAfterUnstake(chain, sell, amount, from, sold));
-  const toAfter = sold && bought && (await priceAfterStake(chain, buy, sold.tao, bought));
-  const after = fromAfter && toAfter ? (fromAfter * RAO) / toAfter : undefined;
+  const sold = await measure(() => chain.simulateUnstake(sell, amount));
+  const bought = await measure(() => chain.simulateStake(buy, sold.tao));
+  const fromAfter = await priceAfterUnstake(chain, sell, amount, from, sold);
+  const toAfter = await priceAfterStake(chain, buy, sold.tao, bought);
+  const after = (fromAfter * RAO) / toAfter;
   return {
     kind: "swap",
     hotkey: position.hotkey,
     amount,
     call: { method: "swap_stake_limit", hotkey, origin: sell, destination: buy, amount, limit },
     limit: { price: limit, reference: ratio, unit: `alpha of subnet ${buy} per alpha of subnet ${sell}`, after },
-    expected: bought && { receive: bought.alpha, unit: unitOf(buy) },
-    taoValue: sold?.tao ?? (amount * from) / RAO,
+    expected: { receive: bought.alpha, unit: unitOf(buy) },
+    taoValue: worth(amount, from, sold),
   };
 }
 
@@ -347,17 +371,48 @@ export async function settlePending(deps: Pick<TradeDeps, "chain" | "home">): Pr
   const { chain, home } = deps;
   const pending = readJournal(home, chain.network).filter((entry) => entry.status === "submitted");
   if (pending.length === 0) return [];
-  const best = await chain.bestNumber();
+  // Both heads are read before the blocks are searched: a trade is given up only when every block it could land in was final
+  // by then, and so was searched.
+  const final = (await chain.finalizedHead()).number;
+  const best = Math.max(await chain.bestNumber(), final);
   const still: JournalEntry[] = [];
   for (const entry of pending) {
-    const place = await chain.find(fromHex(entry.transaction), entry.birth + 1, Math.min(best, lastBlock(entry.birth)));
-    if (place) appendJournal(home, chain.network, journalUpdate(entry, await chain.outcome(place)));
-    else if ((await chain.finalizedHead()).number > lastBlock(entry.birth))
+    const last = lastBlock(entry.birth);
+    const place = await chain.find(fromHex(entry.transaction), entry.birth + 1, Math.min(best, last));
+    if (place) {
+      let outcome: Outcome | undefined;
+      try {
+        outcome = await chain.outcome(place);
+      } catch (caught) {
+        // No answer may come the next time. A block whose state the node dropped, or events a newer runtime reads otherwise, will
+        // not: the trade is kept as counted, since a wallet that can never settle it would sign nothing again.
+        if (caught instanceof RpcError && caught.code === undefined) throw caught;
+      }
+      appendJournal(
+        home,
+        chain.network,
+        outcome
+          ? journalUpdate(entry, outcome)
+          : {
+              ...entry,
+              status: "included",
+              block: place.block,
+              index: place.index,
+              error: "in a block whose events this node no longer serves: counted as traded, its outcome unread",
+            },
+      );
+    } else if (final > last)
       appendJournal(home, chain.network, { ...entry, status: "expired", error: "never included: its lifetime ended" });
     else still.push(entry);
   }
   return still;
 }
+
+/** The tolerance in whole hundredths of a percent, rounded down: never wider than asked. */
+export const toleranceBps = (percent: number) => BigInt(Math.floor(percent * 100 + 1e-9));
+
+/** The node has, or had, a transaction it calls already imported (1013) or temporarily banned (1012): neither says it will not land. */
+const MAYBE_IN_POOL: ReadonlySet<number> = new Set([1012, 1013]);
 
 const queues = new Map<string, Promise<unknown>>();
 
@@ -380,6 +435,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const network = chain.network;
+  if (walletAddress(home) === undefined) throw new Refused("No wallet yet: call create_wallet first.");
   const policy = loadPolicy(home, network);
   const tolerance = request.tolerancePercent ?? policy.max_tolerance_percent;
   if (!(tolerance >= 0.01) || tolerance > policy.max_tolerance_percent)
@@ -389,6 +445,9 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   const viaProxy = account !== signer.address;
 
   const runtime = await chain.runtime();
+  // Earlier trades are settled first, so that the prices and positions read next are the ones this trade meets.
+  if (!request.dryRun && (await settlePending(deps)).length > 0)
+    throw new Refused("An earlier trade of this wallet is still settling: call get_wallet in a minute, then try again.");
   if (viaProxy) {
     const grants = await chain.proxies(account);
     if (!grants.some((grant) => grant.delegate === signer.address && grant.type === "Staking" && grant.delay === 0))
@@ -424,10 +483,15 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
 
   // A stake's limit is a ceiling, a sale's a floor: either way the price must not end on the far side of it.
   const { limit } = planned;
-  if (limit?.after !== undefined && (planned.kind === "stake" ? limit.after > limit.price : limit.after < limit.price))
+  if (limit && (planned.kind === "stake" ? limit.after > limit.price : limit.after < limit.price))
     throw new Refused(
       `At this size the trade itself moves the price by about ${percentApart(limit.reference, limit.after)}%, past its ${tolerance}% tolerance: the chain would fail it and keep the fee, so nothing was signed. Lower the amount, or raise tolerance_percent, which the policy allows up to ${policy.max_tolerance_percent}.`,
     );
+
+  const real = viaProxy ? decodeAddress(account) : undefined;
+  const inner = encodeCall(planned.call);
+  const call = real ? throughStakingProxy(real, inner) : inner;
+  confirmCall(runtime.metadata, call, planned.call, real);
 
   const described = describe(planned.call, planned.hotkey);
   const result: TradeResult = {
@@ -449,38 +513,30 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
           limit: {
             price: fromRao(planned.limit.price),
             unit: planned.limit.unit,
-            tolerance_percent: tolerance,
+            tolerance_percent: Number(toleranceBps(tolerance)) / 100,
             reference_price: fromRao(planned.limit.reference),
-            ...(planned.limit.after === undefined ? {} : { price_after: fromRao(planned.limit.after) }),
+            price_after: fromRao(planned.limit.after),
           },
         }
       : {}),
-    ...(planned.expected ? { expected: { receive: fromRao(planned.expected.receive), unit: planned.expected.unit } } : {}),
+    expected: { receive: fromRao(planned.expected.receive), unit: planned.expected.unit },
     tao_value: fromRao(planned.taoValue),
     caps,
     note: "Nothing was signed: a dry run checks the policy and prices the trade.",
   };
   if (request.dryRun) return result;
 
-  if ((await settlePending(deps)).length > 0)
-    throw new Refused("An earlier trade of this wallet is still settling: call get_wallet in a minute, then try again.");
   if ((await chain.free(signer.address)) === 0n)
     throw new Refused(`The wallet ${signer.address} holds no TAO to pay the transaction fee: the user funds it first.`);
 
-  const inner = encodeCall(planned.call);
   const birth = await chain.finalizedHead();
-  const signed = signTransaction(
-    runtime.metadata.extrinsic.extensions,
-    viaProxy ? throughStakingProxy(decodeAddress(account), inner) : inner,
-    signer,
-    {
-      specVersion: runtime.specVersion,
-      transactionVersion: runtime.transactionVersion,
-      genesisHash: fromHex(NETWORKS[network].genesisHash),
-      birth: { number: birth.number, hash: fromHex(birth.hash) },
-      nonce: await chain.nonce(signer.address),
-    },
-  );
+  const signed = signTransaction(runtime.metadata.extrinsic.extensions, call, signer, {
+    specVersion: runtime.specVersion,
+    transactionVersion: runtime.transactionVersion,
+    genesisHash: fromHex(NETWORKS[network].genesisHash),
+    birth: { number: birth.number, hash: fromHex(birth.hash) },
+    nonce: await chain.nonce(signer.address),
+  });
   const entry: JournalEntry = {
     time: now().toISOString(),
     hash: signed.hash,
@@ -498,19 +554,43 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   // Written before sending, so a trade whose answer is lost still counts against the caps until it is settled.
   appendJournal(home, network, entry);
   result.hash = signed.hash;
+  // The queue above orders the trades of one process. Another process on the same folder may have signed since the checks:
+  // of two, whichever wrote its line second reads the other's here, and does not send.
+  const others = readJournal(home, network).filter((other) => other.hash !== entry.hash);
+  if (
+    others.some((other) => other.status === "submitted") ||
+    spentLastDay(others, now()) + planned.taoValue > cap(policy.max_tao_per_day)
+  ) {
+    appendJournal(home, network, {
+      ...entry,
+      status: "refused",
+      error: "not sent: another taoswap-signer process traded with this wallet",
+    });
+    throw new Refused("Another taoswap-signer process is trading with this wallet: nothing was sent. Try again in a minute.");
+  }
+  // Once the transaction is sent, the answer says what became of it even when the journal cannot be written: the line above
+  // keeps the trade counted.
+  const record = (update: JournalEntry): string => {
+    try {
+      appendJournal(home, network, update);
+      return "";
+    } catch {
+      return " The journal could not be written: it still holds this trade as sent, and get_wallet settles it.";
+    }
+  };
 
   try {
     await chain.submit(signed.bytes);
   } catch (caught) {
-    if (caught instanceof RpcError && caught.code !== undefined) {
+    if (caught instanceof RpcError && caught.code !== undefined && !MAYBE_IN_POOL.has(caught.code)) {
       chain.forgetRuntime();
       const error = refusalText(caught);
-      appendJournal(home, network, { ...entry, status: "refused", error });
+      const unwritten = record({ ...entry, status: "refused", error });
       return {
         ...result,
         status: "refused",
         error,
-        note: "The node refused the transaction before any block: nothing moved, and no fee was paid.",
+        note: `The node refused the transaction before any block: nothing moved, and no fee was paid.${unwritten}`,
       };
     }
     // No answer is not a refusal: the transaction may have reached the node, so it is followed like any other.
@@ -519,14 +599,20 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   const until = Date.now() + (deps.watchMs ?? 45_000);
   let next = birth.number + 1;
   while (Date.now() < until) {
-    const best = await chain.bestNumber().catch(() => next - 1);
-    const place =
-      best >= next ? await chain.find(signed.bytes, next, Math.min(best, lastBlock(birth.number))).catch(() => undefined) : undefined;
+    const best = await chain.bestNumber().catch(() => undefined);
+    // A read that failed leaves `next` where it was, so no block is passed over unread.
+    const searched =
+      best === undefined
+        ? undefined
+        : await chain.find(signed.bytes, next, Math.min(best, lastBlock(birth.number))).then(
+            (place) => ({ place }),
+            () => undefined,
+          );
+    const place = searched?.place;
     // A block that holds the transaction and cannot be read yet is read again: the journal keeps the trade as sent until then.
     const outcome = place && (await chain.outcome(place).catch(() => undefined));
     if (outcome) {
-      const settled = journalUpdate(entry, outcome);
-      appendJournal(home, network, settled);
+      const unwritten = record(journalUpdate(entry, outcome));
       const explorer = NETWORKS[network].explorer;
       const placed = { ...result, block: outcome.block, ...(explorer ? { url: `${explorer}${outcome.block}-${outcome.index}` } : {}) };
       if (!outcome.success)
@@ -534,7 +620,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
           ...placed,
           status: "failed",
           error: outcome.error,
-          note: "The transaction entered a block and its call failed: nothing was traded, and the fee was paid.",
+          note: `The transaction entered a block and its call failed: nothing was traded, and the fee was paid.${unwritten}`,
         };
       return {
         ...placed,
@@ -545,11 +631,11 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
           tao: fromRao(event.tao),
           alpha: fromRao(event.alpha),
         })),
-        note: `Included in block ${outcome.block}, not yet final.`,
+        note: `Included in block ${outcome.block}, not yet final.${unwritten}`,
       };
     }
     // The newest blocks can still be replaced, so they are read again.
-    next = Math.max(next, best - 1);
+    if (searched && best !== undefined && !place) next = Math.max(next, best - 1);
     await sleep(4000);
   }
   return {

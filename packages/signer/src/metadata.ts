@@ -143,7 +143,9 @@ function typeDef(read: Reader): TypeDef {
 function storageEntry(read: Reader): StorageEntry {
   const name = read.text();
   read.u8();
-  const plain = read.u8() === 0;
+  const kind = read.u8();
+  if (kind > 1) throw new RangeError("an unknown kind of storage entry");
+  const plain = kind === 0;
   let hashers: Hasher[] = [];
   let key: number | undefined;
   if (!plain) {
@@ -227,7 +229,14 @@ export function parseMetadata(answer: Uint8Array): Metadata {
     });
     list(read, () => read.text());
   });
-  // The outer enums and the custom map follow: nothing here reads them.
+  // The outer enums and the custom map are read through to the end, so that bytes cut short or bytes left over are refused.
+  for (let i = 0; i < 3; i++) typeId(read);
+  list(read, () => {
+    read.text();
+    typeId(read);
+    read.take(read.length());
+  });
+  read.end();
   return { types, pallets, extrinsic, apis };
 }
 
@@ -237,14 +246,37 @@ function typeOf(metadata: Metadata, id: number): TypeInfo {
   return type;
 }
 
+/** Steps one reading of a type or a value may take: a node's metadata could otherwise describe a type that never ends. */
+interface Budget {
+  left: number;
+}
+
+function spend(budget: Budget): void {
+  if (budget.left-- <= 0) throw new RangeError("a type is too large to read");
+}
+
+/** `Option` as the chain defines it: None at 0 holding nothing, Some at 1 holding one value. */
+function optionValue(path: string[], variants: Variant[]): Field | undefined {
+  const [none, some] = variants;
+  const standard =
+    path.length === 1 &&
+    path[0] === "Option" &&
+    variants.length === 2 &&
+    none?.name === "None" &&
+    none.index === 0 &&
+    none.fields.length === 0;
+  return standard && some?.name === "Some" && some.index === 1 && some.fields.length === 1 ? some.fields[0] : undefined;
+}
+
 /**
  * A type's layout as text, wrappers of one field read through: `u64` for TaoBalance, `[u8;32]` for an account, `Option<u64>`. An
- * enum reads as its name, since its variants are checked where they matter.
+ * enum reads as `enum:` and its name, which no other layout can spell, since its variants are checked where they matter.
  */
-export function shape(metadata: Metadata, id: number, depth = 0): string {
+export function shape(metadata: Metadata, id: number, depth = 0, budget: Budget = { left: 10_000 }): string {
   if (depth > 12) return "...";
+  spend(budget);
   const { path, def } = typeOf(metadata, id);
-  const inner = (type: number) => shape(metadata, type, depth + 1);
+  const inner = (type: number) => shape(metadata, type, depth + 1, budget);
   const fields = (list: Field[]) =>
     list.length === 0
       ? "()"
@@ -269,15 +301,17 @@ export function shape(metadata: Metadata, id: number, depth = 0): string {
     case "bits":
       return "BitVec";
     case "variant": {
-      const some = def.variants.find((v) => v.name === "Some");
-      if (path.at(-1) === "Option" && some) return `Option<${fields(some.fields)}>`;
-      return path.at(-1) ?? "enum";
+      const some = optionValue(path, def.variants);
+      return some ? `Option<${inner(some.type)}>` : `enum:${path.at(-1) ?? ""}`;
     }
   }
 }
 
+/** An enum's variants, wrappers of one field read through, as `shape` reads them. */
 export function variantsOf(metadata: Metadata, id: number): Variant[] {
-  const { def } = typeOf(metadata, id);
+  let { def } = typeOf(metadata, id);
+  for (let depth = 0; depth < 12 && def.kind === "composite" && def.fields.length === 1 && def.fields[0]; depth++)
+    def = typeOf(metadata, def.fields[0].type).def;
   if (def.kind !== "variant") throw new RangeError(`type ${id} is not an enum`);
   return def.variants;
 }
@@ -335,10 +369,11 @@ function isSmall(metadata: Metadata, id: number, depth = 0): boolean {
 }
 
 /** Decodes one value of type `id`, as far as `read` goes: a type the reader cannot follow throws, it never guesses. */
-export function decode(metadata: Metadata, id: number, read: Reader, depth = 0): Decoded {
+export function decode(metadata: Metadata, id: number, read: Reader, depth = 0, budget: Budget = { left: 2_000_000 }): Decoded {
   if (depth > 64) throw new RangeError("a type nests too deep");
+  spend(budget);
   const { path, def } = typeOf(metadata, id);
-  const inner = (type: number) => decode(metadata, type, read, depth + 1);
+  const inner = (type: number) => decode(metadata, type, read, depth + 1, budget);
   const fields = (list: Field[]): Decoded => {
     if (list.length === 0) return null;
     if (list.length === 1 && list[0]) return inner(list[0].type);
@@ -379,7 +414,7 @@ export function decode(metadata: Metadata, id: number, read: Reader, depth = 0):
       const index = read.u8();
       const variant = def.variants.find((v) => v.index === index);
       if (!variant) throw new RangeError(`${path.at(-1) ?? "an enum"} has no variant ${index}`);
-      if (path.at(-1) === "Option" && path.length === 1) return variant.name === "None" ? null : fields(variant.fields);
+      if (optionValue(path, def.variants)) return variant.name === "None" ? null : fields(variant.fields);
       return new Enum(variant.name, fields(variant.fields));
     }
   }

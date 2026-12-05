@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { isNetworkId, NETWORKS } from "./chain.ts";
 import { createSignerServer, VERSION } from "./server.ts";
-import { policyFile, recoveryPhrase, signerHome, walletAddress } from "./store.ts";
+import { policyFile, recoveryPhrase, signerHome, walletAddress, writeDefaultPolicy } from "./store.ts";
 
 const help = `taoswap-signer ${VERSION}: an MCP server that keeps a Bittensor wallet on this machine and signs stake trades for an AI agent.
 
@@ -11,15 +11,16 @@ Usage:
   npx -y taoswap-signer@latest            serves MCP over stdio, to the client that starts it
     --network <finney|testnet>            or TAOSWAP_SIGNER_NETWORK: finney, the Bittensor mainnet, by default
     --rpc <https url>                     or TAOSWAP_SIGNER_RPC: the node's JSON-RPC over HTTPS, the network's public node by default
-  npx taoswap-signer backup               prints the wallet's recovery phrase, to a terminal alone
-  npx taoswap-signer where                prints the wallet's address and the files it keeps
+  npx -y taoswap-signer@${VERSION} backup      prints the wallet's recovery phrase, when run in a terminal
+  npx -y taoswap-signer@${VERSION} where       prints the wallet's address, its folder and its policy file
+  npx -y taoswap-signer@${VERSION} policy      writes the policy file with the default limits where it is missing
 
-Environment:
-  TAOSWAP_SIGNER_HOME                     the folder of the wallet, the policy and the journal (~/.config/taoswap-signer)
+Environment, the same for the server and for these commands:
+  TAOSWAP_SIGNER_HOME                     the folder of the wallet, the policy and the journal, an absolute path (~/.config/taoswap-signer)
   TAOSWAP_SIGNER_PASSWORD                 seals the wallet file when it is created, and opens it afterwards
 
-It signs stakes, unstakes and swaps between subnets, each as one price-limited call, inside the caps of the policy file, which only
-you edit. It never signs a transfer. It serves stdio alone: there is no HTTP mode.`;
+It signs stakes, unstakes and swaps between subnets, each as one call that fills whole or fails, price-limited outside root, inside
+the caps of the policy file, which only you edit. It never signs a transfer. It serves stdio alone: there is no HTTP mode.`;
 
 function fail(message: string): never {
   console.error(`taoswap-signer: ${message}`);
@@ -35,30 +36,34 @@ const parsed = (() => {
   try {
     const options = { help: { type: "boolean" }, network: { type: "string" }, rpc: { type: "string" } } as const;
     return parseArgs({ args, options, allowPositionals: true });
-  } catch {
-    return undefined;
+  } catch (caught) {
+    return fail(`${caught instanceof Error ? caught.message : "unknown option"}: see --help`);
   }
 })();
-if (!parsed || parsed.values.help || parsed.positionals.length > 1) {
+if (parsed.values.help) {
   console.log(help);
-  process.exit(parsed?.values.help ? 0 : 2);
+  process.exit(0);
 }
+if (parsed.positionals.length > 1) fail(`one command at most, got ${parsed.positionals.join(" ")}: see --help`);
 
-const network = (parsed.values.network ?? process.env.TAOSWAP_SIGNER_NETWORK?.trim()) || "finney";
-if (!isNetworkId(network)) fail(`--network must be finney or testnet: got ${network}`);
-const rpcUrl = (parsed.values.rpc ?? process.env.TAOSWAP_SIGNER_RPC?.trim()) || undefined;
+// An option given empty is refused, never read as the default: the default network is the mainnet.
+const network = parsed.values.network ?? (process.env.TAOSWAP_SIGNER_NETWORK?.trim() || "finney");
+if (!isNetworkId(network)) fail(`--network must be finney or testnet: got ${network || "nothing"}`);
+const rpcUrl = parsed.values.rpc ?? (process.env.TAOSWAP_SIGNER_RPC?.trim() || undefined);
 if (rpcUrl !== undefined) {
-  let url: URL | undefined;
-  try {
-    url = new URL(rpcUrl);
-  } catch {
-    url = undefined;
-  }
+  const url = URL.canParse(rpcUrl) ? new URL(rpcUrl) : undefined;
   const local = url?.hostname === "localhost" || url?.hostname === "127.0.0.1" || url?.hostname === "[::1]";
   if (!url || !(url.protocol === "https:" || (url.protocol === "http:" && local)))
-    fail(`--rpc must be an https URL, or http on this machine: got ${rpcUrl}`);
+    fail("--rpc must be an https URL, or http on this machine");
+  if (url.username || url.password) fail("--rpc must not carry a user name or a password");
 }
-const home = signerHome();
+const home = (() => {
+  try {
+    return signerHome();
+  } catch (caught) {
+    return fail(caught instanceof Error ? caught.message : String(caught));
+  }
+})();
 const password = process.env.TAOSWAP_SIGNER_PASSWORD || undefined;
 const [command] = parsed.positionals;
 
@@ -74,8 +79,15 @@ if (command === undefined) {
   } catch (caught) {
     fail(caught instanceof Error ? caught.message : String(caught));
   }
+} else if (command === "policy") {
+  try {
+    const written = writeDefaultPolicy(home, network);
+    console.log(`${written ? "written with the default limits" : "already there, left as it is"}: ${policyFile(home, network)}`);
+  } catch (caught) {
+    fail(caught instanceof Error ? caught.message : String(caught));
+  }
 } else if (command === "backup") {
-  // A pipe or a file would hand the phrase to whatever started the command, an agent's shell included.
+  // Keeps the phrase out of a pipe or a file by accident. A program running as the user can still give the command a terminal.
   if (!process.stdout.isTTY || !process.stdin.isTTY)
     fail("backup prints the recovery phrase to a terminal alone: run it yourself, in your own terminal.");
   try {

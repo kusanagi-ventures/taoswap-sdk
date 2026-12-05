@@ -6,7 +6,7 @@ The toolkit for Taoswap's free Bittensor API: a typed JavaScript client, an MCP 
 | ----------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [`taoswap`](packages/client) (npm)        | `npm install taoswap`                                             | Typed JavaScript and TypeScript client, for Node and browsers, with no dependency                        |
 | [`taoswap-mcp`](packages/mcp) (npm)       | `npx -y taoswap-mcp@latest`, or pinned `npx -y taoswap-mcp@0.4.1` | MCP server for Claude, Cursor, VS Code, Codex and other MCP clients                                      |
-| [`taoswap-signer`](packages/signer) (npm) | `npx -y taoswap-signer@latest`                                    | Local MCP server that keeps a Bittensor wallet on your machine and signs stake trades under caps you set |
+| [`taoswap-signer`](packages/signer) (npm) | `npx -y taoswap-signer@0.1.0`, a hot wallet, so pinned            | Local MCP server that keeps a Bittensor wallet on your machine and signs stake trades under caps you set |
 | [`taoswap`](python) (PyPI)                | `pip install taoswap`                                             | Typed Python client, sync and asyncio                                                                    |
 | [`examples/`](examples)                   | copy one file                                                     | Five recipes: price tracker, price alert, validator yields, tax export, dashboard                        |
 
@@ -96,10 +96,10 @@ It offers 16 named tools (subnets, subnet detail, candles and daily history, TAO
 
 ### Trade without the web
 
-`prepare_trade` also returns each trade as an unsigned chain call with a price limit, for a Bittensor wallet on your own machine. [`taoswap-signer`](packages/signer) is one: a second MCP server, local only, that keeps a wallet in a file of your machine and signs stakes, unstakes and swaps for your assistant, inside the caps of a policy file that only you edit. It never signs a transfer, and it can trade a main account through a Staking proxy, so that the funds stay on an account whose key the machine never holds.
+`prepare_trade` also returns each trade as an unsigned chain call with a price limit, which the Bittensor SDK or polkadot.js signs on your own machine. [`taoswap-signer`](packages/signer) goes further: a second MCP server, local only, that keeps a wallet in a file of your machine and places the same stakes, unstakes and swaps for your assistant from start to finish, inside the caps of a policy file that only you edit. It never signs a transfer, and it can trade a main account through a Staking proxy, which cannot transfer that account's funds.
 
 ```sh
-claude mcp add taoswap-signer -- npx -y taoswap-signer@latest
+claude mcp add taoswap-signer -- npx -y taoswap-signer@0.1.0
 ```
 
 It is a hot wallet: read its [security model](packages/signer#security-model) before you fund it.
