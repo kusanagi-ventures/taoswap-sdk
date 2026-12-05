@@ -1,5 +1,5 @@
-// Writes npm-shrinkwrap.json, the exact tree `npx taoswap-mcp` installs, from the reviewed root package-lock.json.
-// --check fails when the committed file is out of step with the lockfile.
+// Writes each server's npm-shrinkwrap.json, the exact tree `npx taoswap-mcp` or `npx taoswap-signer` installs, from the reviewed
+// root package-lock.json. --check fails when a committed file is out of step with the lockfile.
 // --pin-client records the published client's tarball and integrity once the client on npm proves to be the one the MCP tests ran on.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -91,7 +91,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const client = readJson("packages/client/package.json");
   const target = join(root, "packages/mcp/npm-shrinkwrap.json");
   const clientKey = `node_modules/${client.name}`;
-  const wanted = build(readJson("package-lock.json"), readJson("packages/mcp/package.json"), client);
+  const lock = readJson("package-lock.json");
+  const wanted = build(lock, readJson("packages/mcp/package.json"), client);
+  // The signer depends on no package of this repository, so its tree comes whole from the lockfile.
+  const signerTarget = join(root, "packages/signer/npm-shrinkwrap.json");
+  const signerWanted = build(lock, readJson("packages/signer/package.json"), client);
 
   if (process.argv.includes("--check")) {
     const committed = JSON.parse(readFileSync(target, "utf8"));
@@ -104,7 +108,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       console.error("packages/mcp/npm-shrinkwrap.json is out of step with package-lock.json: run npm run shrinkwrap and commit it.");
       process.exit(1);
     }
-    console.log(`npm-shrinkwrap.json matches package-lock.json: ${Object.keys(wanted.packages).length - 1} packages.`);
+    if (readFileSync(signerTarget, "utf8") !== `${JSON.stringify(signerWanted, null, 2)}\n`) {
+      console.error("packages/signer/npm-shrinkwrap.json is out of step with package-lock.json: run npm run shrinkwrap and commit it.");
+      process.exit(1);
+    }
+    console.log(
+      `npm-shrinkwrap.json matches package-lock.json: ${Object.keys(wanted.packages).length - 1} packages for taoswap-mcp, ${Object.keys(signerWanted.packages).length - 1} for taoswap-signer.`,
+    );
   } else {
     if (process.argv.includes("--pin-client")) {
       const spec = `${client.name}@${client.version}`;
@@ -138,5 +148,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     }
     writeFileSync(target, `${JSON.stringify(wanted, null, 2)}\n`);
     console.log(`Wrote packages/mcp/npm-shrinkwrap.json: ${Object.keys(wanted.packages).length - 1} packages.`);
+    writeFileSync(signerTarget, `${JSON.stringify(signerWanted, null, 2)}\n`);
+    console.log(`Wrote packages/signer/npm-shrinkwrap.json: ${Object.keys(signerWanted.packages).length - 1} packages.`);
   }
 }

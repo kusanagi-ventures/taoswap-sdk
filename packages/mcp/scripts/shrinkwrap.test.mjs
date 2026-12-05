@@ -18,6 +18,17 @@ describe("shrinkwrap", () => {
     assert.deepEqual(build(lock, pkg, client), committed);
   });
 
+  it("matches the signer's committed file, which holds no package of this repository and nothing the signer does not import", () => {
+    const signer = readJson("../../signer/package.json");
+    const tree = build(lock, signer, client);
+    assert.deepEqual(tree, readJson("../../signer/npm-shrinkwrap.json"));
+    assert.equal(tree.packages["node_modules/taoswap"], undefined);
+    const names = Object.keys(tree.packages).filter((key) => key !== "");
+    for (const name of ["@noble/hashes", "@noble/curves", "@scure/sr25519", "@scure/bip39"])
+      assert.ok(names.includes(`node_modules/${name}`), name);
+    for (const key of names) assert.match(tree.packages[key].resolved, /^https:\/\/registry\.npmjs\.org\//, key);
+  });
+
   it("carries a dependency the client gains", () => {
     const withTiny = structuredClone(lock);
     withTiny.packages["node_modules/tiny"] = {

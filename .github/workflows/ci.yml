@@ -36,7 +36,7 @@ jobs:
         run: npm test
       - name: Generated types match the schema copy
         run: npm run generate && git diff --exit-code packages/client/src/schema.ts python/src/taoswap/_types.py
-      - name: Lockfiles install only from the public registries, and the MCP shrinkwrap follows the lockfile
+      - name: Lockfiles install only from the public registries, and the two servers' shrinkwraps follow the lockfile
         run: npm run check-lockfiles && npm run check-shrinkwrap
       - name: No en dash, em dash or north-east arrow in our text
         run: |
@@ -86,6 +86,7 @@ jobs:
         run: |
           node --input-type=module -e "import { Taoswap } from 'taoswap'; new Taoswap().url('/network-stats/');"
           node packages/mcp/dist/cli.js --version
+          node packages/signer/dist/cli.js --version
 
   python:
     name: Python ${{ matrix.python }}

@@ -1,11 +1,11 @@
 name: Release npm
 
-# Tags: npm-taoswap-v<version> publishes the client, npm-taoswap-mcp-v<version> the MCP server.
+# Tags: npm-taoswap-v<version> publishes the client, npm-taoswap-mcp-v<version> the MCP server, npm-taoswap-signer-v<version> the signer.
 # The build job runs the project's code and holds no OIDC token; the publish job runs none of it and only uploads the
 # tarball the build packed, through npm trusted publishing (OIDC) with provenance.
 on:
   push:
-    tags: ["npm-taoswap-v*", "npm-taoswap-mcp-v*"]
+    tags: ["npm-taoswap-v*", "npm-taoswap-mcp-v*", "npm-taoswap-signer-v*"]
 
 permissions:
   contents: read
@@ -30,6 +30,7 @@ jobs:
         run: |
           case "$GITHUB_REF_NAME" in
             npm-taoswap-mcp-v*) dir=packages/mcp; version="${GITHUB_REF_NAME#npm-taoswap-mcp-v}" ;;
+            npm-taoswap-signer-v*) dir=packages/signer; version="${GITHUB_REF_NAME#npm-taoswap-signer-v}" ;;
             npm-taoswap-v*) dir=packages/client; version="${GITHUB_REF_NAME#npm-taoswap-v}" ;;
             *) echo "unknown tag $GITHUB_REF_NAME"; exit 1 ;;
           esac
