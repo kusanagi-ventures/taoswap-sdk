@@ -69,6 +69,29 @@ export function estimateTrade(
   return { receive, spot, priceImpactPercent: ((spot - receive) / spot) * 100, feePercent: DEFAULT_FEE_RATE * 100 };
 }
 
+/**
+ * How far the trade itself moves what a price-limited call holds its limit against, in percent: the pool's price once a stake or an
+ * unstake has gone through, or the average rate of a swap between two subnets. Undefined for a one-for-one trade or a missing pool.
+ */
+export function priceMovePercent(
+  sell: "tao" | number,
+  buy: "tao" | number,
+  amount: number,
+  pools: ReadonlyMap<number, Pool>,
+): number | undefined {
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
+  const from = sell === "tao" || sell === 0 ? undefined : pools.get(sell);
+  const to = buy === "tao" || buy === 0 ? undefined : pools.get(buy);
+  const net = amount * (1 - DEFAULT_FEE_RATE);
+  if (sell === "tao" && to) {
+    const left = to.alpha - alphaOut(to, net);
+    return left > 0 ? ((weightRatio(to) * (to.tao + net)) / left / to.price - 1) * 100 : undefined;
+  }
+  if (buy === "tao" && from) return (1 - (weightRatio(from) * (from.tao - taoOut(from, net))) / (from.alpha + net) / from.price) * 100;
+  if (from && to) return estimateTrade(sell, buy, amount, pools)?.priceImpactPercent;
+  return undefined;
+}
+
 /** A limit order's type and distance from the market, typed as taoswap-app's orderTypeForSide does, on prices scaled by 1e9. */
 export function estimateLimit(side: "buy" | "sell", limitPrice: number, currentPrice: number, amount: number | undefined): LimitEstimate {
   const limit = Math.round(limitPrice * 1e9);
