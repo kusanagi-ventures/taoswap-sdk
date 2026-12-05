@@ -109,10 +109,30 @@ describe("a signed transaction", () => {
     );
   });
 
-  it("signs the hash of a payload longer than 256 bytes", () => {
+  it("signs the hash of a payload longer than 256 bytes, and the payload itself up to 256", () => {
     const long = concat(fromHex(STAKE), new Uint8Array(300));
     const signed = signTransaction(extensions, long, signer, context);
     const { extra, implicit } = extensionBytes(extensions, context);
     assert.ok(verify(blake2b256(concat(long, extra, implicit)), takeApart(toHex(signed.bytes)).signature, signer.publicKey));
+    const rest = extra.length + implicit.length;
+    for (const length of [256, 257]) {
+      const call = new Uint8Array(length - rest);
+      const payload = concat(call, extra, implicit);
+      assert.equal(payload.length, length);
+      const { signature } = takeApart(toHex(signTransaction(extensions, call, signer, context).bytes));
+      assert.equal(verify(payload, signature, signer.publicKey), length === 256, `${length} bytes signed as they are`);
+      assert.equal(verify(blake2b256(payload), signature, signer.publicKey), length === 257, `${length} bytes signed by their hash`);
+    }
+  });
+
+  it("signs nothing for a block number or a block hash that is not one", () => {
+    for (const birth of [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY])
+      assert.throws(() => era(birth), /a block number is a whole number/);
+    const short = { ...context, birth: { number: 8593722, hash: context.birth.hash.subarray(0, 31) } };
+    assert.throws(() => signTransaction(extensions, fromHex(STAKE), signer, short), /a block hash is 32 bytes/);
+    assert.throws(
+      () => signTransaction(extensions, fromHex(STAKE), signer, { ...context, genesisHash: new Uint8Array(0) }),
+      /a block hash is 32 bytes/,
+    );
   });
 });

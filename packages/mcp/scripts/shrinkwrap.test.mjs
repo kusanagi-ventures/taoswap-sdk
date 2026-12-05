@@ -27,6 +27,9 @@ describe("shrinkwrap", () => {
     for (const name of ["@noble/hashes", "@noble/curves", "@scure/sr25519", "@scure/bip39"])
       assert.ok(names.includes(`node_modules/${name}`), name);
     for (const key of names) assert.match(tree.packages[key].resolved, /^https:\/\/registry\.npmjs\.org\//, key);
+    const scripted = structuredClone(lock);
+    scripted.packages["node_modules/@scure/bip39"].hasInstallScript = true;
+    assert.throws(() => build(scripted, signer, client), /@scure\/bip39 runs an install script/);
   });
 
   it("carries a dependency the client gains", () => {

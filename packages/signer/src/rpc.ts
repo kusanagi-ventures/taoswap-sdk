@@ -29,8 +29,13 @@ export interface RpcOptions {
 
 type Body<T> = { result?: T; error?: { code?: number; message?: string; data?: unknown } | string } | null;
 
+/** A node's own words, cut short: they reach the model, and a node is not trusted to write to it at length. */
+export const said = (text: string) => (text.length > 200 ? `${text.slice(0, 200)}...` : text);
+
 export class Rpc {
   readonly url: string;
+  /** The node's host, which is what messages name: an address can carry a provider's key. */
+  readonly host: string;
   private readonly fetch: Fetch;
   private readonly timeoutMs: number;
   private readonly spacingMs: number;
@@ -41,6 +46,7 @@ export class Rpc {
 
   constructor(url: string, options: RpcOptions = {}) {
     this.url = url;
+    this.host = URL.canParse(url) ? new URL(url).host : "the node";
     this.fetch = options.fetch ?? ((input, init) => fetch(input, init));
     this.timeoutMs = options.timeoutMs ?? 20_000;
     this.spacingMs = options.spacingMs ?? 120;
@@ -73,7 +79,7 @@ export class Rpc {
         body = (await response.json().catch(() => null)) as Body<T>;
       } catch (caught) {
         const why = caught instanceof Error ? caught.message : String(caught);
-        throw new RpcError(`${method} got no answer from ${this.url}: ${why}`, undefined, undefined, { cause: caught });
+        throw new RpcError(`${method} got no answer from ${this.host}: ${said(why)}`, undefined, undefined, { cause: caught });
       }
       // The node never saw a request its proxy refused as too many, so sending it again is safe, a transaction included.
       if (response.status === 429 && attempt < this.retries) {
@@ -82,13 +88,14 @@ export class Rpc {
         continue;
       }
       const error = body?.error;
-      if (typeof error === "object" && error !== null && typeof error.code === "number") {
+      // A code is the node's own verdict only on an answer the node gave: a gateway's error page can carry one too.
+      if (response.ok && typeof error === "object" && error !== null && typeof error.code === "number") {
         const data = typeof error.data === "string" ? `: ${error.data}` : "";
-        throw new RpcError(`${method} was refused: ${error.message ?? "error"}${data}`, error.code, error.data);
+        throw new RpcError(`${method} was refused: ${said(`${error.message ?? "error"}${data}`)}`, error.code, error.data);
       }
       if (!response.ok || error !== undefined || body?.result === undefined) {
-        const said = typeof error === "string" ? `: ${error}` : "";
-        throw new RpcError(`${method} got HTTP ${response.status} from ${this.url}${said}`);
+        const why = typeof error === "string" ? error : typeof error?.message === "string" ? error.message : "";
+        throw new RpcError(`${method} got HTTP ${response.status} from ${this.host}${why ? `: ${said(why)}` : ""}`);
       }
       return body.result;
     }

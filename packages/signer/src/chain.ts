@@ -10,8 +10,8 @@ import {
   type StorageEntry,
   storageNamed,
 } from "./metadata.ts";
-import { ERA_PERIOD, verifyPins } from "./pins.ts";
-import { type Rpc, RpcError } from "./rpc.ts";
+import { ERA_PERIOD, RuntimeMismatch, TRANSACTION_VERSION, verifyPins } from "./pins.ts";
+import { type Rpc, RpcError, said } from "./rpc.ts";
 import { concat, fromHex, toHex, u16, u64 } from "./scale.ts";
 
 /** The chains this package signs for, each pinned to its genesis: a node of any other chain is refused. */
@@ -40,9 +40,17 @@ const RUNTIME_TTL_MS = 300_000;
 
 export const isNetworkId = (value: unknown): value is NetworkId => value === "finney" || value === "testnet";
 
+/** Where the runtime's code is stored, `:code`. */
+const CODE_KEY = "0x3a636f6465";
+
+const isU32 = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 0xffff_ffff;
+
 export interface Runtime {
   specVersion: number;
   transactionVersion: number;
+  /** The hash of the code the metadata was read beside. */
+  code: string;
   metadata: Metadata;
 }
 
@@ -100,7 +108,7 @@ export function refusalText(error: RpcError): string {
   const detail = typeof error.data === "string" ? error.data : "";
   const custom = /Custom error: (\d+)/.exec(detail);
   if (custom) return CUSTOM_REFUSALS[Number(custom[1])] ?? `the chain's custom error ${custom[1]}`;
-  return detail || error.message;
+  return detail ? said(detail) : error.message;
 }
 
 function field(value: Decoded, name: string): Decoded {
@@ -124,12 +132,14 @@ function accountOf(value: Decoded, what: string): string {
 
 function dispatchErrorText(metadata: Metadata, error: Decoded): string {
   if (!isEnum(error)) return "an error the signer cannot read";
+  // The names come out of the node's metadata and reach the model: an error's name and nothing longer.
+  const named = (text: string) => text.replace(/[^\w. ]/g, "?").slice(0, 100);
   if (error.name === "Module") {
     const index = field(error.value, "index");
     const code = field(error.value, "error");
-    if (typeof index === "number" && code instanceof Uint8Array) return moduleErrorName(metadata, index, code[0] ?? 0);
+    if (typeof index === "number" && code instanceof Uint8Array) return named(moduleErrorName(metadata, index, code[0] ?? 0));
   }
-  return isEnum(error.value) ? `${error.name}.${error.value.name}` : error.name;
+  return named(isEnum(error.value) ? `${error.name}.${error.value.name}` : error.name);
 }
 
 export class Chain {
@@ -146,7 +156,7 @@ export class Chain {
   }
 
   /**
-   * The node's runtime, its pins verified: read once per runtime version, the version itself asked again after RUNTIME_TTL_MS. A
+   * The node's runtime, its pins verified: read once per runtime version and code, both asked again after RUNTIME_TTL_MS. A
    * transaction signed for a version the chain just left is refused by the node, and `forgetRuntime` then reads the new one.
    */
   async runtime(): Promise<Runtime> {
@@ -154,16 +164,30 @@ export class Chain {
     if (!this.genesisChecked) {
       const genesis = await this.rpc.call<string>("chain_getBlockHash", [0]);
       if (genesis !== NETWORKS[this.network].genesisHash)
-        throw new Error(`${this.rpc.url} serves another chain than ${NETWORKS[this.network].name}: nothing is signed for it`);
+        throw new Error(`${this.rpc.host} serves another chain than ${NETWORKS[this.network].name}: nothing is signed for it`);
       this.genesisChecked = true;
     }
-    const version = await this.rpc.call<{ specVersion: number; transactionVersion: number }>("state_getRuntimeVersion");
-    this.versionReadAt = performance.now();
-    if (this.cached?.specVersion === version.specVersion && this.cached.transactionVersion === version.transactionVersion)
-      return this.cached;
-    const metadata = parseMetadata(fromHex(await this.rpc.call<string>("state_call", ["Metadata_metadata_at_version", "0x0f000000"])));
+    // One block for the version, the code and the metadata: an endpoint that spreads its requests over several nodes could
+    // otherwise pair a new version with the metadata of the runtime before it, which passed the pins.
+    const at = await this.rpc.call<string>("chain_getFinalizedHead");
+    const version = await this.rpc.call<{ specVersion?: unknown; transactionVersion?: unknown } | null>("state_getRuntimeVersion", [at]);
+    const code = await this.rpc.call<unknown>("state_getStorageHash", [CODE_KEY, at]);
+    const { specVersion, transactionVersion } = version ?? {};
+    if (!isU32(specVersion) || !isU32(transactionVersion) || typeof code !== "string" || !/^0x[0-9a-f]{64}$/.test(code))
+      throw new Error(`${this.rpc.host} gave no readable runtime version: nothing is signed without one`);
+    const known = this.cached;
+    if (known && known.specVersion === specVersion && known.transactionVersion === transactionVersion && known.code === code) {
+      this.versionReadAt = performance.now();
+      return known;
+    }
+    // A runtime that fails a check below leaves none trusted, not the one before it.
+    this.cached = undefined;
+    if (transactionVersion !== TRANSACTION_VERSION)
+      throw new RuntimeMismatch(`the transaction version is ${transactionVersion}, pinned as ${TRANSACTION_VERSION}`);
+    const metadata = parseMetadata(fromHex(await this.rpc.call<string>("state_call", ["Metadata_metadata_at_version", "0x0f000000", at])));
     verifyPins(metadata);
-    this.cached = { specVersion: version.specVersion, transactionVersion: version.transactionVersion, metadata };
+    this.cached = { specVersion, transactionVersion, code, metadata };
+    this.versionReadAt = performance.now();
     return this.cached;
   }
 
@@ -273,12 +297,15 @@ export class Chain {
     return this.rpc.call<string>("author_submitExtrinsic", [toHex(transaction)]);
   }
 
-  /** Where `transaction` landed among the blocks `from` to `to`, undefined when none of them holds it. */
+  /**
+   * Where `transaction` landed among the blocks `from` to `to`, undefined when none of them holds it. A block the node does not
+   * serve throws: a node behind the others says nothing of what the block holds.
+   */
   async find(transaction: Uint8Array, from: number, to: number): Promise<{ block: number; blockHash: string; index: number } | undefined> {
     const wanted = toHex(transaction);
     for (let block = from; block <= to; block++) {
       const blockHash = await this.rpc.call<string | null>("chain_getBlockHash", [block]);
-      if (!blockHash) return undefined;
+      if (!blockHash) throw new RpcError(`${this.rpc.host} does not serve block ${block} yet`);
       const body = await this.rpc.call<{ block: { extrinsics: string[] } }>("chain_getBlock", [blockHash]);
       const index = body.block.extrinsics.indexOf(wanted);
       if (index >= 0) return { block, blockHash, index };

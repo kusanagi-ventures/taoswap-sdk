@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { VERSION } from "../src/server.ts";
@@ -21,7 +21,7 @@ describe("the taoswap-signer command", () => {
     const out = created.result?.structuredContent as { address: string; network: string; policy_file: string };
     assert.equal(out.network, "Bittensor testnet");
     assert.equal(out.policy_file, join(home, "policy-testnet.json"));
-    assert.ok(existsSync(join(home, "wallet.json")));
+    assert.ok(existsSync(join(home, "wallet.json")) && existsSync(out.policy_file));
     const phrase = (JSON.parse(readFileSync(join(home, "wallet.json"), "utf8")) as { phrase: string }).phrase;
     assert.equal(await server.close(), 0);
     assert.ok(!server.stdout().includes(phrase) && !server.stderr().includes(phrase));
@@ -33,6 +33,19 @@ describe("the taoswap-signer command", () => {
       where.stdout(),
       new RegExp(`^wallet   ${out.address}\nfolder   ${home}\npolicy   .*policy-testnet\\.json \\(Bittensor testnet\\)\n$`),
     );
+
+    const policy = (args: string[]) => launch(["policy", ...args], { TAOSWAP_SIGNER_HOME: home });
+    const kept = policy(["--network", "testnet"]);
+    assert.equal(await kept.exited(), 0);
+    assert.equal(kept.stdout(), `already there, left as it is: ${out.policy_file}\n`);
+    rmSync(out.policy_file);
+    const written = policy(["--network", "testnet"]);
+    assert.equal(await written.exited(), 0);
+    assert.equal(written.stdout(), `written with the default limits: ${out.policy_file}\n`);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(out.policy_file, "utf8")) as object).slice(0, 2), [
+      "max_tao_per_trade",
+      "max_tao_per_day",
+    ]);
   });
 
   it("prints the recovery phrase to a terminal alone, never to a pipe an agent could read", async () => {
@@ -54,16 +67,25 @@ describe("the taoswap-signer command", () => {
       [[], { TAOSWAP_SIGNER_NETWORK: "local" }, /--network must be finney or testnet: got local/],
       [["--rpc", "http://node.example"], {}, /--rpc must be an https URL, or http on this machine/],
       [["--rpc", "wss://node.example"], {}, /--rpc must be an https URL/],
+      [["--rpc", ""], { TAOSWAP_SIGNER_RPC: "https://node.example" }, /--rpc must be an https URL/],
+      [["--rpc", "https://user:hunter2@node.example"], {}, /--rpc must not carry a user name or a password/],
+      [["--network", ""], { TAOSWAP_SIGNER_NETWORK: "testnet" }, /--network must be finney or testnet: got nothing/],
+      [["where"], { TAOSWAP_SIGNER_HOME: "wallets/mine" }, /TAOSWAP_SIGNER_HOME must be an absolute path/],
+      [["--http"], {}, /Unknown option '--http'.*: see --help/],
+      [["where", "backup"], {}, /one command at most, got where backup: see --help/],
       [["sign"], {}, /unknown command sign/],
     ];
     for (const [args, env, message] of cases) {
       const server = launch(args, { TAOSWAP_SIGNER_HOME: tempHome(), ...env });
       assert.equal(await server.exited(), 2, args.join(" "));
       assert.match(server.stderr(), message);
+      assert.equal(server.stdout(), "", "nothing but MCP frames ever goes to stdout in server mode");
+      assert.ok(!server.stderr().includes("hunter2"));
     }
-    const http = launch(["--http"], { TAOSWAP_SIGNER_HOME: tempHome() });
-    assert.equal(await http.exited(), 2);
-    assert.match(http.stdout(), /It serves stdio alone: there is no HTTP mode\./);
+    const help = launch(["--help"], { TAOSWAP_SIGNER_HOME: tempHome() });
+    assert.equal(await help.exited(), 0);
+    assert.match(help.stdout(), /It serves stdio alone: there is no HTTP mode\./);
+    assert.ok(help.stdout().includes(`npx -y taoswap-signer@${VERSION} backup`));
     const version = launch(["--version"]);
     assert.equal(await version.exited(), 0);
     assert.equal(version.stdout().trim(), VERSION);

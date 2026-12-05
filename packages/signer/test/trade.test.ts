@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { verify } from "@scure/sr25519";
 import { Chain, NETWORKS } from "../src/chain.ts";
@@ -7,7 +8,17 @@ import { decodeAddress } from "../src/hash.ts";
 import { encodeCall, extensionBytes, throughStakingProxy } from "../src/pins.ts";
 import { Rpc } from "../src/rpc.ts";
 import { concat, fromHex, toHex } from "../src/scale.ts";
-import { createWallet, loadPolicy, type Policy, policyFile, Refused, readJournal } from "../src/store.ts";
+import {
+  appendJournal,
+  createWallet,
+  type JournalEntry,
+  loadPolicy,
+  type Policy,
+  policyFile,
+  Refused,
+  readJournal,
+  writeDefaultPolicy,
+} from "../src/store.ts";
 import { executeTrade, fromRao, settlePending, type TradeDeps, type TradeRequest, toRao } from "../src/trade.ts";
 import { blockHash, event, FakeNode, metadata, OTHER, SECOND_VALIDATOR, takeApart, tempHome, VALIDATOR } from "./helpers.ts";
 
@@ -17,6 +28,7 @@ const NOW = new Date("2026-12-05T12:00:00Z");
 function setup(policy: Partial<Policy> = {}) {
   const home = tempHome();
   const { address } = createWallet(home, undefined);
+  writeDefaultPolicy(home, "finney");
   const node = new FakeNode();
   node.free.set(address, 3n * TAO);
   node.prices.set(64, 68_039_032n);
@@ -68,11 +80,11 @@ describe("a stake", () => {
     assert.deepEqual(result.call, {
       pallet: "SubtensorModule",
       method: "add_stake_limit",
-      args: { hotkey: VALIDATOR, netuid: 64, amount_staked: "500000000", limit_price: "68719423", allow_partial: false },
+      args: { hotkey: VALIDATOR, netuid: 64, amount_staked: "500000000", limit_price: "68719422", allow_partial: false },
       through_staking_proxy: false,
     });
     assert.deepEqual(result.limit, {
-      price: "0.068719423",
+      price: "0.068719422",
       unit: "TAO per alpha",
       tolerance_percent: 1,
       reference_price: "0.068039032",
@@ -84,7 +96,7 @@ describe("a stake", () => {
     assert.equal(node.submitted.length, 1);
     assert.equal(
       signedCall(node.submitted[0] ?? "", address),
-      toHex(encodeCall({ method: "add_stake_limit", hotkey: decodeAddress(VALIDATOR), netuid: 64, amount: TAO / 2n, limit: 68_719_423n })),
+      toHex(encodeCall({ method: "add_stake_limit", hotkey: decodeAddress(VALIDATOR), netuid: 64, amount: TAO / 2n, limit: 68_719_422n })),
     );
     const [entry] = readJournal(home, "finney");
     assert.deepEqual(
@@ -97,7 +109,7 @@ describe("a stake", () => {
   it("takes a tolerance under the policy's, a validator of the policy, and root one for one without a limit", async () => {
     const { node, address, trade } = setup({ validators: [VALIDATOR, SECOND_VALIDATOR] });
     const tight = await trade({ sell: "tao", buy: 64, amount: "0.1", tolerancePercent: 0.25, hotkey: SECOND_VALIDATOR });
-    assert.equal(tight.call.args.limit_price, "68209130", "ceil(68039032 x 1.0025)");
+    assert.equal(tight.call.args.limit_price, "68209129", "68039032 x 1.0025 = 68209129.58, rounded toward the price");
     assert.equal(tight.call.args.hotkey, SECOND_VALIDATOR);
     const root = await trade({ sell: "tao", buy: 0, amount: "0.2" });
     assert.deepEqual(
@@ -185,6 +197,47 @@ describe("the policy", () => {
     );
     assert.equal(node.count("author_submitExtrinsic"), 0);
   });
+
+  it("holds a sale and a swap to its subnets on both sides, and counts them at the pool's price", async () => {
+    const { node, address, trade } = setup({ netuids: [64, 3], max_tao_per_trade: 0.5 });
+    node.prices.set(3, 24_000_000n);
+    node.positions.set(address, [
+      { hotkey: VALIDATOR, netuid: 18, stake: 5n * TAO },
+      { hotkey: VALIDATOR, netuid: 64, stake: 50n * TAO },
+      { hotkey: VALIDATOR, netuid: 3, stake: 50n * TAO },
+    ]);
+    for (const [sell, buy] of [
+      [18, "tao"],
+      [18, 64],
+      [64, 18],
+    ] as const)
+      assert.match(await refusal(trade({ sell, buy, amount: "1" })), /^The policy does not allow subnet 18: its netuids are 64, 3\.$/);
+    assert.match(
+      await refusal(trade({ sell: 64, buy: "tao", amount: "10" })),
+      /^This trade is worth 0\.68039032 TAO, above the policy's max_tao_per_trade of 0\.5\./,
+      "10 alpha at 0.068039032, the fee and the price impact not taken off",
+    );
+    assert.match(
+      await refusal(trade({ sell: 3, buy: 64, amount: "25" })),
+      /^This trade is worth 0\.6 TAO, above the policy's max_tao_per_trade/,
+    );
+    assert.equal(node.count("author_submitExtrinsic"), 0);
+  });
+
+  it("rounds a limit and a tolerance toward the price, and refuses a limit that leaves the tolerance no room", async () => {
+    const { node, address, trade } = setup({ max_tolerance_percent: 0.015 });
+    const fine = await trade({ sell: "tao", buy: 64, amount: "0.1", dryRun: true });
+    assert.deepEqual(
+      [fine.limit?.tolerance_percent, fine.limit?.price],
+      [0.01, "0.068045835"],
+      "0.015% is held as 0.01%, and 68039032 x 1.0001 = 68045835.9 rounds down",
+    );
+    node.prices.set(7, 1000n);
+    node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 7, stake: 5n * TAO }]);
+    const noRoom = /^At a price this small, a limit in whole rao leaves no room for this tolerance: nothing is signed\./;
+    assert.match(await refusal(trade({ sell: "tao", buy: 7, amount: "0.1", dryRun: true })), noRoom);
+    assert.match(await refusal(trade({ sell: 7, buy: "tao", amount: "1", dryRun: true })), noRoom);
+  });
 });
 
 describe("an unstake and a swap", () => {
@@ -198,18 +251,19 @@ describe("an unstake and a swap", () => {
     const part = await trade({ sell: 64, buy: "tao", amount: "10" });
     assert.deepEqual(
       [part.status, part.call.method, part.call.args.amount_unstaked, part.call.args.limit_price, part.tao_value],
-      ["included", "remove_stake_limit", "10000000000", "67358641", "0.680050124"],
+      ["included", "remove_stake_limit", "10000000000", "67358642", "0.68039032"],
     );
+    assert.equal(part.call.args.limit_price, "67358642", "68039032 x 0.99 = 67358641.68, rounded toward the price");
     assert.deepEqual(part.expected, { receive: "0.680050124", unit: "TAO" });
     assert.equal(part.trade.hotkey, VALIDATOR);
     const whole = await trade({ sell: 64, buy: "tao", amount: "all", tolerancePercent: 0.5 });
     assert.deepEqual(
       [whole.call.method, whole.call.args, whole.trade.amount],
-      ["remove_stake_full_limit", { hotkey: VALIDATOR, netuid: 64, limit_price: "67698836" }, "40"],
+      ["remove_stake_full_limit", { hotkey: VALIDATOR, netuid: 64, limit_price: "67698837" }, "40"],
     );
     assert.equal(
       signedCall(node.submitted[1] ?? "", address),
-      toHex(encodeCall({ method: "remove_stake_full_limit", hotkey: decodeAddress(VALIDATOR), netuid: 64, limit: 67_698_836n })),
+      toHex(encodeCall({ method: "remove_stake_full_limit", hotkey: decodeAddress(VALIDATOR), netuid: 64, limit: 67_698_837n })),
     );
   });
 
@@ -244,17 +298,17 @@ describe("an unstake and a swap", () => {
       origin_netuid: 18,
       destination_netuid: 64,
       alpha_amount: "50000000000",
-      limit_price: "349211316",
+      limit_price: "349211317",
       allow_partial: false,
     });
     assert.deepEqual(swap.limit, {
-      price: "0.349211316",
+      price: "0.349211317",
       unit: "alpha of subnet 64 per alpha of subnet 18",
       tolerance_percent: 1,
       reference_price: "0.352738704",
       price_after: "0.35273872",
     });
-    assert.equal(swap.tao_value, "1.1994", "50 alpha at 0.024, less the pool's fee");
+    assert.equal(swap.tao_value, "1.2", "50 alpha at the pool's price of 0.024, the fee not taken off");
     assert.equal(swap.trade.kind, "swap");
     assert.equal(
       signedCall(node.submitted[0] ?? "", address),
@@ -265,7 +319,7 @@ describe("an unstake and a swap", () => {
           origin: 18,
           destination: 64,
           amount: 50n * TAO,
-          limit: 349_211_316n,
+          limit: 349_211_317n,
         }),
       ),
     );
@@ -317,7 +371,7 @@ describe("a trade too large for its pool", () => {
     );
   });
 
-  it("is signed all the same when the node cannot simulate it, the chain's own limit still holding", async () => {
+  it("is not signed when the node cannot simulate it, since its own price impact is then unknown", async () => {
     const { node, home } = setup();
     const rpc = new Rpc("https://node.test", {
       spacingMs: 0,
@@ -330,9 +384,11 @@ describe("a trade too large for its pool", () => {
       },
     });
     const deps: TradeDeps = { chain: new Chain("finney", rpc), home, password: undefined, sleep: async () => {}, watchMs: 2000 };
-    const result = await executeTrade(deps, { sell: "tao", buy: 64, amount: "0.5" });
-    assert.deepEqual([result.status, result.expected, result.limit?.price_after], ["included", undefined, undefined]);
-    assert.equal(result.limit?.price, "0.068719423");
+    const unmeasured = /^The node could not simulate this trade, so where its size takes the price is unknown: nothing was signed\./;
+    assert.match(await refusal(executeTrade(deps, { sell: "tao", buy: 64, amount: "0.5" })), unmeasured);
+    assert.match(await refusal(executeTrade(deps, { sell: "tao", buy: 64, amount: "0.5", dryRun: true })), unmeasured);
+    assert.equal(node.count("author_submitExtrinsic"), 0);
+    assert.equal((await executeTrade(deps, { sell: "tao", buy: 0, amount: "0.5" })).status, "included", "root has no pool to simulate");
   });
 });
 
@@ -371,7 +427,7 @@ describe("a Staking proxy", () => {
       hotkey: decodeAddress(VALIDATOR),
       netuid: 64,
       amount: TAO / 2n,
-      limit: 68_719_423n,
+      limit: 68_719_422n,
     });
     assert.equal(signedCall(node.submitted[0] ?? "", address), toHex(throughStakingProxy(decodeAddress(OTHER), inner)));
   });
@@ -419,7 +475,10 @@ describe("after the signature", () => {
     const sent = await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.5" });
     assert.equal(sent.status, "submitted");
     assert.match(sent.note, /it can land until block 1032\. get_wallet settles it.*do not send the trade again before/);
+    const priced = () => node.calls.filter((call) => call.params[0] === "SwapRuntimeApi_current_alpha_price").length;
+    const before = priced();
     assert.match(await refusal(trade({ sell: "tao", buy: 64, amount: "0.1" })), /An earlier trade of this wallet is still settling/);
+    assert.equal(priced(), before, "the trade is priced only once the earlier one is settled");
     assert.equal(node.submitted.length, 1);
     assert.equal(
       (await trade({ sell: "tao", buy: 64, amount: "0.6", dryRun: true })).caps.spent_tao_24h,
@@ -455,6 +514,86 @@ describe("after the signature", () => {
     assert.equal((await executeTrade(deps, { sell: "tao", buy: 64, amount: "0.6", dryRun: true })).caps.spent_tao_24h, "0");
   });
 
+  it("does not give up a trade while a block it could be in was not searched", async () => {
+    const { node, home, deps } = setup();
+    node.include = undefined;
+    await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.5" });
+    node.blocks.set(1031, {
+      extrinsics: ["0x280402000b00", node.submitted[0] ?? ""],
+      events: event.list(event.record(1, event.success())),
+    });
+    // A node behind the others: its best block is under what another one called final.
+    node.finalized = 1033;
+    node.best = 1029;
+    await assert.rejects(settlePending(deps), /does not serve block 1030 yet/);
+    assert.equal(readJournal(home, "finney")[0]?.status, "submitted", "not expired on a search that stopped short");
+    node.best = 1040;
+    assert.deepEqual(await settlePending(deps), []);
+    assert.deepEqual([readJournal(home, "finney")[0]?.status, readJournal(home, "finney")[0]?.block], ["included", 1031]);
+  });
+
+  it("counts a trade found in a block whose events the node no longer serves, and trades again", async () => {
+    const { node, home, deps } = setup();
+    node.include = undefined;
+    await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.5" });
+    node.best = 1004;
+    node.blocks.set(1003, { extrinsics: ["0x280402000b00", node.submitted[0] ?? ""], events: event.list() });
+    let answer: "lost" | "discarded" = "lost";
+    const rpc = new Rpc("https://node.test", {
+      spacingMs: 0,
+      sleep: async () => {},
+      fetch: async (url, init) => {
+        const { id, method, params } = JSON.parse(init.body) as { id: number; method: string; params: unknown[] };
+        if (method !== "state_getStorage" || params[1] !== blockHash(1003)) return node.fetch(url, init);
+        if (answer === "lost") throw new Error("socket hang up");
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id, error: { code: 4003, message: "Client error", data: "State already discarded" } }),
+        );
+      },
+    });
+    const pruned = { ...deps, chain: new Chain("finney", rpc) };
+    await assert.rejects(settlePending(pruned), /got no answer/);
+    assert.equal(readJournal(home, "finney")[0]?.status, "submitted", "an answer that may still come settles nothing");
+    answer = "discarded";
+    assert.deepEqual(await settlePending(pruned), []);
+    const [entry] = readJournal(home, "finney");
+    assert.deepEqual([entry?.status, entry?.block], ["included", 1003]);
+    assert.match(entry?.error ?? "", /^in a block whose events this node no longer serves: counted as traded/);
+    node.include = () => [event.record(1, event.success())];
+    const next = await executeTrade(pruned, { sell: "tao", buy: 64, amount: "0.1" });
+    assert.deepEqual([next.status, next.caps.spent_tao_24h], ["included", "0.5"]);
+  });
+
+  it("follows a transaction the node says it already holds or has set aside, neither being a refusal", async () => {
+    const { node, home, deps, trade } = setup();
+    node.verdict = () => ({ error: { code: 1013, message: "Transaction Already Imported" }, landed: true });
+    const held = await trade({ sell: "tao", buy: 64, amount: "0.5" });
+    assert.deepEqual([held.status, held.block], ["included", 1001]);
+    node.verdict = () => ({ error: { code: 1012, message: "Transaction is temporarily banned" } });
+    const banned = await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.1" });
+    assert.equal(banned.status, "submitted");
+    assert.equal(readJournal(home, "finney")[1]?.status, "submitted", "it stays counted until the chain settles it");
+  });
+
+  it("says what became of a trade even when the journal can no longer be written", {
+    skip: process.platform === "win32" || process.getuid?.() === 0,
+  }, async () => {
+    const { node, home, trade } = setup();
+    const journal = join(home, "journal-finney.jsonl");
+    node.include = () => {
+      chmodSync(journal, 0o400);
+      return [event.record(1, event.success())];
+    };
+    const result = await trade({ sell: "tao", buy: 64, amount: "0.5" });
+    chmodSync(journal, 0o600);
+    assert.equal(result.status, "included");
+    assert.match(
+      result.note,
+      /^Included in block 1001, not yet final\. The journal could not be written: it still holds this trade as sent/,
+    );
+    assert.equal(readJournal(home, "finney")[0]?.status, "submitted", "the trade stays counted");
+  });
+
   it("runs the trades of one wallet one after the other, so the second sees what the first used", async () => {
     const { node, trade } = setup({ max_tao_per_day: 1.5 });
     const [first, second] = await Promise.allSettled([
@@ -475,6 +614,54 @@ describe("after the signature", () => {
     other.node.genesis = NETWORKS.testnet.genesisHash;
     await assert.rejects(other.trade({ sell: "tao", buy: 64, amount: "0.1" }), /serves another chain than Bittensor/);
     assert.equal(other.node.submitted.length, 0);
+  });
+});
+
+describe("two signers on one folder", () => {
+  const theirs = (status: JournalEntry["status"], tao: bigint): JournalEntry => ({
+    time: NOW.toISOString(),
+    hash: "0xf00d",
+    status,
+    kind: "stake",
+    sell: "tao",
+    buy: 64,
+    amount: tao.toString(),
+    tao_value: tao.toString(),
+    account: OTHER,
+    method: "add_stake_limit",
+    birth: 1000,
+    transaction: "0x00",
+  });
+  /** Another process writes its line once this one has passed its checks, while this one reads its nonce. */
+  function racing(started: ReturnType<typeof setup>, line: JournalEntry): TradeDeps {
+    const rpc = new Rpc("https://node.test", {
+      spacingMs: 0,
+      sleep: async () => {},
+      fetch: async (url, init) => {
+        if ((JSON.parse(init.body) as { method: string }).method === "system_accountNextIndex") appendJournal(started.home, "finney", line);
+        return started.node.fetch(url, init);
+      },
+    });
+    return { ...started.deps, chain: new Chain("finney", rpc) };
+  }
+  const refusedAsSecond = "Another taoswap-signer process is trading with this wallet: nothing was sent. Try again in a minute.";
+
+  it("sends nothing when another process signed since its checks, so one trade at most is unsettled", async () => {
+    const started = setup();
+    const deps = racing(started, theirs("submitted", TAO / 2n));
+    assert.equal(await refusal(executeTrade(deps, { sell: "tao", buy: 64, amount: "0.5" })), refusedAsSecond);
+    assert.equal(started.node.submitted.length, 0);
+    const mine = readJournal(started.home, "finney").find((entry) => entry.hash !== "0xf00d");
+    assert.deepEqual([mine?.status, mine?.error], ["refused", "not sent: another taoswap-signer process traded with this wallet"]);
+  });
+
+  it("sends nothing when the other's trade takes the day past its cap, and what still fits goes through", async () => {
+    const started = setup({ max_tao_per_day: 1.2 });
+    const deps = racing(started, theirs("included", (TAO * 8n) / 10n));
+    assert.equal(await refusal(executeTrade(deps, { sell: "tao", buy: 64, amount: "0.5" })), refusedAsSecond);
+    assert.equal(started.node.submitted.length, 0);
+    const fits = await executeTrade(deps, { sell: "tao", buy: 64, amount: "0.3" });
+    assert.deepEqual([fits.status, fits.caps.spent_tao_24h], ["included", "0.8"]);
   });
 });
 

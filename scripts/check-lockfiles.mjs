@@ -9,7 +9,13 @@ export const WORKSPACES = {
   "node_modules/taoswap-signer": "packages/signer",
 };
 
-/** Problems of an npm lockfile (v3): every package from registry.npmjs.org at its own name and version, with sha512, and no other link. */
+/** The one entry that may wait for its tarball: the MCP server's own client, pinned once its release is on npm. */
+const UNPINNED = { file: "packages/mcp/npm-shrinkwrap.json", key: "node_modules/taoswap" };
+
+/**
+ * Problems of an npm lockfile (v3): every package from registry.npmjs.org at its own name and version, with sha512, without an
+ * install script, and no other link.
+ */
 export function npmLockProblems(file, lock, workspaces = WORKSPACES) {
   const problems = [];
   for (const [key, entry] of Object.entries(lock.packages ?? {})) {
@@ -22,12 +28,11 @@ export function npmLockProblems(file, lock, workspaces = WORKSPACES) {
       if (workspaces[key] !== entry.resolved) problems.push(`${file}: ${key} links to ${entry.resolved}, not to its workspace`);
       continue;
     }
+    if (entry.hasInstallScript) problems.push(`${file}: ${key} runs an install script`);
     const name = entry.name ?? key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
     const expected = `https://registry.npmjs.org/${name}/-/${name.split("/").pop()}-${entry.version}.tgz`;
     if (entry.resolved === undefined) {
-      // Only the shrinkwrap's own client may wait for its release to be pinned.
-      if (!(file.endsWith("npm-shrinkwrap.json") && Object.keys(workspaces).includes(key)))
-        problems.push(`${file}: ${key} has no resolved URL`);
+      if (!(file === UNPINNED.file && key === UNPINNED.key)) problems.push(`${file}: ${key} has no resolved URL`);
       continue;
     }
     if (entry.resolved !== expected) problems.push(`${file}: ${key} resolves to ${entry.resolved}, not ${expected}`);

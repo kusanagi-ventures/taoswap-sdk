@@ -43,6 +43,7 @@ export function build(lock, pkg, client) {
     }
     const entry = lock.packages[key];
     if (!entry || entry.link || entry.dev) throw new Error(`${name} is not a hoisted runtime package of package-lock.json`);
+    if (entry.hasInstallScript) throw new Error(`${name} runs an install script, which no shipped package may`);
     if (Object.keys(lock.packages).some((other) => other.startsWith(`${key}/node_modules/`))) {
       throw new Error(`${name} has nested dependencies in package-lock.json: extend this script before shipping them`);
     }

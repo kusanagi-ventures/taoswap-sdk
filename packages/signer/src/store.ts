@@ -1,19 +1,34 @@
 /** What the signer keeps on the user's disk: the wallet, the policy the user sets, and the journal of what it signed. */
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { NETWORKS, type NetworkId } from "./chain.ts";
 import { decodeAddress } from "./hash.ts";
 import { isPhrase, type Keypair, keypairFromPhrase, newPhrase } from "./keys.ts";
+import { VERSION } from "./version.ts";
 
 /** A refusal the user can act on: the tool answers with its message as an error. */
 export class Refused extends Error {
   override readonly name = "Refused";
 }
 
+/** The signer's folder. A relative one would follow the folder each client starts the server in, and so name several wallets. */
 export function signerHome(env: NodeJS.ProcessEnv = process.env): string {
-  return env.TAOSWAP_SIGNER_HOME?.trim() || join(homedir(), ".config", "taoswap-signer");
+  const home = env.TAOSWAP_SIGNER_HOME?.trim() || join(homedir(), ".config", "taoswap-signer");
+  if (!isAbsolute(home)) throw new Refused(`TAOSWAP_SIGNER_HOME must be an absolute path: got ${home}`);
+  return home;
 }
 
 const walletFile = (home: string) => join(home, "wallet.json");
@@ -77,8 +92,15 @@ function unseal(sealed: Sealed, password: string): string {
   }
 }
 
+/** The caps and the daily count are read from these files: one that another account of the machine can write is refused. */
+function ownedAlone(path: string): void {
+  if (process.platform !== "win32" && (statSync(path).mode & 0o022) !== 0)
+    throw new Refused(`${path} can be written by other accounts of this machine: run chmod go-w on it.`);
+}
+
 function ensureHome(home: string): void {
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  ownedAlone(home);
 }
 
 function readWallet(home: string): WalletFile | undefined {
@@ -87,7 +109,13 @@ function readWallet(home: string): WalletFile | undefined {
   // Like an SSH key, a wallet file other accounts of the machine can read is refused rather than used.
   if (process.platform !== "win32" && (statSync(path).mode & 0o077) !== 0)
     throw new Refused(`${path} is readable by other accounts of this machine: run chmod 600 on it.`);
-  const file = JSON.parse(readFileSync(path, "utf8")) as WalletFile;
+  let file: WalletFile;
+  try {
+    file = JSON.parse(readFileSync(path, "utf8")) as WalletFile;
+  } catch {
+    // The parser's own message quotes the text around the fault, which can be words of the phrase.
+    throw new Refused(`${path} is not valid JSON, and its content is not shown: restore the wallet from its recovery phrase.`);
+  }
   if (file?.version !== 1 || typeof file.address !== "string") throw new Refused(`${path} is not a taoswap-signer wallet file.`);
   return file;
 }
@@ -197,8 +225,9 @@ function checkPolicy(value: unknown, path: string): Policy {
   if (netuids !== null && !(Array.isArray(netuids) && netuids.every((n) => Number.isInteger(n) && n >= 0 && n <= 65535)))
     wrong("netuids must be null or a list of netuids from 0 to 65535");
   const address = (candidate: unknown, key: string) => {
+    if (typeof candidate !== "string") return wrong(`${key}: not an address`);
     try {
-      decodeAddress(String(candidate));
+      decodeAddress(candidate);
     } catch (caught) {
       wrong(`${key}: ${caught instanceof Error ? caught.message : "not an address"}`);
     }
@@ -209,17 +238,34 @@ function checkPolicy(value: unknown, path: string): Policy {
   return policy as unknown as Policy;
 }
 
-/** The policy as the file states it now, written with the defaults the first time. A file that does not read whole refuses every trade. */
+/** The command that writes a missing policy file, for the user to run. */
+export const policyCommand = (network: NetworkId) =>
+  `npx -y taoswap-signer@${VERSION} policy${network === "finney" ? "" : ` --network ${network}`}`;
+
+/** Writes the policy file with the defaults where none exists, and says whether it did: an existing file is never replaced. */
+export function writeDefaultPolicy(home: string, network: NetworkId): boolean {
+  ensureHome(home);
+  try {
+    writeFileSync(policyFile(home, network), `${JSON.stringify(defaultPolicy(network), null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    return true;
+  } catch (caught) {
+    if ((caught as NodeJS.ErrnoException).code !== "EEXIST") throw caught;
+    return false;
+  }
+}
+
+/**
+ * The policy as the file states it now. A file that is missing or does not read whole refuses every trade: the defaults are written
+ * with the wallet and by the `policy` command, never at a trade, so deleting the file stops the signer.
+ */
 export function loadPolicy(home: string, network: NetworkId): Policy {
   ensureHome(home);
   const path = policyFile(home, network);
-  if (!existsSync(path)) {
-    try {
-      writeFileSync(path, `${JSON.stringify(defaultPolicy(network), null, 2)}\n`, { mode: 0o600, flag: "wx" });
-    } catch (caught) {
-      if ((caught as NodeJS.ErrnoException).code !== "EEXIST") throw caught;
-    }
-  }
+  if (!existsSync(path))
+    throw new Refused(
+      `${path} is missing, and nothing is signed without it. The user writes it again with the default limits by running ${policyCommand(network)} in their own terminal, then sets their limits.`,
+    );
+  ownedAlone(path);
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(path, "utf8"));
@@ -256,24 +302,57 @@ export interface JournalEntry {
   moved?: { name: string; netuid: number; tao: string; alpha: string }[];
 }
 
+/** Adds a line and has the disk keep it: a trade sent and then lost from the journal would no longer count against the caps. */
 export function appendJournal(home: string, network: NetworkId, entry: JournalEntry): void {
   ensureHome(home);
-  appendFileSync(journalFile(home, network), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+  const file = openSync(journalFile(home, network), "a", 0o600);
+  try {
+    writeSync(file, `${JSON.stringify(entry)}\n`);
+    fsyncSync(file);
+  } finally {
+    closeSync(file);
+  }
+}
+
+const STATUSES: readonly string[] = ["submitted", "included", "failed", "refused", "expired"] satisfies TradeStatus[];
+const digits = (value: unknown) => typeof value === "string" && /^\d+$/.test(value);
+
+/** Whether a journal line holds what the caps and the settling of a trade read from it. */
+function isEntry(value: unknown): value is JournalEntry {
+  if (typeof value !== "object" || value === null) return false;
+  const entry = value as Record<string, unknown>;
+  return (
+    typeof entry.hash === "string" &&
+    typeof entry.status === "string" &&
+    STATUSES.includes(entry.status) &&
+    typeof entry.time === "string" &&
+    Number.isFinite(Date.parse(entry.time)) &&
+    digits(entry.amount) &&
+    digits(entry.tao_value) &&
+    typeof entry.transaction === "string" &&
+    Number.isSafeInteger(entry.birth)
+  );
 }
 
 /** The journal's trades, oldest first, each in its latest state. */
 export function readJournal(home: string, network: NetworkId): JournalEntry[] {
   const path = journalFile(home, network);
   if (!existsSync(path)) return [];
+  ownedAlone(home);
+  ownedAlone(path);
+  const unread = new Refused(
+    `${path} holds a line that is not a trade. Nothing is signed until the file is fixed, since the daily cap reads it.`,
+  );
   const latest = new Map<string, JournalEntry>();
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (!line.trim()) continue;
-    let entry: JournalEntry;
+    let entry: unknown;
     try {
-      entry = JSON.parse(line) as JournalEntry;
+      entry = JSON.parse(line);
     } catch {
-      throw new Refused(`${path} holds a line that is not JSON. Nothing is signed until the file is fixed, since the daily cap reads it.`);
+      throw unread;
     }
+    if (!isEntry(entry)) throw unread;
     latest.set(entry.hash, entry);
   }
   return [...latest.values()];
