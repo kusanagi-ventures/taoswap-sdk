@@ -1,6 +1,7 @@
 import { limitOrderLink, type Taoswap, TaoswapError, tradeLink, transferLink, walletCreationLink } from "taoswap";
 import { z } from "zod";
-import { estimateLimit, estimateTrade, type Pool } from "./estimate.ts";
+import { callLine, DEFAULT_TOLERANCE_PERCENT, tradeCall } from "./call.ts";
+import { estimateLimit, estimateTrade, type Pool, priceMovePercent } from "./estimate.ts";
 import { addressProblem } from "./ss58.ts";
 
 /** A check an action failed: the tool answers with the reason as an error, and prepares no link. */
@@ -19,7 +20,13 @@ export interface Check {
 }
 
 export interface Prepared {
-  structured: { url: string; action: Record<string, unknown>; estimate?: Record<string, unknown>; checks: Check[] };
+  structured: {
+    url: string;
+    action: Record<string, unknown>;
+    estimate?: Record<string, unknown>;
+    call?: Record<string, unknown>;
+    checks: Check[];
+  };
   text: string;
 }
 
@@ -40,11 +47,26 @@ const VALIDATOR_QUERY = { page_size: 500 };
 const APP_SHOWS = "The app shows the live quote, slippage and fees before the user signs.";
 const OPEN = "Link for the user to open, review and sign in their own wallet";
 
+/** Wallets a user creates on their own machine, where the recovery phrase stays. */
+const LOCAL_WALLETS = [
+  { with: "btcli", how: "the user runs `btcli wallet create` in their own terminal" },
+  {
+    with: "taoswap-signer",
+    how: "an MCP server the user adds with `npx -y taoswap-signer@latest`, whose create_wallet keeps the phrase in a file and returns the address alone",
+  },
+];
+
 const asset = z.union([z.literal("tao"), z.number().int().min(0).max(65535)]);
 const decimalInput = z.union([z.number(), z.string()]);
 const checks = z.array(z.object({ check: z.string(), url: z.string().optional() }));
-const output = (action: z.ZodObject, estimate?: z.ZodObject) =>
-  z.object({ url: z.string(), action, ...(estimate ? { estimate: estimate.optional() } : {}), checks });
+const output = (action: z.ZodObject, estimate?: z.ZodObject, call?: z.ZodObject) =>
+  z.object({
+    url: z.string(),
+    action,
+    ...(estimate ? { estimate: estimate.optional() } : {}),
+    ...(call ? { call: call.optional() } : {}),
+    checks,
+  });
 
 const unitOf = (side: "tao" | number) => (side === "tao" ? "TAO" : side === 0 ? "TAO staked on root" : `alpha of subnet ${side}`);
 const round = (value: number) => Number(value.toPrecision(6));
@@ -116,7 +138,7 @@ const prepareTrade: ActionTool = {
   title: "Prepare a trade",
   operations: ["/v2/subnets/{netuid}/", "/v2/subnets/{netuid}/validators/"],
   description:
-    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0, which the link writes root. The amount is in the sold asset. The hotkey names the validator to stake to on a stake, else the position sold: on a swap, the position on the subnet sold, the app picking the validator on the subnet bought. Checks that each subnet exists and, on a stake, that the hotkey is a validator of the subnet bought; on an unstake or a swap, a hotkey missing from the validators of the subnet sold is reported, not refused, since taoswap.org checks that the user holds a position with it. Then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote.',
+    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0, which the link writes root. The amount is in the sold asset. The hotkey names the validator to stake to on a stake, else the position sold: on a swap, the position on the subnet sold, the app picking the validator on the subnet bought. Checks that each subnet exists and, on a stake, that the hotkey is a validator of the subnet bought; on an unstake or a swap, a hotkey missing from the validators of the subnet sold is reported, not refused, since taoswap.org checks that the user holds a position with it. Then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote. For a user whose Bittensor wallet is on the machine the assistant runs on (btcli, the Bittensor SDK, the taoswap-signer server), the answer also carries `call`, the same trade as an unsigned chain call with a price limit, which that wallet signs: this server signs nothing and takes no key.',
   input: z.strictObject({
     sell: asset.describe('What the user pays: "tao" for free TAO, or the netuid whose alpha they sell (0 for TAO staked on root).'),
     buy: asset.describe('What the user gets: "tao" for free TAO, or the netuid whose alpha they buy (0 for TAO staked on root).'),
@@ -128,6 +150,14 @@ const prepareTrade: ActionTool = {
       .optional()
       .describe(
         "The validator's SS58 hotkey. On a stake, the one to stake to; on an unstake or a swap, the one whose position on the sold subnet is sold, and on a swap the app picks the validator on the bought subnet. Leave it out to let the app pick its preferred validator or the largest position.",
+      ),
+    tolerance_percent: z
+      .number()
+      .min(0.01)
+      .max(50)
+      .optional()
+      .describe(
+        `For \`call\` only: how far, in percent, the price may sit from the API's last price before the call fails rather than fill, the trade's own price impact included. ${DEFAULT_TOLERANCE_PERCENT} by default. The link leaves slippage to the app.`,
       ),
   }),
   output: output(
@@ -147,9 +177,23 @@ const prepareTrade: ActionTool = {
       prices: z.record(z.string(), z.number()),
       note: z.string(),
     }),
+    z.object({
+      pallet: z.literal("SubtensorModule"),
+      method: z.enum(["add_stake", "add_stake_limit", "remove_stake", "remove_stake_limit", "swap_stake_limit"]),
+      args: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+      tolerance_percent: z.number().optional(),
+      reference_price: z.number().optional(),
+      note: z.string(),
+    }),
   ),
   async run(args, { client }) {
-    const { sell, buy, amount, hotkey } = args as { sell: "tao" | number; buy: "tao" | number; amount: number | string; hotkey?: string };
+    const { sell, buy, amount, hotkey, tolerance_percent } = args as {
+      sell: "tao" | number;
+      buy: "tao" | number;
+      amount: number | string;
+      hotkey?: string;
+      tolerance_percent?: number;
+    };
     const url = linkOrRefuse(() => tradeLink({ sell, buy, amount, ...(hotkey === undefined ? {} : { hotkey }) }, { utm: UTM }));
     const linkAmount = new URL(url).searchParams.get("amount") ?? "";
     const type = sell === "tao" ? "stake" : buy === "tao" ? "unstake" : "swap";
@@ -201,11 +245,39 @@ const prepareTrade: ActionTool = {
       : estimate.fee_percent === 0
         ? `Receives ${estimate.receive} ${estimate.receive_unit}, one for one. ${APP_SHOWS}`
         : `Indicative estimate: about ${estimate.receive} ${estimate.receive_unit} (price impact ${percent(estimate.price_impact_percent)}, fee included), from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`;
+    const tolerance = tolerance_percent ?? DEFAULT_TOLERANCE_PERCENT;
+    const prices = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.price ? [[netuid, subnets[i].price] as const] : [])));
+    const signable = tradeCall({ sell, buy, amount: linkAmount, hotkey, tolerancePercent: tolerance, prices });
+    const move = priceMovePercent(sell, buy, Number(linkAmount), pools);
+    const bound =
+      !signable.call || signable.referencePrice === undefined
+        ? "Amounts are in rao. Free TAO and root trade one for one, so the call carries no price limit."
+        : type === "swap"
+          ? `Amounts are in rao. limit_price is the least alpha of subnet ${buy} received per alpha of subnet ${sell} sold, times 1e9: ${percent(tolerance)} under the ${round(signable.referencePrice)} that the API's last prices give. The call fails rather than fill below it.`
+          : `Amounts are in rao, limit_price in rao per alpha: ${percent(tolerance)} ${type === "stake" ? "above" : "below"} the API's last price of ${signable.referencePrice} TAO per alpha. The call fails rather than fill once the pool's price passes it, the trade's own impact included.`;
+    const call = signable.call && {
+      ...signable.call,
+      ...(signable.referencePrice === undefined ? {} : { tolerance_percent: tolerance, reference_price: signable.referencePrice }),
+      note: `${bound} A Bittensor wallet on the user's machine signs it; this server signs nothing.`,
+    };
+    const signing = signable.call
+      ? [
+          `Call to sign without the web, with a Bittensor wallet on the user's machine (btcli, the Bittensor SDK, the taoswap-signer server): ${callLine(signable.call)}`,
+          bound,
+          ...(signable.houseHotkey ? ["No hotkey was named: the call stakes with Taoswap's validator (Kusanagi), the app's default."] : []),
+          ...(signable.referencePrice !== undefined && move !== undefined && move > tolerance
+            ? [
+                `At this size the trade itself moves the price by about ${percent(move)}, past the tolerance: the call would fail. Lower the amount or raise tolerance_percent.`,
+              ]
+            : []),
+        ]
+      : [`No call to sign here: ${signable.reason}.`];
     return {
       structured: {
         url,
         action: { type, sell, buy, amount: linkAmount, amount_unit: unitOf(sell), ...(hotkey === undefined ? {} : { hotkey }) },
         ...(estimate ? { estimate } : {}),
+        ...(call ? { call } : {}),
         checks: found,
       },
       text: [
@@ -214,6 +286,7 @@ const prepareTrade: ActionTool = {
         about,
         `Checked: ${confirmed.map((c) => c.check).join("; ")}.`,
         ...(validator && !validator.listed ? [sentence(validator.check.check)] : []),
+        ...signing,
       ].join("\n"),
     };
   },
@@ -360,16 +433,17 @@ const prepareNewWallet: ActionTool = {
   title: "Prepare a new wallet",
   operations: [],
   description:
-    "Returns the taoswap.org link where the user creates a wallet in their own browser. The app shows its recovery phrase to the user alone: never ask for it, nor accept it.",
+    "Returns the taoswap.org link where the user creates a wallet in their own browser. The app shows its recovery phrase to the user alone: never ask for it, nor accept it. Also names the ways to create one on the user's own machine instead, where the phrase stays.",
   input: z.strictObject({}),
-  output: output(z.object({ type: z.literal("create_wallet") })),
+  output: output(z.object({ type: z.literal("create_wallet"), local: z.array(z.object({ with: z.string(), how: z.string() })) })),
   async run() {
     const url = walletCreationLink({ utm: UTM });
     return {
-      structured: { url, action: { type: "create_wallet" }, checks: [] },
+      structured: { url, action: { type: "create_wallet", local: LOCAL_WALLETS }, checks: [] },
       text: [
         `Link for the user to open: ${url}`,
         "The app creates the wallet in the user's browser and shows its recovery phrase to them alone. They write it down offline and never share it, with this assistant or anyone else.",
+        `Without the web, on the user's own machine: ${LOCAL_WALLETS.map((way) => `${way.with} (${way.how})`).join("; ")}. The phrase stays on that machine: this server never sees it, and the assistant never reads it back.`,
       ].join("\n"),
     };
   },

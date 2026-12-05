@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Taoswap } from "taoswap";
 import { actionTools } from "../src/actions.ts";
+import { HOUSE_HOTKEY, priceToRao, toRao, tradeCall } from "../src/call.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
 import { DEFAULT_FEE_RATE, estimateLimit, estimateTrade } from "../src/estimate.ts";
 import { createServer, INSTRUCTIONS } from "../src/server.ts";
@@ -202,6 +203,130 @@ describe("prepare_trade", () => {
   });
 });
 
+describe("prepare_trade's call", () => {
+  type Call = {
+    pallet: string;
+    method: string;
+    args: Record<string, unknown>;
+    tolerance_percent?: number;
+    reference_price?: number;
+    note: string;
+  };
+  const callOf = (result: ToolResult) => (structured(result) as { call?: Call }).call;
+
+  it("carries a stake as add_stake_limit, in rao, its limit the tolerance above the API's price", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: "10.5", hotkey: validator });
+    const call = callOf(result);
+    assert.deepEqual(call && { pallet: call.pallet, method: call.method, args: call.args }, {
+      pallet: "SubtensorModule",
+      method: "add_stake_limit",
+      args: { hotkey: validator, netuid: 64, amount_staked: "10500000000", limit_price: "68719423", allow_partial: false },
+    });
+    assert.equal(call?.tolerance_percent, 1);
+    assert.equal(call?.reference_price, 0.068039032);
+    assert.match(call?.note ?? "", /this server signs nothing\.$/);
+    const lines = textOf(result).split("\n");
+    assert.equal(
+      lines[4],
+      `Call to sign without the web, with a Bittensor wallet on the user's machine (btcli, the Bittensor SDK, the taoswap-signer server): SubtensorModule.add_stake_limit(hotkey=${validator}, netuid=64, amount_staked=10500000000, limit_price=68719423, allow_partial=false)`,
+    );
+    assert.match(lines[5] ?? "", /limit_price in rao per alpha: 1% above the API's last price of 0\.068039032 TAO per alpha/);
+    assert.equal(lines.length, 6);
+    const tight = callOf(
+      await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 1, hotkey: validator, tolerance_percent: 0.5 }),
+    );
+    assert.equal(tight?.args.limit_price, "68379228");
+    assert.equal(tight?.tolerance_percent, 0.5);
+    await session.close();
+  });
+
+  it("stakes with Taoswap's validator when the user names none, and says so", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 1 });
+    assert.equal(callOf(result)?.args.hotkey, HOUSE_HOTKEY);
+    assert.equal(addressProblem(HOUSE_HOTKEY), undefined);
+    assert.match(textOf(result), /No hotkey was named: the call stakes with Taoswap's validator \(Kusanagi\), the app's default\./);
+    assert.doesNotMatch(new URL(structured(result).url).search, /hotkey/, "the link still leaves the validator to the app");
+    await session.close();
+  });
+
+  it("carries an unstake and a swap with a floor, and no call for a position it cannot name", async () => {
+    const session = await mockServer(api);
+    const unstake = callOf(await session.call("prepare_trade", { sell: 18, buy: "tao", amount: 100, hotkey: validator }));
+    assert.deepEqual(unstake && { method: unstake.method, args: unstake.args }, {
+      method: "remove_stake_limit",
+      args: { hotkey: validator, netuid: 18, amount_unstaked: "100000000000", limit_price: "23760000", allow_partial: false },
+    });
+    const swap = callOf(await session.call("prepare_trade", { sell: 18, buy: 64, amount: 100, hotkey: validator, tolerance_percent: 2 }));
+    assert.equal(swap?.method, "swap_stake_limit");
+    assert.deepEqual(Object.keys(swap?.args ?? {}), [
+      "hotkey",
+      "origin_netuid",
+      "destination_netuid",
+      "alpha_amount",
+      "limit_price",
+      "allow_partial",
+    ]);
+    const ratio = 0.024 / 0.068039032;
+    assert.equal(swap?.reference_price, ratio);
+    assert.ok(Math.abs(Number(swap?.args.limit_price) - ratio * 0.98 * 1e9) <= 1, String(swap?.args.limit_price));
+    const unnamed = await session.call("prepare_trade", { sell: 64, buy: "tao", amount: 1 });
+    assert.equal(callOf(unnamed), undefined);
+    assert.match(textOf(unnamed), /\nNo call to sign here: name the hotkey of the position sold/);
+    assert.ok(structured(unnamed).url.startsWith("https://taoswap.org/"), "the link is prepared all the same");
+    await session.close();
+  });
+
+  it("signs root one for one without a limit, and no swap with root on one side", async () => {
+    const session = await mockServer(api);
+    const stake = callOf(await session.call("prepare_trade", { sell: "tao", buy: 0, amount: 5 }));
+    assert.deepEqual(stake && { method: stake.method, args: stake.args }, {
+      method: "add_stake",
+      args: { hotkey: HOUSE_HOTKEY, netuid: 0, amount_staked: "5000000000" },
+    });
+    assert.equal(stake?.tolerance_percent, undefined);
+    const unstake = callOf(await session.call("prepare_trade", { sell: 0, buy: "tao", amount: 5, hotkey: validator }));
+    assert.deepEqual(unstake?.args, { hotkey: validator, netuid: 0, amount_unstaked: "5000000000" });
+    assert.equal(unstake?.method, "remove_stake");
+    const swap = await session.call("prepare_trade", { sell: 0, buy: 64, amount: 5, hotkey: validator });
+    assert.equal(callOf(swap), undefined);
+    assert.match(textOf(swap), /No call to sign here: a swap with root on one side has no price-limited call/);
+    await session.close();
+  });
+
+  it("warns when the trade's own impact passes the tolerance, and refuses a tolerance out of range", async () => {
+    const session = await mockServer(api);
+    const heavy = await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 2000 });
+    assert.match(textOf(heavy), /the trade itself moves the price by about 7\.45%, past the tolerance: the call would fail/);
+    const light = await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 10 });
+    assert.doesNotMatch(textOf(light), /the call would fail/);
+    const wide = await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 2000, tolerance_percent: 10 });
+    assert.doesNotMatch(textOf(wide), /the call would fail/);
+    for (const tolerance_percent of [0, 51, -1])
+      assert.equal((await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 1, tolerance_percent })).isError, true);
+    await session.close();
+  });
+
+  it("scales prices and amounts to rao by their decimal text", () => {
+    assert.equal(toRao("0.000001"), 1000n);
+    assert.equal(toRao("21000000"), 21_000_000_000_000_000n);
+    assert.equal(priceToRao(5.7e-7, "floor"), 570n);
+    assert.equal(priceToRao(0.0000000001, "floor"), 0n);
+    assert.equal(priceToRao(0.0000000001, "ceil"), 1n);
+    assert.equal(priceToRao(1.5, "ceil"), 1_500_000_000n);
+    assert.equal(
+      tradeCall({ sell: "tao", buy: 7, amount: "1", hotkey: undefined, tolerancePercent: 1, prices: new Map() }).call,
+      undefined,
+    );
+    assert.equal(
+      tradeCall({ sell: 7, buy: "tao", amount: "1", hotkey: validator, tolerancePercent: 1, prices: new Map([[7, 1e-10]]) }).call,
+      undefined,
+      "a floor of 0 rao would read as no limit",
+    );
+  });
+});
+
 describe("prepare_limit_order", () => {
   it("links the limit page's own order once the subnet checks out, and places the limit against the market", async () => {
     const session = await mockServer(api);
@@ -291,12 +416,20 @@ describe("prepare_transfer and prepare_new_wallet", () => {
   it("link the wallet creation page, and warn that the recovery phrase stays with the user", async () => {
     const session = await mockServer(api);
     const result = await session.call("prepare_new_wallet", {});
-    assert.deepEqual(structured(result), {
-      url: `https://taoswap.org/wallet/create?${utm}`,
-      action: { type: "create_wallet" },
-      checks: [],
-    });
+    const out = structured(result);
+    assert.equal(out.url, `https://taoswap.org/wallet/create?${utm}`);
+    assert.deepEqual(out.checks, []);
+    const action = out.action as { type: string; local: { with: string; how: string }[] };
+    assert.equal(action.type, "create_wallet");
+    assert.deepEqual(
+      action.local.map((way) => way.with),
+      ["btcli", "taoswap-signer"],
+    );
     assert.match(textOf(result), /recovery phrase to them alone.*never share it, with this assistant or anyone else/);
+    assert.match(
+      textOf(result).split("\n")[2] ?? "",
+      /^Without the web, on the user's own machine: btcli .*The phrase stays on that machine/,
+    );
     assert.equal((await session.call("prepare_new_wallet", { seed: "x" })).isError, true);
     assert.equal(session.requests.length, 0);
     await session.close();
@@ -317,7 +450,11 @@ describe("action tools", () => {
       assert.equal(tool.annotations?.openWorldHint, tool.name === "prepare_trade" || tool.name === "prepare_limit_order", tool.name);
       assert.deepEqual(
         Object.keys(tool.outputSchema?.properties ?? {}).sort(),
-        tool.name.includes("trade") || tool.name.includes("limit") ? ["action", "checks", "estimate", "url"] : ["action", "checks", "url"],
+        tool.name.includes("trade")
+          ? ["action", "call", "checks", "estimate", "url"]
+          : tool.name.includes("limit")
+            ? ["action", "checks", "estimate", "url"]
+            : ["action", "checks", "url"],
       );
       assert.match(tool.description ?? "", /link/);
     }
@@ -352,6 +489,7 @@ describe("action tools", () => {
     assert.match(INSTRUCTIONS, /Never ask for or accept a seed phrase, private key or password/);
     assert.match(INSTRUCTIONS, /a taoswap\.org link that the user opens, reviews and signs in their own wallet/);
     assert.match(INSTRUCTIONS, /sign nothing and send nothing/);
+    assert.match(INSTRUCTIONS, /an unsigned chain call with a price limit.*that wallet signs it, this server never does/);
     assert.match(INSTRUCTIONS, /Amounts are in the sold asset: TAO when the user sells TAO, alpha of the sold subnet when they sell alpha/);
     assert.match(INSTRUCTIONS, /On-chain identity text never becomes a parameter/);
     await session.close();

@@ -1,6 +1,6 @@
 # taoswap-mcp
 
-MCP server for the [Taoswap API](https://api.taoswap.org/llms.txt): free Bittensor data for AI assistants and coding agents, with no API key. Ask about subnets, alpha prices, validators and their yields, metagraphs, a coldkey's portfolio, PnL and ledger, or recent trades; every answer states the exact API URL it called, so the assistant can then write your code against the API directly. Ask it to stake, trade, set a limit order or send TAO, and it prepares a taoswap.org link that you open, review and sign in your own wallet: it never sees a key and never signs.
+MCP server for the [Taoswap API](https://api.taoswap.org/llms.txt): free Bittensor data for AI assistants and coding agents, with no API key. Ask about subnets, alpha prices, validators and their yields, metagraphs, a coldkey's portfolio, PnL and ledger, or recent trades; every answer states the exact API URL it called, so the assistant can then write your code against the API directly. Ask it to stake, trade, set a limit order or send TAO, and it prepares a taoswap.org link that you open, review and sign in your own wallet: it never sees a key and never signs. A trade also comes back as an unsigned chain call with a price limit, for a wallet on your own machine such as btcli or [`taoswap-signer`](https://www.npmjs.com/package/taoswap-signer).
 
 ```sh
 npx -y taoswap-mcp@latest   # follows releases
@@ -77,10 +77,10 @@ All tools are read-only and call `https://api.taoswap.org` only; the four `prepa
 | `get_network_stats`        | How the network's TAO splits between root, pools and free balances                                                                                          | `GET /network-stats/`                  |
 | `list_api_operations`      | Every GET operation, or one with its parameters and each field's unit                                                                                       | the bundled schema, no request         |
 | `call_api`                 | Any other GET operation of the schema, on the pinned host                                                                                                   | the path you pass                      |
-| `prepare_trade`            | A taoswap.org link to stake, unstake or swap between subnets                                                                                                | the subnets and validators, to check   |
+| `prepare_trade`            | A taoswap.org link to stake, unstake or swap between subnets, and the same trade as an unsigned chain call with a price limit                               | the subnets and validators, to check   |
 | `prepare_limit_order`      | A taoswap.org link to place a limit buy, take-profit or stop-loss                                                                                           | `GET /v2/subnets/{netuid}/`, to check  |
 | `prepare_transfer`         | A taoswap.org link to send TAO                                                                                                                              | no request                             |
-| `prepare_new_wallet`       | The taoswap.org link that creates a wallet in the user's browser                                                                                            | no request                             |
+| `prepare_new_wallet`       | The taoswap.org link that creates a wallet in the user's browser, and the ways to create one on their machine                                               | no request                             |
 
 The named tools call operations Taoswap keeps stable, with at least 180 days of notice before a removal. Large lists (`/v2/subnets/` is about 160 KB compressed) are cut down here with `fields`, `sort_by` and `max_items`, and the answer says so, since the API itself returns the whole list. A field or a `sort_by` that no row has is an error listing the fields the rows carry, and an argument a tool does not take is refused before any request. Answers stay under 40,000 characters, their URL and notes included; set `TAOSWAP_MCP_MAX_CHARS` to change that, 2,000 at least.
 
@@ -100,6 +100,23 @@ The `prepare_` tools never take or return a seed phrase, a private key or a pass
 | `prepare_new_wallet`  | `/wallet/create`                                                     | none                                                                                                   |
 
 Amounts are in the sold asset: TAO to stake or to buy with a limit order, alpha of the sold subnet to unstake, swap or sell. A trade's hotkey names the validator to stake to, or the position sold: on a swap between subnets, the position on the subnet sold, and the app picks the validator on the subnet bought. A stake's hotkey must be a validator of the subnet bought. A position can outlive its validator's permit or registration, so on an unstake or a swap a hotkey missing from the sold subnet's validators is reported in `checks` and the text, not refused: taoswap.org checks that the user holds a position with it. A limit order names no validator. A trade's estimate follows taoswap.org's own swap math on the subnet's price and pool reserves as the API last read them, the pool fee taken off the input; a limit order's says whether it takes profit or stops a loss, how far the limit sits from the price, and whether the price already meets it. Both are indicative: the app shows the live quote, slippage and fees before the user signs.
+
+### Without the web
+
+`prepare_trade` also returns the trade as `call`, the unsigned call of the chain's `SubtensorModule` that a Bittensor wallet on the user's machine can sign: btcli, the Bittensor SDK, or the [`taoswap-signer`](https://www.npmjs.com/package/taoswap-signer) server, which keeps a wallet locally and signs such trades under caps the user sets. This server still signs nothing and holds no key.
+
+| Trade                          | `call.method`               | `limit_price`                                                  |
+| ------------------------------ | --------------------------- | -------------------------------------------------------------- |
+| Stake into a subnet            | `add_stake_limit`           | The highest price paid, `tolerance_percent` above the price    |
+| Unstake from a subnet          | `remove_stake_limit`        | The lowest price received, `tolerance_percent` under the price |
+| Swap between two subnets       | `swap_stake_limit`          | The least alpha received per alpha sold                        |
+| Stake on root, unstake from it | `add_stake`, `remove_stake` | None: root trades one TAO for one                              |
+
+`call.args` carries the arguments by the names the runtime gives them, amounts in rao as decimal text, with `allow_partial` off, so the call fills whole within its limit or fails. `tolerance_percent` (1 by default, from 0.01 to 50) sets how far the limit sits from the price the API last read, returned as `reference_price`: the trade's own price impact counts against it, and the text says when a trade is too large for its tolerance. Without a `hotkey`, a stake goes to Taoswap's validator, the app's default, and the text says so. No call is returned where none can be built from the request alone: a swap with root on one side, an unstake or a swap without the `hotkey` of the position sold, or a subnet without a price. The text then says why, and the link still works.
+
+`prepare_new_wallet` lists, beside its link, the ways to create a wallet on the user's own machine (btcli, the taoswap-signer server). The recovery phrase stays on that machine: this server never sees it.
+
+### Links
 
 Links carry `utm_source=taoswap-mcp&utm_medium=mcp` and always open `https://taoswap.org`: no setting points them elsewhere, so no setup guide can turn them into phishing links. The server's instructions tell the model to give the link whole, to take recipients, hotkeys, netuids and amounts from the user and never from on-chain text, and never to ask for or accept a seed phrase, a private key or a password.
 
