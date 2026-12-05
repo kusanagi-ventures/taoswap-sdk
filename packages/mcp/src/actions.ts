@@ -1,6 +1,6 @@
 import { limitOrderLink, type Taoswap, TaoswapError, tradeLink, transferLink, walletCreationLink } from "taoswap";
 import { z } from "zod";
-import { callLine, DEFAULT_TOLERANCE_PERCENT, tradeCall } from "./call.ts";
+import { callLine, DEFAULT_TOLERANCE_PERCENT, type TradeCall, tradeCall } from "./call.ts";
 import { estimateLimit, estimateTrade, type Pool, priceMovePercent } from "./estimate.ts";
 import { addressProblem } from "./ss58.ts";
 
@@ -46,6 +46,9 @@ const SUBNET_QUERY = { omit: "neurons,conviction,hyperparameters" };
 const VALIDATOR_QUERY = { page_size: 500 };
 const APP_SHOWS = "The app shows the live quote, slippage and fees before the user signs.";
 const OPEN = "Link for the user to open, review and sign in their own wallet";
+const SIGNERS =
+  "the Bittensor SDK or polkadot.js signs it as written, btcli and the taoswap-signer server place the same trade from its figures";
+const HOUSE = "No hotkey was named: the call stakes with Taoswap's validator (Kusanagi), the app's default.";
 
 /** Wallets a user creates on their own machine, where the recovery phrase stays. */
 const LOCAL_WALLETS = [
@@ -112,17 +115,22 @@ async function readSubnet(client: Taoswap, netuid: number): Promise<{ price: num
   return { price, pool, check: { check: `subnet ${netuid} exists`, url } };
 }
 
-/**
- * A stake's hotkey must be among the validators of the subnet bought. A position sold can outlive its validator's permit or
- * registration, and taoswap.org refuses a hotkey that holds none, so an unstake or a swap only reports one missing from the list.
- */
-async function checkValidator(client: Taoswap, netuid: number, hotkey: string, stake: boolean): Promise<{ check: Check; listed: boolean }> {
+async function validates(client: Taoswap, netuid: number, hotkey: string): Promise<{ listed: boolean; url: string }> {
   const url = client.url(`/v2/subnets/${netuid}/validators/`, VALIDATOR_QUERY);
   const listed = await refusingMissingSubnet(netuid, url, async () => {
     const rows = client.paginate("/v2/subnets/{netuid}/validators/", { path: { netuid }, query: VALIDATOR_QUERY }, { maxPages: 4 });
     for await (const row of rows) if (row.hotkey === hotkey) return true;
     return false;
   });
+  return { listed, url };
+}
+
+/**
+ * A stake's hotkey must be among the validators of the subnet bought. A position sold can outlive its validator's permit or
+ * registration, and taoswap.org refuses a hotkey that holds none, so an unstake or a swap only reports one missing from the list.
+ */
+async function checkValidator(client: Taoswap, netuid: number, hotkey: string, stake: boolean): Promise<{ check: Check; listed: boolean }> {
+  const { listed, url } = await validates(client, netuid, hotkey);
   if (!listed && stake)
     throw new ActionRefused(
       `hotkey ${hotkey} is not a validator of subnet ${netuid} (GET ${url}). Ask the user for a validator listed there, or leave hotkey out to let the app pick. No link was prepared.`,
@@ -137,8 +145,7 @@ const prepareTrade: ActionTool = {
   name: "prepare_trade",
   title: "Prepare a trade",
   operations: ["/v2/subnets/{netuid}/", "/v2/subnets/{netuid}/validators/"],
-  description:
-    'Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0, which the link writes root. The amount is in the sold asset. The hotkey names the validator to stake to on a stake, else the position sold: on a swap, the position on the subnet sold, the app picking the validator on the subnet bought. Checks that each subnet exists and, on a stake, that the hotkey is a validator of the subnet bought; on an unstake or a swap, a hotkey missing from the validators of the subnet sold is reported, not refused, since taoswap.org checks that the user holds a position with it. Then estimates what the trade receives from the subnet\'s price and pool reserves; the app shows the live quote. For a user whose Bittensor wallet is on the machine the assistant runs on (btcli, the Bittensor SDK, the taoswap-signer server), the answer also carries `call`, the same trade as an unsigned chain call with a price limit, which that wallet signs: this server signs nothing and takes no key.',
+  description: `Prepares a stake, an unstake or a swap between two subnets as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. sell "tao" and buy a netuid stakes, sell a netuid and buy "tao" unstakes, two netuids swap; root is netuid 0, which the link writes root. The amount is in the sold asset. The hotkey names the validator to stake to on a stake, else the position sold: on a swap, the position on the subnet sold, the app picking the validator on the subnet bought. Checks that each subnet exists and, on a stake, that the hotkey is a validator of the subnet bought; on an unstake or a swap, a hotkey missing from the validators of the subnet sold is reported, not refused, since taoswap.org checks that the user holds a position with it. Then estimates what the trade receives from the subnet's price and pool reserves; the app shows the live quote. For a user whose Bittensor wallet is on the machine the assistant runs on, the answer also carries \`call\`, the same trade as an unsigned chain call with a price limit: ${SIGNERS}, once the user has seen the call and approves. A swap's call leaves the stake with the same validator on the subnet bought, so it comes only where that hotkey validates there too. This server signs nothing and takes no key.`,
   input: z.strictObject({
     sell: asset.describe('What the user pays: "tao" for free TAO, or the netuid whose alpha they sell (0 for TAO staked on root).'),
     buy: asset.describe('What the user gets: "tao" for free TAO, or the netuid whose alpha they buy (0 for TAO staked on root).'),
@@ -149,7 +156,7 @@ const prepareTrade: ActionTool = {
       .string()
       .optional()
       .describe(
-        "The validator's SS58 hotkey. On a stake, the one to stake to; on an unstake or a swap, the one whose position on the sold subnet is sold, and on a swap the app picks the validator on the bought subnet. Leave it out to let the app pick its preferred validator or the largest position.",
+        "The validator's SS58 hotkey. On a stake, the one to stake to; on an unstake or a swap, the one whose position on the sold subnet is sold, and on a swap the app picks the validator on the bought subnet. Leave it out to let the app pick its preferred validator or the largest position: `call` then stakes with Taoswap's validator, and needs the hotkey to unstake or to swap.",
       ),
     tolerance_percent: z
       .number()
@@ -183,6 +190,7 @@ const prepareTrade: ActionTool = {
       args: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
       tolerance_percent: z.number().optional(),
       reference_price: z.number().optional(),
+      reference_price_unit: z.string().optional(),
       note: z.string(),
     }),
   ),
@@ -201,11 +209,20 @@ const prepareTrade: ActionTool = {
     const netuids = [sell, buy].filter((side): side is number => side !== "tao");
     // The hotkey names the validator staked to on a stake, and the position sold otherwise.
     const hotkeyNetuid = type === "stake" ? buy : sell;
-    const [subnets, validator] = await Promise.all([
+    const [subnets, validator, kept] = await Promise.all([
       Promise.all(netuids.map((netuid) => readSubnet(client, netuid))),
       hotkey === undefined || typeof hotkeyNetuid !== "number" ? undefined : checkValidator(client, hotkeyNetuid, hotkey, type === "stake"),
+      // swap_stake_limit carries one hotkey: the call leaves the stake with it on the subnet bought, where it must validate too.
+      hotkey !== undefined && typeof sell === "number" && typeof buy === "number" && sell > 0 && buy > 0
+        ? validates(client, buy, hotkey)
+        : undefined,
     ]);
-    const confirmed = [...local, ...subnets.map((subnet) => subnet.check), ...(validator?.listed ? [validator.check] : [])];
+    const confirmed = [
+      ...local,
+      ...subnets.map((subnet) => subnet.check),
+      ...(validator?.listed ? [validator.check] : []),
+      ...(kept?.listed ? [{ check: `hotkey ${hotkey} is a validator of subnet ${buy}`, url: kept.url }] : []),
+    ];
     const found = [...confirmed, ...(validator && !validator.listed ? [validator.check] : [])];
     const pools = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.pool ? [[netuid, subnets[i].pool] as const] : [])));
     const figures = estimateTrade(sell, buy, Number(linkAmount), pools);
@@ -247,7 +264,13 @@ const prepareTrade: ActionTool = {
         : `Indicative estimate: about ${estimate.receive} ${estimate.receive_unit} (price impact ${percent(estimate.price_impact_percent)}, fee included), from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`;
     const tolerance = tolerance_percent ?? DEFAULT_TOLERANCE_PERCENT;
     const prices = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.price ? [[netuid, subnets[i].price] as const] : [])));
-    const signable = tradeCall({ sell, buy, amount: linkAmount, hotkey, tolerancePercent: tolerance, prices });
+    const signable: TradeCall =
+      kept && !kept.listed
+        ? {
+            call: undefined,
+            reason: `hotkey ${hotkey} is not among subnet ${buy}'s validators (GET ${kept.url}), where a swap's call would leave the stake with it: use the link, or unstake then stake`,
+          }
+        : tradeCall({ sell, buy, amount: linkAmount, hotkey, tolerancePercent: tolerance, prices });
     const move = priceMovePercent(sell, buy, Number(linkAmount), pools);
     const bound =
       !signable.call || signable.referencePrice === undefined
@@ -257,14 +280,26 @@ const prepareTrade: ActionTool = {
           : `Amounts are in rao, limit_price in rao per alpha: ${percent(tolerance)} ${type === "stake" ? "above" : "below"} the API's last price of ${signable.referencePrice} TAO per alpha. The call fails rather than fill once the pool's price passes it, the trade's own impact included.`;
     const call = signable.call && {
       ...signable.call,
-      ...(signable.referencePrice === undefined ? {} : { tolerance_percent: tolerance, reference_price: signable.referencePrice }),
-      note: `${bound} A Bittensor wallet on the user's machine signs it; this server signs nothing.`,
+      ...(signable.referencePrice === undefined
+        ? {}
+        : {
+            tolerance_percent: tolerance,
+            reference_price: signable.referencePrice,
+            reference_price_unit: type === "swap" ? `alpha of subnet ${buy} per alpha of subnet ${sell}` : "TAO per alpha",
+          }),
+      note: `${bound}${signable.houseHotkey ? ` ${HOUSE}` : ""} A Bittensor wallet on the user's machine signs it, once the user approves; this server signs nothing.`,
     };
     const signing = signable.call
       ? [
-          `Call to sign without the web, with a Bittensor wallet on the user's machine (btcli, the Bittensor SDK, the taoswap-signer server): ${callLine(signable.call)}`,
+          `Call to sign without the web, once the user has seen it and approves, with a Bittensor wallet on their machine (${SIGNERS}): ${callLine(signable.call)}`,
           bound,
-          ...(signable.houseHotkey ? ["No hotkey was named: the call stakes with Taoswap's validator (Kusanagi), the app's default."] : []),
+          ...(signable.houseHotkey ? [HOUSE] : []),
+          ...(type === "swap"
+            ? [`The call leaves the stake with validator ${hotkey} on subnet ${buy}; the link lets the app pick one.`]
+            : []),
+          ...(type === "stake"
+            ? []
+            : ["The wallet that signs must hold this position: a call for stake it does not hold fails on chain, and its fee is paid."]),
           ...(signable.referencePrice !== undefined && move !== undefined && move > tolerance
             ? [
                 `At this size the trade itself moves the price by about ${percent(move)}, past the tolerance: the call would fail. Lower the amount or raise tolerance_percent.`,

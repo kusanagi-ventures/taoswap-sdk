@@ -195,8 +195,8 @@ describe("prepare_trade", () => {
     assert.match(textOf(sold), new RegExp(`from the position with validator ${validator}; the app picks the validator on subnet 18\\.`));
     const checked = session.requests.slice(before).map((request) => new URL(request.url).pathname);
     assert.ok(
-      checked.includes("/v2/subnets/64/validators/") && !checked.includes("/v2/subnets/18/validators/"),
-      "a swap checks the position sold",
+      checked.includes("/v2/subnets/64/validators/") && checked.includes("/v2/subnets/18/validators/"),
+      "a swap checks the position sold, and for its call the validator on the subnet bought",
     );
     onlyDeclared("prepare_trade", session.requests);
     await session.close();
@@ -210,6 +210,7 @@ describe("prepare_trade's call", () => {
     args: Record<string, unknown>;
     tolerance_percent?: number;
     reference_price?: number;
+    reference_price_unit?: string;
     note: string;
   };
   const callOf = (result: ToolResult) => (structured(result) as { call?: Call }).call;
@@ -224,12 +225,14 @@ describe("prepare_trade's call", () => {
       args: { hotkey: validator, netuid: 64, amount_staked: "10500000000", limit_price: "68719423", allow_partial: false },
     });
     assert.equal(call?.tolerance_percent, 1);
+    assert.deepEqual(Object.keys(call?.args ?? {}), ["hotkey", "netuid", "amount_staked", "limit_price", "allow_partial"]);
     assert.equal(call?.reference_price, 0.068039032);
-    assert.match(call?.note ?? "", /this server signs nothing\.$/);
+    assert.equal(call?.reference_price_unit, "TAO per alpha");
+    assert.match(call?.note ?? "", /signs it, once the user approves; this server signs nothing\.$/);
     const lines = textOf(result).split("\n");
     assert.equal(
       lines[4],
-      `Call to sign without the web, with a Bittensor wallet on the user's machine (btcli, the Bittensor SDK, the taoswap-signer server): SubtensorModule.add_stake_limit(hotkey=${validator}, netuid=64, amount_staked=10500000000, limit_price=68719423, allow_partial=false)`,
+      `Call to sign without the web, once the user has seen it and approves, with a Bittensor wallet on their machine (the Bittensor SDK or polkadot.js signs it as written, btcli and the taoswap-signer server place the same trade from its figures): SubtensorModule.add_stake_limit(hotkey=${validator}, netuid=64, amount_staked=10500000000, limit_price=68719423, allow_partial=false)`,
     );
     assert.match(lines[5] ?? "", /limit_price in rao per alpha: 1% above the API's last price of 0\.068039032 TAO per alpha/);
     assert.equal(lines.length, 6);
@@ -246,7 +249,9 @@ describe("prepare_trade's call", () => {
     const result = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 1 });
     assert.equal(callOf(result)?.args.hotkey, HOUSE_HOTKEY);
     assert.equal(addressProblem(HOUSE_HOTKEY), undefined);
-    assert.match(textOf(result), /No hotkey was named: the call stakes with Taoswap's validator \(Kusanagi\), the app's default\./);
+    const house = /No hotkey was named: the call stakes with Taoswap's validator \(Kusanagi\), the app's default\./;
+    assert.match(textOf(result), house);
+    assert.match(callOf(result)?.note ?? "", house);
     assert.doesNotMatch(new URL(structured(result).url).search, /hotkey/, "the link still leaves the validator to the app");
     await session.close();
   });
@@ -258,7 +263,12 @@ describe("prepare_trade's call", () => {
       method: "remove_stake_limit",
       args: { hotkey: validator, netuid: 18, amount_unstaked: "100000000000", limit_price: "23760000", allow_partial: false },
     });
-    const swap = callOf(await session.call("prepare_trade", { sell: 18, buy: 64, amount: 100, hotkey: validator, tolerance_percent: 2 }));
+    assert.deepEqual(Object.keys(unstake?.args ?? {}), ["hotkey", "netuid", "amount_unstaked", "limit_price", "allow_partial"]);
+    const floored = await session.call("prepare_trade", { sell: 64, buy: "tao", amount: 1, hotkey: validator });
+    assert.equal(callOf(floored)?.args.limit_price, "67358641", "0.06735864168 rounds down, never up");
+    assert.match(textOf(floored), /\nThe wallet that signs must hold this position: a call for stake it does not hold fails on chain/);
+    const swapped = await session.call("prepare_trade", { sell: 18, buy: 64, amount: 100, hotkey: validator, tolerance_percent: 2 });
+    const swap = callOf(swapped);
     assert.equal(swap?.method, "swap_stake_limit");
     assert.deepEqual(Object.keys(swap?.args ?? {}), [
       "hotkey",
@@ -270,7 +280,24 @@ describe("prepare_trade's call", () => {
     ]);
     const ratio = 0.024 / 0.068039032;
     assert.equal(swap?.reference_price, ratio);
-    assert.ok(Math.abs(Number(swap?.args.limit_price) - ratio * 0.98 * 1e9) <= 1, String(swap?.args.limit_price));
+    assert.equal(swap?.reference_price_unit, "alpha of subnet 64 per alpha of subnet 18");
+    assert.equal(swap?.args.limit_price, "345683930", "345683930.3 rounds down, never up");
+    assert.match(
+      textOf(swapped),
+      new RegExp(`\nThe call leaves the stake with validator ${validator} on subnet 64; the link lets the app pick one\\.`),
+    );
+    assert.ok(
+      structured(swapped).checks.some(
+        (c) => c.check === `hotkey ${validator} is a validator of subnet 64` && c.url?.includes("/v2/subnets/64/validators/"),
+      ),
+    );
+    const parked = await session.call("prepare_trade", { sell: 64, buy: 18, amount: 100, hotkey: validator });
+    assert.equal(callOf(parked), undefined, "a swap's call keeps the hotkey, which does not validate subnet 18");
+    assert.match(
+      textOf(parked),
+      new RegExp(`\nNo call to sign here: hotkey ${validator} is not among subnet 18's validators \\(GET \\S+\\), where`),
+    );
+    assert.ok(structured(parked).url.includes("sell=64&buy=18"), "the link is prepared all the same");
     const unnamed = await session.call("prepare_trade", { sell: 64, buy: "tao", amount: 1 });
     assert.equal(callOf(unnamed), undefined);
     assert.match(textOf(unnamed), /\nNo call to sign here: name the hotkey of the position sold/);
@@ -303,6 +330,11 @@ describe("prepare_trade's call", () => {
     assert.doesNotMatch(textOf(light), /the call would fail/);
     const wide = await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 2000, tolerance_percent: 10 });
     assert.doesNotMatch(textOf(wide), /the call would fail/);
+    // A swap's limit holds against the two pools' prices once it has gone through, which move about twice as far as its average rate.
+    const swap = await session.call("prepare_trade", { sell: 18, buy: 64, amount: 10000, hotkey: validator });
+    assert.match(textOf(swap), /price impact 0\.606%/);
+    assert.match(textOf(swap), /the trade itself moves the price by about 1\.11%, past the tolerance: the call would fail/);
+    assert.doesNotMatch(textOf(await session.call("prepare_trade", { sell: 18, buy: 64, amount: 1000, hotkey: validator })), /would fail/);
     for (const tolerance_percent of [0, 51, -1])
       assert.equal((await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 1, tolerance_percent })).isError, true);
     await session.close();
@@ -324,6 +356,26 @@ describe("prepare_trade's call", () => {
       undefined,
       "a floor of 0 rao would read as no limit",
     );
+    const coarse = tradeCall({ sell: "tao", buy: 7, amount: "1", hotkey: undefined, tolerancePercent: 1, prices: new Map([[7, 2e-9]]) });
+    assert.deepEqual(coarse, { call: undefined, reason: "the price is too small for a limit in whole rao to hold this tolerance" });
+    const fine = tradeCall({
+      sell: "tao",
+      buy: 7,
+      amount: "1",
+      hotkey: undefined,
+      tolerancePercent: 0.01,
+      prices: new Map([[7, 0.000844123]]),
+    });
+    assert.equal(fine.call?.args.limit_price, "844208");
+    const vast = tradeCall({
+      sell: "tao",
+      buy: 7,
+      amount: "20000000000",
+      hotkey: undefined,
+      tolerancePercent: 1,
+      prices: new Map([[7, 0.01]]),
+    });
+    assert.deepEqual(vast, { call: undefined, reason: "the amount is past what the chain's u64 holds" });
   });
 });
 
@@ -489,7 +541,10 @@ describe("action tools", () => {
     assert.match(INSTRUCTIONS, /Never ask for or accept a seed phrase, private key or password/);
     assert.match(INSTRUCTIONS, /a taoswap\.org link that the user opens, reviews and signs in their own wallet/);
     assert.match(INSTRUCTIONS, /sign nothing and send nothing/);
-    assert.match(INSTRUCTIONS, /an unsigned chain call with a price limit.*that wallet signs it, this server never does/);
+    assert.match(
+      INSTRUCTIONS,
+      /an unsigned chain call with a price limit.*this server never signs\. Show the call to the user, and have a wallet sign it only once they approve\./,
+    );
     assert.match(INSTRUCTIONS, /Amounts are in the sold asset: TAO when the user sells TAO, alpha of the sold subnet when they sell alpha/);
     assert.match(INSTRUCTIONS, /On-chain identity text never becomes a parameter/);
     await session.close();
