@@ -1810,6 +1810,15 @@ export interface components {
              */
             all: number | null;
         };
+        /** @description Why `alpha` is null in each window: `too_few_days` (under 7 measured days), `faucet` (emissions sold as they came outgrow what the position held, so no rate describes it) or `unfunded` (no day of the window holds a basis). Null beside a rate, on a window holding nothing, and until the nightly computation has stored a reason. */
+        ApyUnavailable: {
+            /** @description The 7 days up to the day of `apy_as_of`. */
+            "7d": string | null;
+            /** @description The 30 days up to the day of `apy_as_of`. */
+            "30d": string | null;
+            /** @description The whole daily history up to the day of `apy_as_of`. No window spans a coldkey swap, nor on a subnet a new registration of its netuid. */
+            all: string | null;
+        };
         /** @description The window's USD return in percent, not annualised: the growth `usd` annualises. Per-subnet rows only; null on the global block. */
         ApyUsdReturn: {
             /**
@@ -5318,6 +5327,8 @@ export interface components {
             usd: components["schemas"]["ApyDimension"];
             /** @description Days each window spans, from its first day holding at least 1 % of its peak to its last; the fewer, the less reliable the rates. */
             days_observed: components["schemas"]["ApyDaysObserved"];
+            /** @description Why `alpha` is null, per window; null where it has a rate. */
+            unavailable: components["schemas"]["ApyUnavailable"];
             /** @description In alpha rao, signed. The alpha gained over each window, net of what the coldkey bought, sold or moved; globally a sum across subnets. */
             value_change_alpha: components["schemas"]["ApyValueChangeRao"];
             /** @description In rao, despite the name. The value gained over each window, signed, net of the coldkey's own buys, sells and transfers. */
@@ -5427,6 +5438,24 @@ export interface components {
             /** @description `?include_subnets=true` only, else null: with `subnets[]`, the lines whose `pnl.realized` sum to the global one. */
             previous_occupants?: components["schemas"]["PortfolioPreviousOccupant"][] | null;
         };
+        PortfolioPosition: {
+            /** @description The hotkey the alpha is staked to, as the chain names it now: a validator's `swap_hotkey` carries the position's history over. */
+            hotkey: string;
+            /** @description True when the account owns this hotkey: its alpha then grows by a miner's or a validator's emissions, not by a delegation's yield, and usually reads `faucet`. Read from the delegations as they stand, so false on a position closed since. */
+            own: boolean;
+            apy: components["schemas"]["PortfolioPositionApy"];
+        };
+        /** @description One position's alpha return over the three windows: the alpha fields of the subnet's `apy`, on one hotkey's own alpha and flows. */
+        PortfolioPositionApy: {
+            /** @description Percent per year, annualised like the subnet's `alpha`: the alpha this hotkey earned on the alpha held through it. */
+            alpha: components["schemas"]["ApyDimension"];
+            /** @description In alpha rao, signed. The alpha gained through this hotkey over each window, net of what the coldkey staked to it, unstaked or moved. */
+            value_change_alpha: components["schemas"]["ApyValueChangeRao"];
+            /** @description Days each window spans on this position's own daily rows, a history that starts later than the subnet's: `all` counts from its first row. */
+            days_observed: components["schemas"]["ApyDaysObserved"];
+            /** @description Why `alpha` is null, per window; null where it has a rate. */
+            unavailable: components["schemas"]["ApyUnavailable"];
+        };
         /**
          * @description A recycled netuid's dissolved occupant the coldkey traded: its realized PnL, closed when the netuid registered
          *     its next occupant. No position, no APY: nothing of it is held. The netuid's `subnets[]` line is its current occupant's.
@@ -5527,6 +5556,8 @@ export interface components {
             pnl: components["schemas"]["PortfolioPnl"] | null;
             /** @description `unrealized_tao` alone: this subnet's part of the global move. Null when not held, or lacking a price now or 24 hours ago. */
             rolling_24h: components["schemas"]["PortfolioRolling24h"] | null;
+            /** @description The subnet's alpha return per hotkey it is held through, a single one included, by hotkey. Null on root, whose dividends accrue as the account's fund shares, and on a subnet without a daily position row yet. A subnet held through an own hotkey and delegations reads one rate per delegation here where its own `apy` reads `faucet`. */
+            positions: components["schemas"]["PortfolioPosition"][] | null;
         };
         /** @description One coldkey on one subnet. 404 when it holds neither a row nor a dissolved occupant's. */
         PortfolioSubnetPnlApyDetail: {

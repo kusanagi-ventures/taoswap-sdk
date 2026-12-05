@@ -3252,6 +3252,11 @@
                           "30d": 30,
                           "all": 342
                         },
+                        "unavailable": {
+                          "7d": null,
+                          "30d": null,
+                          "all": null
+                        },
                         "flow_tao": {
                           "7d": 0,
                           "30d": -808008528,
@@ -13157,6 +13162,32 @@
           "all"
         ]
       },
+      "ApyUnavailable": {
+        "type": "object",
+        "description": "Why `alpha` is null in each window: `too_few_days` (under 7 measured days), `faucet` (emissions sold as they came outgrow what the position held, so no rate describes it) or `unfunded` (no day of the window holds a basis). Null beside a rate, on a window holding nothing, and until the nightly computation has stored a reason.",
+        "properties": {
+          "7d": {
+            "type": "string",
+            "nullable": true,
+            "description": "The 7 days up to the day of `apy_as_of`."
+          },
+          "30d": {
+            "type": "string",
+            "nullable": true,
+            "description": "The 30 days up to the day of `apy_as_of`."
+          },
+          "all": {
+            "type": "string",
+            "nullable": true,
+            "description": "The whole daily history up to the day of `apy_as_of`. No window spans a coldkey swap, nor on a subnet a new registration of its netuid."
+          }
+        },
+        "required": [
+          "30d",
+          "7d",
+          "all"
+        ]
+      },
       "ApyUsdReturn": {
         "type": "object",
         "description": "The window's USD return in percent, not annualised: the growth `usd` annualises. Per-subnet rows only; null on the global block.",
@@ -20546,6 +20577,14 @@
             ],
             "description": "Days each window spans, from its first day holding at least 1 % of its peak to its last; the fewer, the less reliable the rates."
           },
+          "unavailable": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApyUnavailable"
+              }
+            ],
+            "description": "Why `alpha` is null, per window; null where it has a rate."
+          },
           "value_change_alpha": {
             "allOf": [
               {
@@ -20611,6 +20650,7 @@
           "return_tao",
           "return_usd",
           "tao",
+          "unavailable",
           "usd",
           "value_change_alpha",
           "value_change_tao",
@@ -20910,6 +20950,71 @@
           "rolling_24h"
         ]
       },
+      "PortfolioPosition": {
+        "type": "object",
+        "properties": {
+          "hotkey": {
+            "type": "string",
+            "description": "The hotkey the alpha is staked to, as the chain names it now: a validator's `swap_hotkey` carries the position's history over."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "True when the account owns this hotkey: its alpha then grows by a miner's or a validator's emissions, not by a delegation's yield, and usually reads `faucet`. Read from the delegations as they stand, so false on a position closed since."
+          },
+          "apy": {
+            "$ref": "#/components/schemas/PortfolioPositionApy"
+          }
+        },
+        "required": [
+          "apy",
+          "hotkey",
+          "own"
+        ]
+      },
+      "PortfolioPositionApy": {
+        "type": "object",
+        "description": "One position's alpha return over the three windows: the alpha fields of the subnet's `apy`, on one hotkey's own alpha and flows.",
+        "properties": {
+          "alpha": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApyDimension"
+              }
+            ],
+            "description": "Percent per year, annualised like the subnet's `alpha`: the alpha this hotkey earned on the alpha held through it."
+          },
+          "value_change_alpha": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApyValueChangeRao"
+              }
+            ],
+            "description": "In alpha rao, signed. The alpha gained through this hotkey over each window, net of what the coldkey staked to it, unstaked or moved."
+          },
+          "days_observed": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApyDaysObserved"
+              }
+            ],
+            "description": "Days each window spans on this position's own daily rows, a history that starts later than the subnet's: `all` counts from its first row."
+          },
+          "unavailable": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApyUnavailable"
+              }
+            ],
+            "description": "Why `alpha` is null, per window; null where it has a rate."
+          }
+        },
+        "required": [
+          "alpha",
+          "days_observed",
+          "unavailable",
+          "value_change_alpha"
+        ]
+      },
       "PortfolioPreviousOccupant": {
         "type": "object",
         "description": "A recycled netuid's dissolved occupant the coldkey traded: its realized PnL, closed when the netuid registered\nits next occupant. No position, no APY: nothing of it is held. The netuid's `subnets[]` line is its current occupant's.",
@@ -21145,12 +21250,21 @@
             ],
             "nullable": true,
             "description": "`unrealized_tao` alone: this subnet's part of the global move. Null when not held, or lacking a price now or 24 hours ago."
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioPosition"
+            },
+            "nullable": true,
+            "description": "The subnet's alpha return per hotkey it is held through, a single one included, by hotkey. Null on root, whose dividends accrue as the account's fund shares, and on a subnet without a daily position row yet. A subnet held through an own hotkey and delegations reads one rate per delegation here where its own `apy` reads `faucet`."
           }
         },
         "required": [
           "apy",
           "netuid",
           "pnl",
+          "positions",
           "rolling_24h"
         ]
       },
