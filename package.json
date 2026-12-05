@@ -6,7 +6,8 @@
   "type": "module",
   "workspaces": [
     "packages/client",
-    "packages/mcp"
+    "packages/mcp",
+    "packages/signer"
   ],
   "engines": {
     "node": ">=20.3"

@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { NETWORKS } from "../src/chain.ts";
+import { isPhrase, keypairFromPhrase } from "../src/keys.ts";
+import {
+  appendJournal,
+  createWallet,
+  defaultPolicy,
+  type JournalEntry,
+  loadPolicy,
+  openWallet,
+  policyFile,
+  Refused,
+  readJournal,
+  recoveryPhrase,
+  signerHome,
+  spentLastDay,
+  walletAddress,
+} from "../src/store.ts";
+import { DEV_ADDRESS, OTHER, tempHome } from "./helpers.ts";
+
+const posix = process.platform !== "win32";
+
+describe("the wallet file", () => {
+  it("is created once, readable by its owner alone, and never replaced", () => {
+    const home = tempHome();
+    assert.equal(walletAddress(home), undefined);
+    const { address, path } = createWallet(home, undefined);
+    assert.equal(walletAddress(home), address);
+    if (posix) {
+      assert.equal(statSync(path).mode & 0o777, 0o600);
+      assert.equal(statSync(home).mode & 0o077, 0);
+    }
+    const before = readFileSync(path, "utf8");
+    assert.throws(() => createWallet(home, undefined), /A wallet already exists at .*: it is never replaced\./);
+    assert.equal(readFileSync(path, "utf8"), before);
+    const phrase = recoveryPhrase(home, undefined);
+    assert.ok(isPhrase(phrase));
+    assert.equal(keypairFromPhrase(phrase).address, address);
+    assert.equal(openWallet(home, undefined).address, address);
+  });
+
+  it("is sealed under a password when one is given, and opens with that password alone", () => {
+    const home = tempHome();
+    const { address, path } = createWallet(home, "correct horse");
+    const stored = readFileSync(path, "utf8");
+    assert.doesNotMatch(stored, /"phrase"/);
+    assert.equal(walletAddress(home), address, "the address reads without the password");
+    assert.equal(openWallet(home, "correct horse").address, address);
+    assert.doesNotMatch(stored, new RegExp(recoveryPhrase(home, "correct horse").split(" ").slice(0, 3).join(" ")));
+    assert.throws(() => openWallet(home, "wrong"), /TAOSWAP_SIGNER_PASSWORD does not open the wallet file/);
+    assert.throws(() => openWallet(home, undefined), /The wallet file is sealed: set TAOSWAP_SIGNER_PASSWORD/);
+  });
+
+  it("is refused when other accounts can read it, when its phrase is not its address's, and when there is none", { skip: !posix }, () => {
+    const home = tempHome();
+    assert.throws(() => openWallet(home, undefined), /No wallet yet: call create_wallet first\./);
+    const { path } = createWallet(home, undefined);
+    chmodSync(path, 0o644);
+    assert.throws(() => openWallet(home, undefined), /readable by other accounts of this machine: run chmod 600/);
+    chmodSync(path, 0o600);
+    const file = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    writeFileSync(path, JSON.stringify({ ...file, address: DEV_ADDRESS }), { mode: 0o600 });
+    assert.throws(() => openWallet(home, undefined), /names another address than its phrase gives/);
+    writeFileSync(path, JSON.stringify({ ...file, phrase: "not a phrase" }), { mode: 0o600 });
+    assert.throws(() => openWallet(home, undefined), /holds no valid recovery phrase/);
+  });
+
+  it("lives in TAOSWAP_SIGNER_HOME, or under the user's .config", () => {
+    assert.equal(signerHome({ TAOSWAP_SIGNER_HOME: "/somewhere/else" }), "/somewhere/else");
+    assert.match(signerHome({}), /\.config[/\\]taoswap-signer$/);
+  });
+});
+
+describe("the policy file", () => {
+  it("is written with small caps and Taoswap's validator the first time, then read as the user left it", () => {
+    const home = tempHome();
+    const policy = loadPolicy(home, "finney");
+    assert.deepEqual(policy, {
+      max_tao_per_trade: 1,
+      max_tao_per_day: 5,
+      max_tolerance_percent: 1,
+      netuids: null,
+      validators: [NETWORKS.finney.validator],
+      acts_for: null,
+    });
+    assert.deepEqual(defaultPolicy("testnet").validators, [NETWORKS.testnet.validator]);
+    const path = policyFile(home, "finney");
+    if (posix) assert.equal(statSync(path).mode & 0o777, 0o600);
+    writeFileSync(path, JSON.stringify({ ...policy, max_tao_per_trade: 0.25, netuids: [0, 64], acts_for: OTHER }));
+    assert.deepEqual(loadPolicy(home, "finney"), { ...policy, max_tao_per_trade: 0.25, netuids: [0, 64], acts_for: OTHER });
+    assert.notEqual(policyFile(home, "testnet"), path, "each network has its own limits");
+  });
+
+  it("refuses every trade while it does not read whole", () => {
+    const home = tempHome();
+    const good = loadPolicy(home, "finney");
+    const path = policyFile(home, "finney");
+    const broken: [unknown, RegExp][] = [
+      ["{ not json", /is not valid JSON/],
+      [JSON.stringify([good]), /the policy is not a JSON object/],
+      [JSON.stringify({ ...good, max_tao: 5 }), /unknown setting max_tao/],
+      [JSON.stringify({ ...good, max_tao_per_day: undefined }), /missing setting max_tao_per_day/],
+      [JSON.stringify({ ...good, max_tao_per_trade: "1" }), /max_tao_per_trade must be an amount of TAO/],
+      [JSON.stringify({ ...good, max_tao_per_day: -1 }), /max_tao_per_day must be an amount of TAO/],
+      [JSON.stringify({ ...good, max_tolerance_percent: 80 }), /max_tolerance_percent must be from 0\.01 to 50/],
+      [JSON.stringify({ ...good, netuids: [1.5] }), /netuids must be null or a list of netuids/],
+      [JSON.stringify({ ...good, validators: [`${OTHER.slice(0, -1)}x`] }), /validators: .*fails its checksum/],
+      [JSON.stringify({ ...good, validators: "all" }), /validators must be a list/],
+      [JSON.stringify({ ...good, acts_for: "5F" }), /acts_for: /],
+    ];
+    for (const [content, reason] of broken) {
+      writeFileSync(path, String(content));
+      assert.throws(() => loadPolicy(home, "finney"), reason, String(content));
+      assert.throws(() => loadPolicy(home, "finney"), Refused);
+      assert.throws(() => loadPolicy(home, "finney"), /Nothing is signed until the file is fixed\./);
+    }
+  });
+});
+
+describe("the journal", () => {
+  const entry = (hash: string, status: JournalEntry["status"], time: string, tao: bigint): JournalEntry => ({
+    time,
+    hash,
+    status,
+    kind: "stake",
+    sell: "tao",
+    buy: 64,
+    amount: tao.toString(),
+    tao_value: tao.toString(),
+    account: OTHER,
+    method: "add_stake_limit",
+    birth: 1000,
+    transaction: "0x00",
+  });
+
+  it("keeps each trade in its latest state, and adds up what the last 24 hours landed or may still land", () => {
+    const home = tempHome();
+    assert.deepEqual(readJournal(home, "finney"), []);
+    const now = new Date("2026-12-05T12:00:00Z");
+    appendJournal(home, "finney", entry("0xa", "submitted", "2026-12-05T11:00:00Z", 300n));
+    appendJournal(home, "finney", entry("0xb", "submitted", "2026-12-05T11:30:00Z", 50n));
+    appendJournal(home, "finney", entry("0xa", "included", "2026-12-05T11:00:00Z", 300n));
+    appendJournal(home, "finney", entry("0xc", "refused", "2026-12-05T11:40:00Z", 1000n));
+    appendJournal(home, "finney", entry("0xd", "failed", "2026-12-05T11:41:00Z", 1000n));
+    appendJournal(home, "finney", entry("0xe", "expired", "2026-12-05T11:42:00Z", 1000n));
+    appendJournal(home, "finney", entry("0xf", "included", "2026-12-04T11:59:59Z", 7000n));
+    appendJournal(home, "testnet", entry("0x1", "included", "2026-12-05T11:50:00Z", 9000n));
+    const journal = readJournal(home, "finney");
+    assert.deepEqual(
+      journal.map((e) => [e.hash, e.status]),
+      [
+        ["0xa", "included"],
+        ["0xb", "submitted"],
+        ["0xc", "refused"],
+        ["0xd", "failed"],
+        ["0xe", "expired"],
+        ["0xf", "included"],
+      ],
+    );
+    assert.equal(
+      spentLastDay(journal, now),
+      350n,
+      "a trade refused, failed or expired moved nothing, and one older than 24 hours left the window",
+    );
+  });
+
+  it("refuses to be read with a broken line, since the daily cap counts on it", () => {
+    const home = tempHome();
+    appendJournal(home, "finney", entry("0xa", "included", "2026-12-05T11:00:00Z", 1n));
+    writeFileSync(join(home, "journal-finney.jsonl"), "{ broken\n", { flag: "a" });
+    assert.throws(() => readJournal(home, "finney"), /holds a line that is not JSON\. Nothing is signed until the file is fixed/);
+  });
+});

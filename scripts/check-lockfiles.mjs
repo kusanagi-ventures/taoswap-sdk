@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 /** The workspace links an npm lockfile of this repository may hold, by install path. */
-export const WORKSPACES = { "node_modules/taoswap": "packages/client", "node_modules/taoswap-mcp": "packages/mcp" };
+export const WORKSPACES = {
+  "node_modules/taoswap": "packages/client",
+  "node_modules/taoswap-mcp": "packages/mcp",
+  "node_modules/taoswap-signer": "packages/signer",
+};
 
 /** Problems of an npm lockfile (v3): every package from registry.npmjs.org at its own name and version, with sha512, and no other link. */
 export function npmLockProblems(file, lock, workspaces = WORKSPACES) {
@@ -52,7 +56,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const root = new URL("../", import.meta.url);
   const read = (file) => readFileSync(new URL(file, root), "utf8");
   const problems = [
-    ...["package-lock.json", "packages/mcp/npm-shrinkwrap.json"].flatMap((file) => npmLockProblems(file, JSON.parse(read(file)))),
+    ...["package-lock.json", "packages/mcp/npm-shrinkwrap.json", "packages/signer/npm-shrinkwrap.json"].flatMap((file) =>
+      npmLockProblems(file, JSON.parse(read(file))),
+    ),
     ...uvLockProblems("python/uv.lock", read("python/uv.lock")),
   ];
   if (problems.length > 0) {

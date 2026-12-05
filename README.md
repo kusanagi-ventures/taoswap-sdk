@@ -1,13 +1,14 @@
 # Taoswap SDK
 
-The toolkit for Taoswap's free Bittensor API: a typed JavaScript client, an MCP server for AI assistants, a Python package and runnable examples.
+The toolkit for Taoswap's free Bittensor API: a typed JavaScript client, an MCP server for AI assistants, a Python package and runnable examples, plus a local signer that lets an assistant trade from a wallet on your machine.
 
-| Package                             | Install                                                           | What it is                                                                        |
-| ----------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| [`taoswap`](packages/client) (npm)  | `npm install taoswap`                                             | Typed JavaScript and TypeScript client, for Node and browsers, with no dependency |
-| [`taoswap-mcp`](packages/mcp) (npm) | `npx -y taoswap-mcp@latest`, or pinned `npx -y taoswap-mcp@0.4.1` | MCP server for Claude, Cursor, VS Code, Codex and other MCP clients               |
-| [`taoswap`](python) (PyPI)          | `pip install taoswap`                                             | Typed Python client, sync and asyncio                                             |
-| [`examples/`](examples)             | copy one file                                                     | Five recipes: price tracker, price alert, validator yields, tax export, dashboard |
+| Package                                   | Install                                                           | What it is                                                                                               |
+| ----------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [`taoswap`](packages/client) (npm)        | `npm install taoswap`                                             | Typed JavaScript and TypeScript client, for Node and browsers, with no dependency                        |
+| [`taoswap-mcp`](packages/mcp) (npm)       | `npx -y taoswap-mcp@latest`, or pinned `npx -y taoswap-mcp@0.4.1` | MCP server for Claude, Cursor, VS Code, Codex and other MCP clients                                      |
+| [`taoswap-signer`](packages/signer) (npm) | `npx -y taoswap-signer@latest`                                    | Local MCP server that keeps a Bittensor wallet on your machine and signs stake trades under caps you set |
+| [`taoswap`](python) (PyPI)                | `pip install taoswap`                                             | Typed Python client, sync and asyncio                                                                    |
+| [`examples/`](examples)                   | copy one file                                                     | Five recipes: price tracker, price alert, validator yields, tax export, dashboard                        |
 
 The API serves Bittensor data over plain HTTPS, with no API key, no account and no sign-up: subnets and their alpha prices, OHLCV candles, validators and their yields, metagraphs, coldkey portfolios, PnL, ledgers and transfers, trades, search and network stats. It is the API [taoswap.org](https://taoswap.org) runs on, at `https://api.taoswap.org`.
 
@@ -92,6 +93,16 @@ args = ["-y", "taoswap-mcp@latest"]
 ```
 
 It offers 16 named tools (subnets, subnet detail, candles and daily history, TAO price, validators, a validator's daily history, a subnet's validators, metagraph, a coldkey's balance, PnL, ledger and transfers, trades, network stats), `search` and `fetch`, which find a subnet, validator, coldkey, block or extrinsic and read it whole in the shape ChatGPT's deep research reads, `list_api_operations` to read any operation's parameters and field units, and `call_api` for every other GET operation. Four more, `prepare_trade`, `prepare_limit_order`, `prepare_transfer` and `prepare_new_wallet`, check an action against the API and return it as a taoswap.org link that you open, review and sign in your own wallet: the server never sees a key and never signs. The [package README](packages/mcp) lists them all.
+
+### Trade without the web
+
+`prepare_trade` also returns each trade as an unsigned chain call with a price limit, for a Bittensor wallet on your own machine. [`taoswap-signer`](packages/signer) is one: a second MCP server, local only, that keeps a wallet in a file of your machine and signs stakes, unstakes and swaps for your assistant, inside the caps of a policy file that only you edit. It never signs a transfer, and it can trade a main account through a Staking proxy, so that the funds stay on an account whose key the machine never holds.
+
+```sh
+claude mcp add taoswap-signer -- npx -y taoswap-signer@latest
+```
+
+It is a hot wallet: read its [security model](packages/signer#security-model) before you fund it.
 
 ## JavaScript and TypeScript
 

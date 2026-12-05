@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { NETWORKS, refusalText } from "../src/chain.ts";
+import { Rpc, RpcError } from "../src/rpc.ts";
+import { blockHash, DEV_ADDRESS, FakeNode, OTHER, VALIDATOR } from "./helpers.ts";
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+
+describe("the JSON-RPC client", () => {
+  it("tells a node's refusal, with its code, from a request the node never answered", async () => {
+    const refused = new Rpc("https://node.test", {
+      spacingMs: 0,
+      fetch: async () => json({ jsonrpc: "2.0", id: 1, error: { code: 1010, message: "Invalid Transaction", data: "Custom error: 8" } }),
+    });
+    const refusal = await refused.call("author_submitExtrinsic", ["0x00"]).catch((caught) => caught as RpcError);
+    assert.ok(refusal instanceof RpcError);
+    assert.equal(refusal.code, 1010);
+    assert.match(refusal.message, /author_submitExtrinsic was refused: Invalid Transaction: Custom error: 8/);
+    assert.match(refusalText(refusal), /^SlippageTooHigh: /);
+
+    const down = new Rpc("https://node.test", { spacingMs: 0, fetch: async () => Promise.reject(new Error("socket hang up")) });
+    const lost = await down.call("author_submitExtrinsic", ["0x00"]).catch((caught) => caught as RpcError);
+    assert.ok(lost instanceof RpcError);
+    assert.equal(lost.code, undefined);
+    assert.match(lost.message, /got no answer from https:\/\/node\.test: socket hang up/);
+
+    const proxy = new Rpc("https://node.test", { spacingMs: 0, retries: 0, fetch: async () => json({ error: "Bad gateway" }, 502) });
+    const gateway = await proxy.call("chain_getHeader").catch((caught) => caught as RpcError);
+    assert.equal((gateway as RpcError).code, undefined, "a proxy's own error is no verdict of the node");
+    assert.match((gateway as RpcError).message, /got HTTP 502 .*: Bad gateway/);
+  });
+
+  it("waits and sends again when a public node says too many requests, then gives up without a code", async () => {
+    const waits: number[] = [];
+    let attempts = 0;
+    const limited = new Rpc("https://node.test", {
+      spacingMs: 0,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+      fetch: async () => {
+        attempts++;
+        return attempts < 3
+          ? json({ error: "Too many requests from this source." }, 429, { "retry-after": "3" })
+          : json({ jsonrpc: "2.0", id: 1, result: 7 });
+      },
+    });
+    assert.equal(await limited.call("system_accountNextIndex", [DEV_ADDRESS]), 7);
+    assert.deepEqual(
+      waits.filter((ms) => ms > 0),
+      [3000, 3000],
+    );
+    const always = new Rpc("https://node.test", {
+      spacingMs: 0,
+      retries: 2,
+      sleep: async () => {},
+      fetch: async () => json({ error: "Too many requests" }, 429),
+    });
+    const gaveUp = await always.call("chain_getHeader").catch((caught) => caught as RpcError);
+    assert.equal((gaveUp as RpcError).code, undefined);
+    assert.match((gaveUp as RpcError).message, /got HTTP 429/);
+  });
+
+  it("sends one request at a time, in order", async () => {
+    let open = 0;
+    let most = 0;
+    const order: number[] = [];
+    const rpc = new Rpc("https://node.test", {
+      spacingMs: 0,
+      fetch: async (_url, init) => {
+        open++;
+        most = Math.max(most, open);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        open--;
+        const { id, params } = JSON.parse(init.body) as { id: number; params: number[] };
+        order.push(params[0] ?? -1);
+        return json({ jsonrpc: "2.0", id, result: params[0] });
+      },
+    });
+    assert.deepEqual(await Promise.all([1, 2, 3, 4].map((n) => rpc.call("echo", [n]))), [1, 2, 3, 4]);
+    assert.deepEqual([most, order], [1, [1, 2, 3, 4]]);
+  });
+});
+
+describe("the chain", () => {
+  it("refuses a node that serves another chain than the one asked for", async () => {
+    const node = new FakeNode();
+    node.genesis = NETWORKS.testnet.genesisHash;
+    await assert.rejects(node.chain().runtime(), /serves another chain than Bittensor: nothing is signed for it/);
+    assert.equal(node.metadataRequests, 0);
+  });
+
+  it("reads the runtime once, verifies its pins, and reads it again when its version changes", async () => {
+    const node = new FakeNode();
+    const chain = node.chain();
+    const first = await chain.runtime();
+    assert.equal(first.specVersion, 498);
+    await chain.runtime();
+    await chain.price(64);
+    assert.deepEqual([node.metadataRequests, node.count("state_getRuntimeVersion"), node.count("chain_getBlockHash")], [1, 1, 1]);
+    chain.forgetRuntime();
+    await chain.runtime();
+    assert.deepEqual([node.metadataRequests, node.count("state_getRuntimeVersion")], [1, 2], "the same version keeps its metadata");
+    node.specVersion = 500;
+    chain.forgetRuntime();
+    assert.equal((await chain.runtime()).specVersion, 500);
+    assert.equal(node.metadataRequests, 2);
+  });
+
+  it("reads balances, prices, simulations, positions and proxies through the runtime's own types", async () => {
+    const node = new FakeNode();
+    node.free.set(DEV_ADDRESS, 2_500_000_000n);
+    node.prices.set(64, 68_039_032n);
+    node.positions.set(DEV_ADDRESS, [
+      { hotkey: VALIDATOR, netuid: 64, stake: 12_000_000_000n },
+      { hotkey: VALIDATOR, netuid: 3, stake: 0n },
+      { hotkey: OTHER, netuid: 0, stake: 2n ** 40n },
+    ]);
+    node.proxies.set(OTHER, [
+      { delegate: DEV_ADDRESS, type: 8, delay: 0 },
+      { delegate: VALIDATOR, type: 0, delay: 10 },
+    ]);
+    const chain = node.chain();
+    assert.equal(await chain.free(DEV_ADDRESS), 2_500_000_000n);
+    assert.equal(await chain.free(OTHER), 0n, "an account the chain never saw holds nothing");
+    assert.equal(await chain.price(64), 68_039_032n);
+    assert.deepEqual(await chain.simulateStake(64, 1_000_000_000n), { tao: 999_500_000n, alpha: 14_690_097_295n });
+    assert.deepEqual(await chain.simulateUnstake(64, 1_000_000_000n), { tao: 68_005_012n, alpha: 999_500_000n });
+    assert.deepEqual(await chain.positions(DEV_ADDRESS), [
+      { hotkey: VALIDATOR, netuid: 64, stake: 12_000_000_000n },
+      { hotkey: OTHER, netuid: 0, stake: 2n ** 40n },
+    ]);
+    assert.deepEqual(await chain.positions(OTHER), []);
+    assert.deepEqual(await chain.proxies(OTHER), [
+      { delegate: DEV_ADDRESS, type: "Staking", delay: 0 },
+      { delegate: VALIDATOR, type: "Any", delay: 10 },
+    ]);
+    assert.deepEqual(await chain.proxies(DEV_ADDRESS), []);
+    assert.deepEqual(await chain.finalizedHead(), { number: 1000, hash: blockHash(1000) });
+    assert.equal(await chain.bestNumber(), 1002);
+    assert.equal(await chain.nonce(DEV_ADDRESS), 5);
+  });
+
+  it("finds a transaction among the blocks asked, and nowhere else", async () => {
+    const node = new FakeNode();
+    node.blocks.set(1002, { extrinsics: ["0x280402000b00", "0xabcd", "0xbeef"], events: new Uint8Array([0]) });
+    const chain = node.chain();
+    assert.deepEqual(await chain.find(Uint8Array.of(0xbe, 0xef), 1001, 1002), { block: 1002, blockHash: blockHash(1002), index: 2 });
+    assert.equal(await chain.find(Uint8Array.of(0xbe, 0xef), 1001, 1001), undefined);
+    assert.equal(await chain.find(Uint8Array.of(0xbe), 1001, 1002), undefined, "a transaction is matched whole");
+    assert.equal(await chain.find(Uint8Array.of(0xbe, 0xef), 1003, 1010), undefined, "a block the node does not have yet");
+  });
+
+  it("puts the chain's custom refusals into words", () => {
+    const refusal = (data: string) => refusalText(new RpcError("refused", 1010, data));
+    assert.match(refusal("Custom error: 1"), /^StakeAmountTooLow/);
+    assert.match(refusal("Custom error: 2"), /^BalanceTooLow/);
+    assert.match(refusal("Custom error: 3"), /^SubnetNotExists/);
+    assert.match(refusal("Custom error: 14"), /^ZeroMaxAmount/);
+    assert.equal(refusal("Custom error: 200"), "the chain's custom error 200");
+    assert.equal(refusal("Transaction has a bad signature"), "Transaction has a bad signature");
+    assert.equal(
+      refusalText(new RpcError("author_submitExtrinsic was refused: Invalid Transaction", 1010)),
+      "author_submitExtrinsic was refused: Invalid Transaction",
+    );
+  });
+});

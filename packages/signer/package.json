@@ -1,0 +1,57 @@
+{
+  "name": "taoswap-signer",
+  "version": "0.1.0",
+  "description": "Local MCP server that keeps a Bittensor wallet on your machine and signs price-limited stake trades for an AI agent, under caps you set. It never signs a transfer.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "bittensor",
+    "tao",
+    "staking",
+    "wallet",
+    "signer",
+    "taoswap"
+  ],
+  "homepage": "https://github.com/kusanagi-ventures/taoswap-sdk/tree/main/packages/signer#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kusanagi-ventures/taoswap-sdk.git",
+    "directory": "packages/signer"
+  },
+  "bugs": "https://github.com/kusanagi-ventures/taoswap-sdk/issues",
+  "license": "MIT",
+  "author": "KUSANAGI",
+  "type": "module",
+  "bin": {
+    "taoswap-signer": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "npm-shrinkwrap.json"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test 'test/**/*.test.ts'"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/bip39": "2.4.0",
+    "@scure/sr25519": "2.4.0",
+    "zod": "4.6.7"
+  }
+}
