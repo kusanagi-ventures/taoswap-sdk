@@ -177,8 +177,10 @@ describe("the signer's server", () => {
 
     const phrase = (JSON.parse(readFileSync(join(home, "wallet.json"), "utf8")) as { phrase: string }).phrase;
     const everything = session.answers.join("\n");
-    for (const word of phrase.split(" ").filter((w) => w.length > 5))
-      assert.ok(!everything.includes(` ${word} `), "a word of the phrase in an answer");
+    // One word proves nothing: a phrase is drawn from common words such as "wallet", which the answers use themselves.
+    const words = phrase.split(" ");
+    for (let at = 0; at + 1 < words.length; at++)
+      assert.ok(!everything.includes(`${words[at]} ${words[at + 1]}`), "two words of the phrase, side by side in an answer");
     assert.ok(!everything.includes(phrase));
     assert.ok(!everything.includes("wallet.json"), "no answer points at the wallet file");
   });
