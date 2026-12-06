@@ -1,7 +1,36 @@
 import { SEARCH_FOUND, SEARCH_KINDS, type SearchFound, type SearchKind } from "./documents.ts";
 
-/** Distinct client names counted under their own label; later ones count as "other", whatever a client sends. */
+/** Distinct client names counted under their own label besides the known ones; later ones count as "other", whatever a client sends. */
 export const MAX_CLIENT_NAMES = 32;
+
+/**
+ * Names Claude, Codex and ChatGPT give. Each keeps its own label, from zero, whatever names came first, and counts the names
+ * that add a suffix to it, as Claude does to "Anthropic" (https://claude.com/docs/connectors/building/testing).
+ */
+export const KNOWN_CLIENTS = ["anthropic", "claude-ai", "claude-code", "codex-mcp-client", "openai-mcp"] as const;
+
+/** Names an operator may add to the known ones. */
+export const MAX_KNOWN_CLIENTS = 32;
+
+/** Addresses whose last client name is kept, the oldest forgotten first. */
+export const MAX_REMEMBERED_ADDRESSES = 4096;
+
+/** A client's name as a label: lowercase letters, digits, dots, dashes and underscores, 40 characters at most, or "" when nothing is left. */
+export function clientLabel(name: unknown): string {
+  if (typeof name !== "string") return "";
+  // Cut first: trimming the dashes of a 60,000-character name holds the process for a second.
+  return name
+    .slice(0, 200)
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+}
+
+export interface MetricsOptions {
+  /** Client names counted like the known ones, such as the operator's own bot. */
+  clients?: readonly string[];
+}
 
 const METHODS = new Set([
   "initialize",
@@ -72,6 +101,11 @@ export class Metrics {
     "Tool calls, by tool and outcome: ok, error (an answer flagged as an error) or failed (the call threw).",
     "counter",
   );
+  readonly #asked = new Family(
+    "taoswap_mcp_client_tool_calls_total",
+    "Tool calls asked for over HTTP, whatever their outcome, by tool and by client: the name the request carries, else the one its address last gave when it started a conversation, else unnamed.",
+    "counter",
+  );
   readonly #upstream = new Family(
     "taoswap_mcp_upstream_requests_total",
     "API requests of the tools, by result: cached, joined (an identical request in flight), sent, or busy (the queue was full).",
@@ -85,11 +119,18 @@ export class Metrics {
   readonly #seconds = new Map<string, { buckets: number[]; sum: number; count: number }>();
   readonly #gauges: Array<{ name: string; help: string; read: () => number }> = [];
   readonly #clientNames = new Set<string>();
+  readonly #knownClients = new Set<string>();
+  readonly #lastClient = new Map<string, string>();
   readonly #version: string;
 
   // increase() and rate() miss a series' first sample, so a counter with known labels starts at zero.
-  constructor(version: string) {
+  constructor(version: string, options: MetricsOptions = {}) {
     this.#version = version;
+    for (const name of [...KNOWN_CLIENTS, ...(options.clients ?? [])]) {
+      const client = clientLabel(name);
+      if (client !== "") this.#knownClients.add(client);
+    }
+    for (const client of this.#startingClients()) this.#connections.add({ client }, 0);
     for (const result of UPSTREAM_RESULTS) this.#upstream.add({ result }, 0);
     for (const kind of SEARCH_KINDS) for (const found of SEARCH_FOUND) this.#searches.add({ kind, found }, 0);
   }
@@ -97,6 +138,7 @@ export class Metrics {
   /** Starts a tool's counters at zero, for the same reason. */
   tool(tool: string): void {
     for (const outcome of OUTCOMES) this.#toolCalls.add({ tool, outcome }, 0);
+    for (const client of this.#startingClients()) this.#asked.add({ client, tool }, 0);
     if (!this.#seconds.has(tool)) this.#seconds.set(tool, { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 });
   }
 
@@ -105,8 +147,20 @@ export class Metrics {
     this.#requests.add({ method: label, status: String(status) });
   }
 
-  connection(clientName: unknown): void {
-    this.#connections.add({ client: this.#clientLabel(clientName) });
+  /** A conversation a client starts; `from`, its address, is remembered with the name for the tool calls that follow. */
+  connection(clientName: unknown, from?: string): void {
+    const client = this.#client(clientName);
+    this.#connections.add({ client });
+    if (from === undefined) return;
+    this.#lastClient.delete(from);
+    this.#lastClient.set(from, client);
+    if (this.#lastClient.size > MAX_REMEMBERED_ADDRESSES) this.#lastClient.delete(this.#lastClient.keys().next().value ?? from);
+  }
+
+  /** A tool call asked for from the address `from`. Before protocol 2026-07-28 the request names no client: it counts for the one the address last named. */
+  asked(tool: unknown, clientName: unknown, from: string): void {
+    const client = typeof clientName === "string" ? this.#client(clientName) : (this.#lastClient.get(from) ?? "unnamed");
+    this.#asked.add({ client, tool: typeof tool === "string" && this.#seconds.has(tool) ? tool : "other" });
   }
 
   toolCall(tool: string, outcome: (typeof OUTCOMES)[number], seconds: number): void {
@@ -141,6 +195,7 @@ export class Metrics {
       ...this.#requests.lines(),
       ...this.#connections.lines(),
       ...this.#toolCalls.lines(),
+      ...this.#asked.lines(),
       "# HELP taoswap_mcp_tool_seconds Seconds a tool call took, by tool.",
       "# TYPE taoswap_mcp_tool_seconds histogram",
     ];
@@ -159,20 +214,30 @@ export class Metrics {
     return `${lines.join("\n")}\n`;
   }
 
-  /** A client's name as a label: lowercase letters, digits, dots and dashes, the first names seen kept, the rest "other". */
-  #clientLabel(name: unknown): string {
-    const label =
-      typeof name === "string"
-        ? name
-            .toLowerCase()
-            .replace(/[^a-z0-9._-]+/g, "-")
-            .replace(/^-+|-+$/g, "")
-            .slice(0, 40)
-        : "";
+  /** The label a client counts under: a known name's, its own among the first other names seen, "other" for the rest. */
+  #client(name: unknown): string {
+    const label = clientLabel(name);
     if (label === "") return "unnamed";
+    const known = this.#knownClient(label);
+    if (known !== undefined) return known;
     if (this.#clientNames.has(label)) return label;
     if (this.#clientNames.size >= MAX_CLIENT_NAMES) return "other";
     this.#clientNames.add(label);
     return label;
+  }
+
+  /** The known name `label` is, or the longest one it adds a suffix to after a dash, a dot or an underscore. */
+  #knownClient(label: string): string | undefined {
+    if (this.#knownClients.has(label)) return label;
+    let found: string | undefined;
+    for (const known of this.#knownClients) {
+      const next = label.startsWith(known) ? label[known.length] : undefined;
+      if (next !== undefined && "-._".includes(next) && known.length > (found?.length ?? 0)) found = known;
+    }
+    return found;
+  }
+
+  #startingClients(): string[] {
+    return [...this.#knownClients, "other", "unnamed"];
   }
 }

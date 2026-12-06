@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Taoswap } from "taoswap";
 import { clientKey, createHttpServer, type HttpOptions } from "../src/http.ts";
-import { MAX_CLIENT_NAMES, Metrics } from "../src/metrics.ts";
+import { clientLabel, KNOWN_CLIENTS, MAX_CLIENT_NAMES, MAX_REMEMBERED_ADDRESSES, Metrics } from "../src/metrics.ts";
 import { CLIENT_OPTIONS, createServer } from "../src/server.ts";
 import { Upstream, type UpstreamOptions, upstreamClient } from "../src/upstream.ts";
 import { connect, example, json, manifest, schema } from "./helpers.ts";
@@ -346,6 +346,11 @@ describe("Streamable HTTP", () => {
       'taoswap_mcp_connections_total{client="claude-code"} 1',
       'taoswap_mcp_connections_total{client="evil-name"} 1',
       'taoswap_mcp_connections_total{client="codex"} 1',
+      'taoswap_mcp_connections_total{client="claude-ai"} 0',
+      'taoswap_mcp_connections_total{client="other"} 0',
+      'taoswap_mcp_client_tool_calls_total{client="codex",tool="get_subnet"} 1',
+      'taoswap_mcp_client_tool_calls_total{client="codex",tool="fetch"} 1',
+      'taoswap_mcp_client_tool_calls_total{client="claude-code",tool="get_subnet"} 0',
       'taoswap_mcp_requests_total{method="initialize",status="200"} 2',
       'taoswap_mcp_requests_total{method="server/discover",status="200"} 1',
       'taoswap_mcp_requests_total{method="tools/call",status="200"} 2',
@@ -374,6 +379,85 @@ describe("Streamable HTTP", () => {
     assert.equal(rendered.match(/^taoswap_mcp_connections_total\{client="client-\d+"\} 1$/gm)?.length, MAX_CLIENT_NAMES);
     assert.match(rendered, /^taoswap_mcp_connections_total\{client="other"\} 6$/m);
     assert.match(rendered, /^taoswap_mcp_connections_total\{client="unnamed"\} 1$/m);
+  });
+
+  it("keeps the known clients and the operator's own under their label, from zero, whatever names came first", () => {
+    const metrics = new Metrics("0", { clients: ["YuBot"] });
+    metrics.tool("get_subnet");
+    const started = metrics.render();
+    for (const client of [...KNOWN_CLIENTS, "yubot", "other", "unnamed"]) {
+      assert.ok(started.includes(`taoswap_mcp_connections_total{client="${client}"} 0\n`), client);
+      assert.ok(started.includes(`taoswap_mcp_client_tool_calls_total{client="${client}",tool="get_subnet"} 0\n`), client);
+    }
+    for (let n = 0; n < MAX_CLIENT_NAMES + 3; n++) metrics.connection(`probe ${n}`);
+    metrics.connection("yubot");
+    metrics.connection("Claude-AI");
+    const rendered = metrics.render();
+    assert.match(rendered, /^taoswap_mcp_connections_total\{client="yubot"\} 1$/m);
+    assert.match(rendered, /^taoswap_mcp_connections_total\{client="claude-ai"\} 1$/m);
+    assert.match(rendered, /^taoswap_mcp_connections_total\{client="other"\} 3$/m);
+  });
+
+  it("counts a name that adds a suffix to a known one under the known name, the longest when two fit", () => {
+    const metrics = new Metrics("0", { clients: ["yubot", "yubot-staging"] });
+    for (const name of [
+      "Anthropic",
+      "Anthropic/ClaudeAI",
+      "anthropic.toolbox",
+      "yubot_2",
+      "yubot-staging/eu",
+      "claude-codex",
+      "anthropics",
+    ])
+      metrics.connection(name);
+    const lines = metrics.render().split("\n");
+    for (const line of [
+      'taoswap_mcp_connections_total{client="anthropic"} 3',
+      'taoswap_mcp_connections_total{client="yubot"} 1',
+      'taoswap_mcp_connections_total{client="yubot-staging"} 1',
+      'taoswap_mcp_connections_total{client="claude-code"} 0',
+      'taoswap_mcp_connections_total{client="claude-codex"} 1',
+      'taoswap_mcp_connections_total{client="anthropics"} 1',
+    ])
+      assert.ok(lines.includes(line), `${line} in\n${lines.join("\n")}`);
+  });
+
+  it("counts a tool call for the client its request names, else for the one its address last named", () => {
+    const metrics = new Metrics("0", { clients: ["yubot"] });
+    metrics.tool("get_subnet");
+    metrics.asked("get_subnet", undefined, "203.0.113.1");
+    metrics.connection("yubot", "203.0.113.1");
+    metrics.asked("get_subnet", undefined, "203.0.113.1");
+    metrics.asked("get_subnet", undefined, "203.0.113.2");
+    metrics.connection("Claude Code", "203.0.113.1");
+    metrics.asked("get_subnet", undefined, "203.0.113.1");
+    metrics.asked("get_subnet", "codex-mcp-client", "203.0.113.1");
+    metrics.asked("no_such_tool", "yubot", "203.0.113.1");
+    metrics.asked({ name: "get_subnet" }, 7, "203.0.113.9");
+    const lines = metrics.render().split("\n");
+    for (const line of [
+      'taoswap_mcp_client_tool_calls_total{client="unnamed",tool="get_subnet"} 2',
+      'taoswap_mcp_client_tool_calls_total{client="yubot",tool="get_subnet"} 1',
+      'taoswap_mcp_client_tool_calls_total{client="claude-code",tool="get_subnet"} 1',
+      'taoswap_mcp_client_tool_calls_total{client="codex-mcp-client",tool="get_subnet"} 1',
+      'taoswap_mcp_client_tool_calls_total{client="yubot",tool="other"} 1',
+      'taoswap_mcp_client_tool_calls_total{client="unnamed",tool="other"} 1',
+    ])
+      assert.ok(lines.includes(line), `${line} in\n${lines.join("\n")}`);
+  });
+
+  it("remembers the last name of a bounded number of addresses, and reads a bounded part of a name", () => {
+    const metrics = new Metrics("0");
+    metrics.tool("get_subnet");
+    for (let n = 0; n <= MAX_REMEMBERED_ADDRESSES; n++) metrics.connection("claude-code", `address ${n}`);
+    metrics.asked("get_subnet", undefined, "address 0");
+    metrics.asked("get_subnet", undefined, "address 1");
+    const rendered = metrics.render();
+    assert.match(rendered, /^taoswap_mcp_client_tool_calls_total\{client="unnamed",tool="get_subnet"\} 1$/m);
+    assert.match(rendered, /^taoswap_mcp_client_tool_calls_total\{client="claude-code",tool="get_subnet"\} 1$/m);
+    assert.equal(clientLabel(`${"-".repeat(60_000)}a`), "");
+    assert.equal(clientLabel(` Visual Studio Code ${"x".repeat(300)}`).length, 40);
+    assert.equal(clientLabel(42), "");
   });
 
   it("shows a browser that opens / or /mcp how to add the server, and keeps 405 for a client that asks for a stream", async () => {
@@ -484,11 +568,27 @@ describe("taoswap-mcp --http", () => {
         /TAOSWAP_MCP_ALLOWED_HOSTS must list host names.*got mcp\.example\.org:443/,
       ],
       [["--port", "8080"], {}, /--port and --host serve HTTP: add --http/],
+      [
+        ["--http"],
+        { TAOSWAP_MCP_METRICS_CLIENTS: "yubot, !!" },
+        /TAOSWAP_MCP_METRICS_CLIENTS must list at most 32 client names, comma-separated: got !!/,
+      ],
     ];
     for (const [args, env, expected] of cases) {
       const run = launch(args, env);
       assert.equal(await run.exited, 2, args.join(" "));
       assert.match(run.stderr(), expected);
     }
+  });
+
+  it("counts the clients TAOSWAP_MCP_METRICS_CLIENTS names from zero", async () => {
+    const server = launch(["--http", "--port", "0"], { TAOSWAP_MCP_METRICS: "1", TAOSWAP_MCP_METRICS_CLIENTS: "YuBot, my bot" });
+    await until(() => /metrics at \/metrics\n/.test(server.stderr()));
+    const port = Number(/http:\/\/127\.0\.0\.1:(\d+)\/mcp/.exec(server.stderr())?.[1]);
+    const lines = (await send(port, { path: "/metrics" })).text.split("\n");
+    for (const client of ["yubot", "my-bot", "claude-ai"])
+      assert.ok(lines.includes(`taoswap_mcp_connections_total{client="${client}"} 0`), client);
+    server.child.kill("SIGTERM");
+    assert.equal(await server.exited, 0);
   });
 });

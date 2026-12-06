@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { localhostAllowedHostnames } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createHttpServer, HTTP_DEFAULTS, MAX_BODY_BYTES } from "./http.ts";
-import { Metrics } from "./metrics.ts";
+import { clientLabel, KNOWN_CLIENTS, MAX_KNOWN_CLIENTS, Metrics } from "./metrics.ts";
 import { createServer, defaultClient, MIN_MAX_CHARS, VERSION } from "./server.ts";
 import { UPSTREAM_DEFAULTS, Upstream, upstreamClient } from "./upstream.ts";
 
@@ -39,6 +39,7 @@ With --http:
   TAOSWAP_MCP_MAX_QUEUE              API requests that may wait their turn before a tool call fails as busy (${UPSTREAM_DEFAULTS.maxQueued}, ${MAX_QUEUE_LIMIT} at most)
   TAOSWAP_MCP_CACHE_MB               megabytes of API answers kept in memory (${UPSTREAM_DEFAULTS.maxBytes / 1024 / 1024})
   TAOSWAP_MCP_METRICS                1 serves Prometheus counters at GET /metrics, which a proxy should keep private (0)
+  TAOSWAP_MCP_METRICS_CLIENTS        client names counted from zero under their own label, comma-separated, besides ${KNOWN_CLIENTS.join(", ")}
 A request body is ${MAX_BODY_BYTES / 1024} KiB at most.`;
 
 const flags = (() => {
@@ -102,7 +103,8 @@ function serveHttp(): void {
   const timeout = whole("TAOSWAP_MCP_TIMEOUT", env.TAOSWAP_MCP_TIMEOUT, HTTP_DEFAULTS.timeoutSeconds, 1, 3600);
   const maxQueued = whole("TAOSWAP_MCP_MAX_QUEUE", env.TAOSWAP_MCP_MAX_QUEUE, UPSTREAM_DEFAULTS.maxQueued, 0, MAX_QUEUE_LIMIT);
   const cacheMb = whole("TAOSWAP_MCP_CACHE_MB", env.TAOSWAP_MCP_CACHE_MB, UPSTREAM_DEFAULTS.maxBytes / 1024 / 1024, 0, 65_536);
-  const metrics = whole("TAOSWAP_MCP_METRICS", env.TAOSWAP_MCP_METRICS, 0, 0, 1) === 1 ? new Metrics(VERSION) : undefined;
+  const clients = clientList("TAOSWAP_MCP_METRICS_CLIENTS", env.TAOSWAP_MCP_METRICS_CLIENTS);
+  const metrics = whole("TAOSWAP_MCP_METRICS", env.TAOSWAP_MCP_METRICS, 0, 0, 1) === 1 ? new Metrics(VERSION, { clients }) : undefined;
 
   const client = upstreamClient(new Upstream({ maxQueued, maxBytes: cacheMb * 1024 * 1024, ...(metrics ? { metrics } : {}) }));
   const server = createHttpServer({
@@ -162,6 +164,17 @@ function hostList(name: string, raw: string): string[] {
   const wrong = entries.find((entry) => !isHostName(entry) || isIP(entry) === 6);
   if (entries.length === 0 || wrong !== undefined)
     fail(`${name} must list host names, comma-separated, without scheme or port and IPv6 in brackets: got ${wrong ?? raw}`);
+  return entries;
+}
+
+function clientList(name: string, raw: string | undefined): string[] {
+  const entries = (raw ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const wrong = entries.find((entry) => clientLabel(entry) === "");
+  if (wrong !== undefined || entries.length > MAX_KNOWN_CLIENTS)
+    fail(`${name} must list at most ${MAX_KNOWN_CLIENTS} client names, comma-separated: got ${wrong ?? `${entries.length} names`}`);
   return entries;
 }
 

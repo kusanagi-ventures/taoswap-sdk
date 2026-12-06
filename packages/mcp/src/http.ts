@@ -43,7 +43,7 @@ export interface HttpOptions {
   onerror?: (error: Error) => void;
   /** The clock of the per-address token buckets, in milliseconds. */
   now?: () => number;
-  /** Counts requests and the clients that start a conversation, served at GET /metrics; without it, /metrics is not found. */
+  /** Counts requests, the clients that start a conversation and the tools each asks for, served at GET /metrics; without it, /metrics is not found. */
   metrics?: Metrics;
 }
 
@@ -67,7 +67,7 @@ export function createHttpServer(options: HttpOptions): Server {
   );
   const mcp = createMcpHandler(options.factory, { maxRequestBodySize: MAX_BODY_BYTES, onerror });
 
-  const serveMcp = async (req: IncomingMessage, res: ServerResponse) => {
+  const serveMcp = async (req: IncomingMessage, res: ServerResponse, from: string) => {
     let method: string | undefined;
     res.once("finish", () => options.metrics?.request(method, res.statusCode));
     if (options.allowedHosts) {
@@ -94,8 +94,8 @@ export function createHttpServer(options: HttpOptions): Server {
       const message = parse(body);
       id = requestId(message);
       method = typeof message?.method === "string" ? message.method : "invalid";
-      if (method === "initialize") options.metrics?.connection(message?.params?.clientInfo?.name);
-      if (method === "server/discover") options.metrics?.connection(message?.params?._meta?.[CLIENT_INFO]?.name);
+      if (method === "initialize") options.metrics?.connection(message?.params?.clientInfo?.name, from);
+      if (method === "server/discover") options.metrics?.connection(message?.params?._meta?.[CLIENT_INFO]?.name, from);
       const request = new Request(new URL(req.url ?? "/mcp", "http://localhost"), {
         method: "POST",
         headers: headersOf(req),
@@ -103,6 +103,8 @@ export function createHttpServer(options: HttpOptions): Server {
         signal: ended.signal,
       });
       const response = await mcp.fetch(request);
+      // Counted once the factory has run, which is what tells the metrics the server's tools.
+      if (method === "tools/call") options.metrics?.asked(message?.params?.name, message?.params?._meta?.[CLIENT_INFO]?.name, from);
       if (res.headersSent || res.destroyed) return void (await response.body?.cancel());
       await send(res, response);
     } finally {
@@ -135,13 +137,14 @@ export function createHttpServer(options: HttpOptions): Server {
     if (path !== "/mcp") return reply(res, 404, "Not Found: MCP is served at /mcp");
     // Serving without sessions, the server has no stream to open on GET and no session to end on DELETE.
     if (req.method !== "POST") return reply(res, 405, "Method not allowed.", { Allow: "POST" });
-    const admitted = limits.admit(clientKey(clientAddress(req, trustProxy)));
+    const from = clientKey(clientAddress(req, trustProxy));
+    const admitted = limits.admit(from);
     if (typeof admitted !== "function") {
       options.metrics?.request(undefined, admitted.status);
       return reply(res, admitted.status, admitted.message, { "Retry-After": String(admitted.retryAfter) });
     }
     try {
-      await serveMcp(req, res);
+      await serveMcp(req, res, from);
     } finally {
       admitted();
     }
@@ -401,7 +404,7 @@ code { padding: 0.1rem 0.3rem; }
 interface Message {
   id?: unknown;
   method?: unknown;
-  params?: { clientInfo?: { name?: unknown }; _meta?: { [CLIENT_INFO]?: { name?: unknown } } };
+  params?: { name?: unknown; clientInfo?: { name?: unknown }; _meta?: { [CLIENT_INFO]?: { name?: unknown } } };
 }
 
 function parse(body: Buffer): Message | null {
