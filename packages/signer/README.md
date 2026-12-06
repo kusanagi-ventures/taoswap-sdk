@@ -69,6 +69,8 @@ Its answer carries a `status`:
 
 A trade the policy refuses, one too large for its tolerance, or one whose price impact the node cannot simulate, is an error that names what it met. Nothing is signed for it.
 
+The chain's `StakeRemoved` counts the alpha net of the pool's fee, so an unstake reads a little under the alpha it sold: nothing stays behind.
+
 `get_wallet` settles a trade left `submitted` by reading the events of its block. A node that no longer keeps the state of that block cannot serve them: the trade then shows as `included` with a note that its outcome was not read, and counts against the daily cap. A node that keeps every block's state, given with `--rpc`, reads them at any time.
 
 ## What it signs
@@ -115,7 +117,7 @@ A file that is missing, or that does not read whole (invalid JSON, an unknown or
 
 ## Trade a main account through a Staking proxy
 
-With `acts_for` set to another account's address, the signer trades that account's funds and its own wallet only pays the transaction fees. The owner of that account first grants the signer's wallet a proxy of type Staking with no delay (`Proxy.add_proxy(<signer address>, Staking, 0)`, from btcli, polkadot.js or the account's wallet), and ends it with `Proxy.remove_proxy(<signer address>, Staking, 0)`. Every trade then goes out as `Proxy.proxy` forced through the Staking type.
+With `acts_for` set to another account's address, the signer trades that account's funds and its own wallet only pays the transaction fees. The owner of that account first grants the signer's wallet a proxy of type Staking with no delay (`Proxy.add_proxy(<signer address>, Staking, 0)`, from btcli, polkadot.js or the account's wallet), and ends it with `Proxy.remove_proxy(<signer address>, Staking, 0)`. The chain reserves a deposit on that account while the proxy stands, and returns it when the proxy is removed. Every trade then goes out as `Proxy.proxy` forced through the Staking type.
 
 The chain's Staking proxy type admits staking calls and refuses a transfer of TAO (`Balances`) or of stake (`transfer_stake`) to another account, so the key on this machine never holds that account's funds and cannot send them away. It can still lose them. Whoever steals the signer's key can sign any staking call for that account, outside your policy and without a price limit: stake its TAO into a thin subnet whose alpha they hold, and sell into the price they raised. Grant the proxy for the time you use it, on an account that holds what you accept to expose, and remove it at once if this machine may be compromised.
 
