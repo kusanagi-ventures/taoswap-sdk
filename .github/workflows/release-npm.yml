@@ -43,16 +43,16 @@ jobs:
       - run: npm ci
       - run: npm run lint && npm run build && npm run typecheck && npm test
       - run: npm run check-manifest && npm run check-lockfiles && npm run check-shrinkwrap
-      - name: Wait until npm serves the client this server depends on
+      - name: Wait until npm lists the client this server depends on
         if: steps.package.outputs.name == 'taoswap-mcp'
         run: |
-          # npm processes a publish for a few minutes before it serves the version.
+          # npm lists a version minutes after its publish, and after the version's own URL answers: ask what the pin asks.
           version="$(jq -r .dependencies.taoswap packages/mcp/package.json)"
           for attempt in $(seq 1 80); do
-            curl --fail --silent --output /dev/null "https://registry.npmjs.org/taoswap/$version" && exit 0
+            npm view "taoswap@$version" dist.integrity --min-release-age=0 > /dev/null 2>&1 && exit 0
             sleep 15
           done
-          echo "npm does not serve taoswap $version after 20 minutes"
+          echo "npm does not list taoswap $version after 20 minutes"
           exit 1
       - name: Pin the published client in the MCP server's shrinkwrap
         if: steps.package.outputs.name == 'taoswap-mcp'
