@@ -11,9 +11,9 @@ export interface Keypair {
   sign(message: Uint8Array): Uint8Array;
 }
 
-/** A new 12-word phrase, from the system's random source. */
+/** A new 24-word phrase, from the system's random source. */
 export function newPhrase(): string {
-  return generateMnemonic(wordlist, 128);
+  return generateMnemonic(wordlist, 256);
 }
 
 export function isPhrase(phrase: string): boolean {
