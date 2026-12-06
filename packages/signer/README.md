@@ -40,7 +40,7 @@ It speaks MCP over stdio only and needs Node 20.19 or later. For Bittensor data 
    ```
 
 2. Ask your assistant to create the wallet. The `create_wallet` tool writes the wallet and a policy file with small default limits, and answers with the address alone.
-3. Back it up yourself, in your own terminal: `npx -y taoswap-signer@0.1.0 backup` prints the 12-word recovery phrase, which restores the wallet in btcli, polkadot.js and taoswap.org. Run it yourself, and never ask the assistant to.
+3. Back it up yourself, in your own terminal: `npx -y taoswap-signer@0.1.0 backup` prints the 24-word recovery phrase, which restores the wallet in btcli, polkadot.js and taoswap.org. Run it yourself, and never ask the assistant to.
 4. Send the wallet the TAO you are ready to let an agent trade.
 5. Read the limits in the policy file (`npx -y taoswap-signer@0.1.0 where` prints its path) and change them to your own.
 

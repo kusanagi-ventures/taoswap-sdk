@@ -85,10 +85,14 @@ describe("keys", () => {
     assert.equal(keypairFromPhrase(DEV_PHRASE).address, DEV_ADDRESS);
   });
 
-  it("make a new 12-word phrase each time, and sign what the key's own public half verifies", () => {
+  it("derive the same account as polkadot.js from a 24-word phrase", () => {
+    assert.equal(keypairFromPhrase(`${"abandon ".repeat(23)}art`).address, "5EPCUjPxiHAcNooYipQFWr9NmmXJKpNG5RhcntXwbtUySrgH");
+  });
+
+  it("make a new 24-word phrase each time, and sign what the key's own public half verifies", () => {
     const [first, second] = [newPhrase(), newPhrase()];
     assert.notEqual(first, second);
-    assert.equal(first.split(" ").length, 12);
+    assert.equal(first.split(" ").length, 24);
     assert.ok(isPhrase(first));
     assert.equal(isPhrase(`${DEV_PHRASE} walk`), false);
     assert.equal(isPhrase(DEV_PHRASE.replace("walk", "fit")), false, "a wrong checksum word");
