@@ -391,7 +391,7 @@ describe("Streamable HTTP", () => {
     assert.match((await page("/mcp", `127.0.0.1:${http.port}`)).text, new RegExp(`http://127\\.0\\.0\\.1:${http.port}/mcp`));
     for (const host of ["evil.example", "mcp.example.org<script>"]) {
       const reply = await page("/mcp", host);
-      assert.doesNotMatch(reply.text, /evil|<script>/, host);
+      assert.doesNotMatch(reply.text, /evil|<script>/i, host);
       assert.match(reply.text, /https:\/\/&lt;this host&gt;\/mcp/, host);
     }
     assert.equal((await page("/mcp", "mcp.example.org", "text/event-stream")).status, 405);
