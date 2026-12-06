@@ -14,6 +14,7 @@ __all__ = [
     "ApyDimension",
     "ApyFlow",
     "ApyReturn",
+    "ApyUnavailable",
     "ApyUsdReturn",
     "ApyValueChangeRao",
     "ApyValueChangeUsd",
@@ -57,6 +58,8 @@ __all__ = [
     "PortfolioDeltaBucket",
     "PortfolioPnl",
     "PortfolioPnlApy",
+    "PortfolioPosition",
+    "PortfolioPositionApy",
     "PortfolioPreviousOccupant",
     "PortfolioRank",
     "PortfolioRolling24h",
@@ -160,6 +163,16 @@ ApyReturn = TypedDict(
         "7d": float | None,
         "30d": float | None,
         "all": float | None,
+    },
+)
+
+
+ApyUnavailable = TypedDict(
+    "ApyUnavailable",
+    {
+        "7d": str | None,
+        "30d": str | None,
+        "all": str | None,
     },
 )
 
@@ -660,6 +673,7 @@ class PortfolioApy(TypedDict):
     tao: ApyDimension
     usd: ApyDimension
     days_observed: ApyDaysObserved
+    unavailable: ApyUnavailable
     value_change_alpha: ApyValueChangeRao
     value_change_tao: ApyValueChangeRao
     value_change_usd: ApyValueChangeUsd
@@ -719,6 +733,19 @@ class PortfolioPnlApy(_PortfolioPnlApyRequired, total=False):
     previous_occupants: list[PortfolioPreviousOccupant] | None
 
 
+class PortfolioPosition(TypedDict):
+    hotkey: str
+    own: bool
+    apy: PortfolioPositionApy
+
+
+class PortfolioPositionApy(TypedDict):
+    alpha: ApyDimension
+    value_change_alpha: ApyValueChangeRao
+    days_observed: ApyDaysObserved
+    unavailable: ApyUnavailable
+
+
 class PortfolioPreviousOccupant(TypedDict):
     netuid: int
     registered_block: int
@@ -768,6 +795,7 @@ class PortfolioSubnetPnlApy(TypedDict):
     apy: PortfolioApy | None
     pnl: PortfolioPnl | None
     rolling_24h: PortfolioRolling24h | None
+    positions: list[PortfolioPosition] | None
 
 
 PortfolioValueChange = TypedDict(
