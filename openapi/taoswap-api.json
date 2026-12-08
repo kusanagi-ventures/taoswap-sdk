@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Taoswap API",
-    "version": "2026-11-28",
+    "version": "2026-12-07",
     "description": "Bittensor network data as JSON: subnets and their prices, validators and their yields, accounts and portfolios, trades, blocks, extrinsics and events. It is the API taoswap.org runs on, open to anyone building a dashboard, a bot, a wallet, a tax report or research on Bittensor.\n\n## Quickstart\n\nThe base URL is `https://api.taoswap.org`. There is no key, no account and no sign-up: send a plain `GET`. This guide and every live operation also come as plain text at `https://api.taoswap.org/llms.txt`, for an AI agent or a reader without JavaScript. One call to `/v2/subnets/` returns every subnet: read lists whole rather than looping over netuids.\n\n```\ncurl \"https://api.taoswap.org/subnet-price-history/?netuid=64&resolution=D&limit=2\"\n```\n\n```json\n{\n  \"netuid\": 64,\n  \"resolution\": \"D\",\n  \"count\": 2,\n  \"results\": [\n    {\"time\": 1792627200, \"open\": 0.067109159, \"high\": 0.068240326, \"low\": 0.067109083, \"close\": 0.067867348, \"volume\": 6549.837576187999},\n    {\"time\": 1792713600, \"open\": 0.067867348, \"high\": 0.068061833, \"low\": 0.067867272, \"close\": 0.068039508, \"volume\": 398.21830664600003}\n  ]\n}\n```\n\nTwo daily candles of subnet 64's alpha price in TAO per alpha, each starting at a UNIX time in seconds, with the TAO swapped in the subnet's pool that day. The reference gives every operation its parameters, its rate limit and its response, with an example on the most used ones.\n\n## Units\n\nAmounts use three units, and each amount field's description names its own:\n\n- **rao**, the chain's base unit: 1 TAO is 10⁹ rao. As a rule an integer amount is in rao, even under a `_tao` name such as `total_tao` on `/accounts/`.\n- **TAO**: a floating-point amount of TAO, such as a market cap, is in whole TAO.\n- **alpha**, each subnet's own token: whole alpha as a floating-point number, or alpha rao (10⁻⁹ alpha) as an integer such as `alpha_rao`.\n\nPrices are in TAO per alpha, and `_usd` fields in US dollars. A few exact figures come as decimal strings, such as the stakes on `/validators/`, the USD values on the portfolio routes and `burn_tao` on `/subnets/{netuid}/registrations/`.\n\n## Time\n\nDatetimes are ISO 8601 in UTC, with fractional seconds only when they are not zero, and end in `Z` or `+00:00` depending on the route: parse the offset rather than match a suffix. Dates are UTC days, `YYYY-MM-DD`, and candles use UNIX seconds. Date bounds are inclusive, except `date_to` on `/trades/` and `/trades/summary/`, which ends the window at 00:00 UTC that day. A block lands about every 12 seconds.\n\n## Pagination\n\nLists page in one of five ways, and each operation says which:\n\n- **`page` and `page_size`**, `page` counting from 1, with a `pagination` object beside `results` that carries `has_next` and, on most lists, the totals. Its fields vary a little from route to route, as each documents. A page deeper than 10,000 rows answers `400`.\n- **`before`**, the cursor `/trades/` hands out as `pagination.next_before`, reads on past that depth.\n- **`after`**, the cursor handed out as `next_cursor`, does the same for the delegators of `/v2/subnets/{netuid}/` and `/v2/validators/{hotkey}/` and for a fund's swaps and deposits under `/v1/beta-baskets/`.\n- **`limit` and `offset`** on `/account-transactions/`, which pages two lists at once and carries no totals: a list shorter than `limit` is the last page.\n- **`limit` alone** keeps the most recent rows of a series, such as `/price-history/` and `/subnet-price-history/`.\n\nThe other lists answer whole: `/subnets/`, `/validators/`, `/identities/`, `/metagraph/{netuid}/`, and the daily histories, which `days` or a date range bound.\n\n## Errors\n\nEvery error the API itself returns is JSON, in one envelope:\n\n```json\n{\"error\": true, \"code\": \"VALIDATION_ERROR\", \"message\": \"netuid is required\", \"detail\": null}\n```\n\n| Status | `code`               | Meaning                                                                                     |\n| ------ | -------------------- | ------------------------------------------------------------------------------------------- |\n| 400    | `VALIDATION_ERROR`   | A parameter is missing or malformed, or the page is too deep. `detail` may name the fields. |\n| 404    | `RESOURCE_NOT_FOUND` | No such route or object. Cached for 15 seconds: a new block is indexed within a minute.     |\n| 405    | `METHOD_NOT_ALLOWED` | The route exists, but not for this HTTP method.                                             |\n| 410    | `ENDPOINT_REMOVED`   | The route was retired. `detail.replacement` names its successor, when it has one.           |\n| 429    | `RATE_LIMITED`       | Over the operation's rate limit. Retry after the `Retry-After` header's seconds.            |\n| 500    | `INTERNAL_ERROR`     | A server fault.                                                                             |\n| 503    | `QUERY_TIMEOUT`      | The query ran past its time budget. Narrow the filters or the window.                       |\n\nOther client errors carry the framework's code in capitals, such as `PARSE_ERROR`, and the testnet faucet lists its own codes on its operation. The proxy in front of the API answers its own `429` in this envelope too, and `502` or `504` as HTML when the API is unreachable.\n\n## Browsers and CORS\n\nA web page on any origin can call the GET operations from the browser: their answers, errors and redirects included, carry `Access-Control-Allow-Origin: *`, and a script reads their `Retry-After`, `Deprecation`, `Sunset` and `Link` headers. Send no credentials, as `fetch` does by default: no operation reads a cookie, and a browser refuses a `*` answer to a request made with `credentials: \"include\"`. Send no custom header on a GET either, `Content-Type: application/json` included: the browser then sends a preflight first for each distinct URL, and each one counts against the proxy's 10 requests a second. Each visitor's browser spends the limits of its own address.\n\n## Rate limits\n\nLimits are per IP address, and no key raises them. Each operation states its own, and this table groups them:\n\n| Scope          | Limit       | Applies to                                                                                                                                                                                                                                                     |\n| -------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `anon`         | 600/minute  | Every route without a tighter scope, the metagraph, network stats and TAO price among them.                                                                                                                                                                    |\n| `subnet_price` | 2000/minute | The subnet candles, `/subnet-price-history/`, which charts call in bursts.                                                                                                                                                                                     |\n| `explore`      | 300/minute  | Subnets, miner rewards, validators, blocks, events, extrinsics, trades, gamma, accounts, identities, search, beta baskets, multisigs, the network metrics, the history before Finney, and the portfolio balance, ledger, PnL, root dividends and transactions. |\n| `og`           | 30/minute   | The Open Graph share images under `/og/`.                                                                                                                                                                                                                      |\n| `faucet`       | 3/minute    | The testnet faucet claim, `POST /testnet-faucet/`; its reads count against `anon`.                                                                                                                                                                             |\n\nOver a limit, the API answers `429` with a `Retry-After` header in seconds. The proxy in front of it also caps each address at 10 requests a second, and an address it refuses 300 times within 10 minutes is blocked for 5 minutes, then for twice as long after fewer refusals at each repeat, up to 1 hour, so back off at the first `429`. [Both layers in full](https://api.taoswap.org/changelog/#rate-limits).\n\n## Versions\n\nEvery bare path of the reference is version 1, and `/v1/` aliases it: `/subnets/` and `/v1/subnets/` are the same route, listed here under the bare path. Newer resources exist under `/v1/` only, such as `/v1/account-ledger/` and `/v1/beta-baskets/`. `/v2/` carries a newer shape of `subnets`, `validators` and `extrinsics`, described on each operation: prefer it where it exists. New fields appear without notice, so ignore the keys you do not know; a value found wrong is fixed in place, and a shape change gets a new version.\n\n## Deprecations\n\nA route on its way out answers as before for at least 7 days with `Deprecation`, `Sunset` and `Link` headers, marked deprecated in the reference with its date, then answers `410`. A stable operation, and each of its fields, leaves only after at least 180 days: the schema marks it `x-stability: stable`, the reference and `/llms.txt` say Stable, and a `/v1/` alias shares the stability of its bare route. Build a package or a recipe meant to last on those. The [deprecations page](https://api.taoswap.org/changelog/) lists what is on its way out with the removal dates and an Atom feed.\n\n## Support\n\nQuestions, and every deprecation as it is announced: the [Kusanagi Discord](https://discord.gg/kusanagi-ventures).",
     "termsOfService": "https://taoswap.org/terms",
     "contact": {
@@ -2309,7 +2309,7 @@
     "/network-metrics/": {
       "get": {
         "operationId": "network_metrics_list",
-        "description": "TAO's price and 24-hour volume with their change over 24 hours (CoinGecko), the issuance with the market cap and fully diluted value it gives, and the newest indexed block with the runtime's spec version.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "description": "TAO's reference price (CoinGecko and the chain's oracle) and CoinGecko's 24-hour volume with their change over 24 hours, the issuance with the market cap and fully diluted value it gives, and the newest indexed block with the runtime's spec version.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
         "summary": "Network metrics header",
         "tags": [
           "Network"
@@ -2726,63 +2726,6 @@
         }
       }
     },
-    "/portfolio-apy-history/": {
-      "get": {
-        "operationId": "portfolio_apy_history_retrieve",
-        "description": "**Deprecated**: stops answering on 2026-12-07. Use `/portfolio-pnl-apy/` instead. The daily APY series of one coldkey. `/portfolio-pnl-apy/` serves the current windows and says when they close (`apy_as_of`); the day-by-day series has no public successor.\n\nOne row per day of a coldkey's APY windows, oldest first, for the whole portfolio or one subnet (`netuid`).\n\n**Rate limit**: 600 requests per minute per IP (scope `anon`).",
-        "summary": "One coldkey's daily APY series",
-        "tags": [
-          "Portfolio"
-        ],
-        "security": [
-          {}
-        ],
-        "responses": {
-          "200": {
-            "description": "Answers until the sunset in the shape it has always had, which this reference does not describe."
-          },
-          "429": {
-            "description": "Rate limit exceeded (600/minute, per IP). `Retry-After` carries the seconds to wait.",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds before the next request is accepted."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "RATELIMITED": {
-                    "value": {
-                      "error": true,
-                      "code": "RATE_LIMITED",
-                      "message": "Request was throttled",
-                      "detail": {
-                        "retry_after": 12
-                      }
-                    },
-                    "summary": "RATE_LIMITED"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "deprecated": true,
-        "x-sunset": "2026-12-07",
-        "x-ratelimit": {
-          "scope": "anon",
-          "rate": "600/minute",
-          "limit": 600,
-          "period": "minute"
-        }
-      }
-    },
     "/portfolio-balance/": {
       "get": {
         "operationId": "portfolio_balance_list",
@@ -3114,63 +3057,6 @@
           "period": "minute"
         },
         "x-stability": "stable"
-      }
-    },
-    "/portfolio-income/": {
-      "get": {
-        "operationId": "portfolio_income_retrieve",
-        "description": "**Deprecated**: stops answering on 2026-12-07. Use `/portfolio-pnl-apy/` instead. Income by source over 7d/30d. `/portfolio-pnl-apy/` serves the organic half (`apy.value_change_*`) over the same windows; the windowed `trading` bucket (realized PnL diffed over 7d/30d) has no successor.\n\nOne coldkey's gains over 7 days, 30 days and all time, split into realized trading and organic yield, in rao and USD.\n\n**Rate limit**: 600 requests per minute per IP (scope `anon`).",
-        "summary": "One coldkey's income by source",
-        "tags": [
-          "Portfolio"
-        ],
-        "security": [
-          {}
-        ],
-        "responses": {
-          "200": {
-            "description": "Answers until the sunset in the shape it has always had, which this reference does not describe."
-          },
-          "429": {
-            "description": "Rate limit exceeded (600/minute, per IP). `Retry-After` carries the seconds to wait.",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds before the next request is accepted."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "RATELIMITED": {
-                    "value": {
-                      "error": true,
-                      "code": "RATE_LIMITED",
-                      "message": "Request was throttled",
-                      "detail": {
-                        "retry_after": 12
-                      }
-                    },
-                    "summary": "RATE_LIMITED"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "deprecated": true,
-        "x-sunset": "2026-12-07",
-        "x-ratelimit": {
-          "scope": "anon",
-          "rate": "600/minute",
-          "limit": 600,
-          "period": "minute"
-        }
       }
     },
     "/portfolio-pnl-apy/": {
@@ -19060,13 +18946,13 @@
             "type": "string",
             "format": "date-time",
             "nullable": true,
-            "description": "The UTC hour of the price point: CoinGecko's hourly snapshot."
+            "description": "The UTC hour of the price point, the reference price's hourly snapshot."
           },
           "tao_price_usd": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "In US dollars, CoinGecko's price."
+            "description": "In US dollars: TAO's reference price, the mean of CoinGecko's price and the feed of the chain's TAO/USD oracle, or one of them when the other is missing or more than 2% away (CoinGecko's alone before December 2026)."
           },
           "tao_price_change_24h_pct": {
             "type": "number",
@@ -19315,7 +19201,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "In USD: TAO's price of the bucket's last hour, the header's source (CoinGecko)."
+            "description": "In USD: TAO's price of the bucket's last hour, the header's reference price."
           },
           "market_cap_usd": {
             "type": "number",
