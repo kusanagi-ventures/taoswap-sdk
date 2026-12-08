@@ -369,7 +369,7 @@ export interface paths {
         };
         /**
          * Network metrics header
-         * @description TAO's price and 24-hour volume with their change over 24 hours (CoinGecko), the issuance with the market cap and fully diluted value it gives, and the newest indexed block with the runtime's spec version.
+         * @description TAO's reference price (CoinGecko and the chain's oracle) and CoinGecko's 24-hour volume with their change over 24 hours, the issuance with the market cap and fully diluted value it gives, and the newest indexed block with the runtime's spec version.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -450,31 +450,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/portfolio-apy-history/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * One coldkey's daily APY series
-         * @deprecated
-         * @description **Deprecated**: stops answering on 2026-12-07. Use `/portfolio-pnl-apy/` instead. The daily APY series of one coldkey. `/portfolio-pnl-apy/` serves the current windows and says when they close (`apy_as_of`); the day-by-day series has no public successor.
-         *
-         *     One row per day of a coldkey's APY windows, oldest first, for the whole portfolio or one subnet (`netuid`).
-         *
-         *     **Rate limit**: 600 requests per minute per IP (scope `anon`).
-         */
-        get: operations["portfolio_apy_history_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/portfolio-balance/": {
         parameters: {
             query?: never;
@@ -491,31 +466,6 @@ export interface paths {
          *     **Stable**: the operation and its fields leave only after 180 days of notice.
          */
         get: operations["portfolio_balance_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/portfolio-income/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * One coldkey's income by source
-         * @deprecated
-         * @description **Deprecated**: stops answering on 2026-12-07. Use `/portfolio-pnl-apy/` instead. Income by source over 7d/30d. `/portfolio-pnl-apy/` serves the organic half (`apy.value_change_*`) over the same windows; the windowed `trading` bucket (realized PnL diffed over 7d/30d) has no successor.
-         *
-         *     One coldkey's gains over 7 days, 30 days and all time, split into realized trading and organic yield, in rao and USD.
-         *
-         *     **Rate limit**: 600 requests per minute per IP (scope `anon`).
-         */
-        get: operations["portfolio_income_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4556,12 +4506,12 @@ export interface components {
         NetworkMetrics: {
             /**
              * Format: date-time
-             * @description The UTC hour of the price point: CoinGecko's hourly snapshot.
+             * @description The UTC hour of the price point, the reference price's hourly snapshot.
              */
             price_time: string | null;
             /**
              * Format: double
-             * @description In US dollars, CoinGecko's price.
+             * @description In US dollars: TAO's reference price, the mean of CoinGecko's price and the feed of the chain's TAO/USD oracle, or one of them when the other is missing or more than 2% away (CoinGecko's alone before December 2026).
              */
             tao_price_usd: number | null;
             /**
@@ -4737,7 +4687,7 @@ export interface components {
             mean_alpha_price: number | null;
             /**
              * Format: double
-             * @description In USD: TAO's price of the bucket's last hour, the header's source (CoinGecko).
+             * @description In USD: TAO's price of the bucket's last hour, the header's reference price.
              */
             tao_price_usd: number | null;
             /**
@@ -10215,35 +10165,6 @@ export interface operations {
             };
         };
     };
-    portfolio_apy_history_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Answers until the sunset in the shape it has always had, which this reference does not describe. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Rate limit exceeded (600/minute, per IP). `Retry-After` carries the seconds to wait. */
-            429: {
-                headers: {
-                    /** @description Seconds before the next request is accepted. */
-                    "Retry-After"?: number;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
     portfolio_balance_list: {
         parameters: {
             query?: {
@@ -10300,35 +10221,6 @@ export interface operations {
             /** @description `QUERY_TIMEOUT`: the query exceeded its budget. `detail` carries `budget_ms`, `elapsed_ms`, `path` and `query`. */
             503: {
                 headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    portfolio_income_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Answers until the sunset in the shape it has always had, which this reference does not describe. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Rate limit exceeded (600/minute, per IP). `Retry-After` carries the seconds to wait. */
-            429: {
-                headers: {
-                    /** @description Seconds before the next request is accepted. */
-                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
