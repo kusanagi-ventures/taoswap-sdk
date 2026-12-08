@@ -1,5 +1,6 @@
 import type { QueryValue } from "taoswap";
 import { z } from "zod";
+import { ellipsis, isObject, type JsonObject } from "./json.ts";
 import type { ShapeOptions } from "./shape.ts";
 import { addressProblem } from "./ss58.ts";
 import { SUBNET_FIELDS, VALIDATOR_FIELDS } from "./tools.ts";
@@ -49,8 +50,7 @@ export const fetchOutput = z.object({
   metadata: z.record(z.string(), z.string()).optional(),
 });
 
-type Row = Record<string, unknown>;
-const isRow = (value: unknown): value is Row => typeof value === "object" && value !== null && !Array.isArray(value);
+type Row = JsonObject;
 const str = (row: Row, key: string) => (typeof row[key] === "string" ? (row[key] as string) : undefined);
 const num = (row: Row, key: string) => (Number.isInteger(row[key]) ? (row[key] as number) : undefined);
 
@@ -61,7 +61,7 @@ export function label(text: string | undefined): string | undefined {
     .replace(/\s+/g, " ")
     .trim();
   if (!flat) return undefined;
-  return flat.length > 60 ? `${flat.slice(0, 57)}...` : flat;
+  return ellipsis(flat, 60);
 }
 
 const short = (address: string) => `${address.slice(0, 6)}...${address.slice(-4)}`;
@@ -158,7 +158,7 @@ const RANK = ["subnet", "validator", "account", "extrinsic", "block"];
 
 /** One hit of GET /search/ as a search result, or undefined for a hit not worth a document. */
 export function resultOf(hit: unknown, term: string): SearchResult | undefined {
-  if (!isRow(hit)) return undefined;
+  if (!isObject(hit)) return undefined;
   switch (hit.type) {
     case "subnet": {
       const netuid = num(hit, "subnet_id");
@@ -234,7 +234,7 @@ export async function searchDocuments(
 
 /** The hits of a /search/ answer. */
 export function hitsOf(data: unknown): unknown[] {
-  return isRow(data) && Array.isArray(data.results) ? data.results : [];
+  return isObject(data) && Array.isArray(data.results) ? data.results : [];
 }
 
 /** What `fetch` reads for an id that `search` returns, or undefined for any other id. */
@@ -252,7 +252,7 @@ export function documentSource(id: string): DocumentSource | undefined {
         path: `/v2/subnets/${netuid}/`,
         query: { omit: "neurons,conviction,hyperparameters" },
         title: (item) => {
-          const name = isRow(item) ? label(str(item, "name")) : undefined;
+          const name = isObject(item) ? label(str(item, "name")) : undefined;
           return `Subnet ${netuid}${name ? `: ${name}` : ""}`;
         },
         url: () => `${SITE}/subnets/${netuid}`,
@@ -264,7 +264,7 @@ export function documentSource(id: string): DocumentSource | undefined {
         path: `/v2/validators/${key}/`,
         query: { omit: "history,delegators" },
         title: (item) => {
-          const identity = isRow(item) && isRow(item.identity) ? item.identity : {};
+          const identity = isObject(item) && isObject(item.identity) ? item.identity : {};
           return `Validator ${label(str(identity, "name")) ?? short(key)}`;
         },
         url: () => `${SITE}/validators/${key}`,
@@ -286,7 +286,7 @@ export function documentSource(id: string): DocumentSource | undefined {
       return {
         path: "/search/",
         query: { q: key, type: "block", limit: 1 },
-        pick: (data) => hitsOf(data).find((hit) => isRow(hit) && hit.type === "block" && hit.block_number === block),
+        pick: (data) => hitsOf(data).find((hit) => isObject(hit) && hit.type === "block" && hit.block_number === block),
         title: () => `Block ${block}`,
         url: () => `${SITE}/blocks/${block}`,
       };
@@ -297,7 +297,7 @@ export function documentSource(id: string): DocumentSource | undefined {
       return {
         path: "/search/",
         query: { q: hash, type: "extrinsic", limit: 1 },
-        pick: (data) => hitsOf(data).find((hit) => isRow(hit) && hit.type === "extrinsic" && str(hit, "hash")?.toLowerCase() === hash),
+        pick: (data) => hitsOf(data).find((hit) => isObject(hit) && hit.type === "extrinsic" && str(hit, "hash")?.toLowerCase() === hash),
         title: (item) => resultOf(item, hash)?.title ?? `Extrinsic ${hash}`,
         url: (item) => resultOf(item, hash)?.url ?? SITE,
       };

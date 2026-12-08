@@ -49,6 +49,12 @@ const fields = (defaults: string) =>
 const maxItems = (defaults: string) =>
   z.number().int().min(1).max(5000).optional().describe(`Rows returned at most. Default: ${defaults}.`);
 const date = (what: string) => z.string().optional().describe(`${what}: YYYY-MM-DD or an ISO instant.`);
+const page = (description: string) => z.number().int().min(1).optional().describe(description);
+const pageSize = (max: number, description: string) => z.number().int().min(1).max(max).optional().describe(description);
+const mechid = (description: string) => z.number().int().min(0).optional().describe(description);
+/** The rows a tool asks for by default, unless the caller bounded the window itself. */
+const recent = <T>(given: T | undefined, bounded: unknown, fallback: number): T | number | undefined =>
+  given ?? (bounded ? undefined : fallback);
 
 /** The operation's own enum, read from the schema copy so the tools follow the API. */
 function choices(operations: ApiOperation[], path: string, name: string) {
@@ -66,7 +72,16 @@ export const SUBNET_FIELDS = "id,name,symbol,price,price_evolution_h_24,market_c
 export const VALIDATOR_FIELDS =
   "validator_hotkey,validator_coldkey,identity.name,take,apy_7d,apy_30d,apy_7d_alpha,total_stake,dominance,count_delegators";
 
+const built = new WeakMap<ApiOperation[], CuratedTool[]>();
+
+/** The named tools over `operations`, built once for each list of them: a server over HTTP builds itself anew for each request. */
 export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
+  const tools = built.get(operations) ?? buildTools(operations);
+  built.set(operations, tools);
+  return tools;
+}
+
+function buildTools(operations: ApiOperation[]): CuratedTool[] {
   const subnetFields = SUBNET_FIELDS;
   const validatorFields = VALIDATOR_FIELDS;
   const neuronFields = "uid,hotkey,coldkey,type,stake,vtrust,incentive,dividends,emission,daily_rewards";
@@ -110,7 +125,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
       input: z.strictObject({
         netuid,
         include: z.string().optional().describe("Comma-separated blocks to add: hyperparameters, conviction, neurons."),
-        mechid: z.number().int().min(0).optional().describe("With include=neurons, the mechanism whose neurons to read, 0 by default."),
+        mechid: mechid("With include=neurons, the mechanism whose neurons to read, 0 by default."),
       }),
       call: (a) => ({
         path: `/v2/subnets/${a.netuid}/`,
@@ -148,7 +163,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
         query: {
           netuid: a.netuid,
           resolution: a.resolution ?? "D",
-          limit: a.limit ?? (a.from || a.to ? undefined : 30),
+          limit: recent(a.limit, a.from || a.to, 30),
           from: a.from,
           to: a.to,
         },
@@ -172,7 +187,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
       }),
       call: (a) => ({
         path: `/v2/subnets/${a.netuid}/history/`,
-        query: { days: a.days ?? (a.date_from || a.date_to ? undefined : 30), date_from: a.date_from, date_to: a.date_to },
+        query: { days: recent(a.days, a.date_from || a.date_to, 30), date_from: a.date_from, date_to: a.date_to },
         shape: { listKey: "results", fields: a.fields, defaultFields: subnetHistoryFields, keepLast: a.date_from === undefined },
       }),
     }),
@@ -198,7 +213,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
         path: "/price-history/",
         query: {
           currency: a.currency,
-          limit: a.limit ?? (a.date_from || a.date_to ? undefined : 30),
+          limit: recent(a.limit, a.date_from || a.date_to, 30),
           date_from: a.date_from,
           date_to: a.date_to,
         },
@@ -235,8 +250,8 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
           .string()
           .optional()
           .describe("Comma-separated blocks to keep: monitoring, stakes, history, delegators. Default: monitoring,stakes."),
-        page: z.number().int().min(1).optional().describe("Delegators page, from 1."),
-        page_size: z.number().int().min(1).max(500).optional().describe("Delegators per page, 100 by default."),
+        page: page("Delegators page, from 1."),
+        page_size: pageSize(500, "Delegators per page, 100 by default."),
       }),
       call: (a) => ({
         path: `/v2/validators/${encodeURIComponent(a.hotkey)}/`,
@@ -276,9 +291,9 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
           .optional()
           .describe("Column the API sorts on, such as apy_7d."),
         sort_dir: sortDir,
-        page: z.number().int().min(1).optional().describe("Page, from 1."),
-        page_size: z.number().int().min(1).max(500).optional().describe("Rows per page, 25 here by default."),
-        mechid: z.number().int().min(0).optional().describe("Mechanism, 0 by default."),
+        page: page("Page, from 1."),
+        page_size: pageSize(500, "Rows per page, 25 here by default."),
+        mechid: mechid("Mechanism, 0 by default."),
       }),
       call: (a) => ({
         path: `/v2/subnets/${a.netuid}/validators/`,
@@ -293,7 +308,7 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
         "Every neuron of one subnet from GET /metagraph/{netuid}/, by uid: keys, role (owner, validator, miner), stake weight in alpha, vtrust, consensus, incentive and dividends as fractions, emission in alpha per epoch, daily rewards in TAO. The API answers the whole list; this tool sorts and cuts it.",
       input: z.strictObject({
         netuid,
-        mechid: z.number().int().min(0).optional().describe("Mechanism, 0 by default."),
+        mechid: mechid("Mechanism, 0 by default."),
         fields: fields(neuronFields),
         sort_by: z.string().optional().describe("Neuron field to sort on here, such as stake, incentive or daily_rewards."),
         sort_dir: sortDir,
@@ -353,8 +368,8 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
         "Every TAO and alpha movement of one coldkey, newest first, from GET /v1/account-ledger/: buys, sells, swaps, moves, transfers and burns, with `kind`, netuid, tao_rao (rao), alpha_rao (alpha rao), unit_price_rao (rao per alpha) and the TAO/USD price at the block. Paged with page and page_size; auto-staked rewards only with include_rewards.",
       input: z.strictObject({
         coldkey,
-        page: z.number().int().min(1).optional().describe("Page, from 1."),
-        page_size: z.number().int().min(1).max(100).optional().describe("Rows per page, 25 by default, 100 at most."),
+        page: page("Page, from 1."),
+        page_size: pageSize(100, "Rows per page, 25 by default, 100 at most."),
         kinds: z.string().optional().describe("Comma-separated kinds, such as alpha_buy,alpha_sell,tao_transfer_out."),
         netuid: netuid.optional(),
         include_rewards: z.boolean().optional().describe("Add alpha_reward rows, which outnumber every other kind."),
@@ -408,13 +423,8 @@ export function curatedTools(operations: ApiOperation[]): CuratedTool[] {
         date_to: date("EXCLUSIVE end, at 00:00 UTC that day"),
         min_value_rao: z.number().int().min(0).optional().describe("Smallest leg, in rao."),
         max_value_rao: z.number().int().min(0).optional().describe("Largest leg, in rao."),
-        page: z
-          .number()
-          .int()
-          .min(1)
-          .optional()
-          .describe("Page, from 1; a page may start at most 10,000 rows deep, and before reads on past it."),
-        page_size: z.number().int().min(1).max(200).optional().describe("Rows per page, 25 here by default, 200 at most."),
+        page: page("Page, from 1; a page may start at most 10,000 rows deep, and before reads on past it."),
+        page_size: pageSize(200, "Rows per page, 25 here by default, 200 at most."),
         before: z.string().optional().describe("Cursor {block}-{id} from pagination.next_before, for the next page; it overrides page."),
       }),
       call: (a) => ({
