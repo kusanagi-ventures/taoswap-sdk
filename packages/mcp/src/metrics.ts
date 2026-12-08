@@ -23,8 +23,9 @@ export function clientLabel(name: unknown): string {
     .slice(0, 200)
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
+    .replace(/^-+/, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
 }
 
 export interface MetricsOptions {
@@ -88,7 +89,7 @@ class Family {
 export class Metrics {
   readonly #requests = new Family(
     "taoswap_mcp_requests_total",
-    "Requests at /mcp, by JSON-RPC method (unread when refused before its body was read) and HTTP status.",
+    "Requests at /mcp, by JSON-RPC method (unread when refused before its body was read) and HTTP status: 504 for an answer cut at the timeout, 499 for a client that left before its end.",
     "counter",
   );
   readonly #connections = new Family(
@@ -137,9 +138,11 @@ export class Metrics {
 
   /** Starts a tool's counters at zero, for the same reason. */
   tool(tool: string): void {
+    // A server over HTTP registers its tools anew for each request.
+    if (this.#seconds.has(tool)) return;
     for (const outcome of OUTCOMES) this.#toolCalls.add({ tool, outcome }, 0);
     for (const client of this.#startingClients()) this.#asked.add({ client, tool }, 0);
-    if (!this.#seconds.has(tool)) this.#seconds.set(tool, { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 });
+    this.#seconds.set(tool, { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 });
   }
 
   request(method: string | undefined, status: number): void {
@@ -159,8 +162,17 @@ export class Metrics {
 
   /** A tool call asked for from the address `from`. Before protocol 2026-07-28 the request names no client: it counts for the one the address last named. */
   asked(tool: unknown, clientName: unknown, from: string): void {
-    const client = typeof clientName === "string" ? this.#client(clientName) : (this.#lastClient.get(from) ?? "unnamed");
+    const client = clientLabel(clientName) === "" ? this.#remembered(from) : this.#client(clientName);
     this.#asked.add({ client, tool: typeof tool === "string" && this.#seconds.has(tool) ? tool : "other" });
+  }
+
+  /** The name `from` last gave, which stays remembered for as long as the address calls tools. */
+  #remembered(from: string): string {
+    const client = this.#lastClient.get(from);
+    if (client === undefined) return "unnamed";
+    this.#lastClient.delete(from);
+    this.#lastClient.set(from, client);
+    return client;
   }
 
   toolCall(tool: string, outcome: (typeof OUTCOMES)[number], seconds: number): void {
