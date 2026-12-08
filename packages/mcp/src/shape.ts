@@ -1,3 +1,5 @@
+import { ellipsis, isObject, type JsonObject } from "./json.ts";
+
 export interface ShapeOptions {
   /** Comma-separated dotted paths kept on each row, as the caller asked; `*` keeps every field. A field no row has is an error. */
   fields?: string | undefined;
@@ -18,8 +20,7 @@ export interface Shaped {
   notes: string[];
 }
 
-type Json = Record<string, unknown>;
-const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+type Json = JsonObject;
 
 /** A shaping request the answer cannot meet, such as a field its rows do not have. */
 export class ShapeError extends Error {
@@ -173,7 +174,7 @@ export function capChainText(data: unknown): { data: unknown; found: boolean } {
   let found = false;
   const cap = (text: string) => {
     found = true;
-    return text.length > CHAIN_TEXT_MAX ? `${text.slice(0, CHAIN_TEXT_MAX - 3)}...` : text;
+    return ellipsis(text, CHAIN_TEXT_MAX);
   };
   const walk = (value: unknown, untrusted: boolean): unknown => {
     if (typeof value === "string") return untrusted && value !== "" ? cap(value) : value;

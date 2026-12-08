@@ -36,10 +36,13 @@ export type TradeCall =
     }
   | { call: undefined; reason: string };
 
+/** The rao of a decimal's whole part and of the first 9 digits of its fraction. */
+const raoOf = (whole: string, fraction: string): bigint => BigInt(whole) * 1_000_000_000n + BigInt(fraction.padEnd(9, "0").slice(0, 9));
+
 /** A decimal with at most 9 decimals as rao. */
 export function toRao(amount: string): bigint {
   const [whole = "0", fraction = ""] = amount.split(".");
-  return BigInt(whole) * 1_000_000_000n + BigInt(fraction.padEnd(9, "0").slice(0, 9));
+  return raoOf(whole, fraction);
 }
 
 /** "5.7e-7" as "0.00000057", by string arithmetic. */
@@ -59,7 +62,7 @@ export function priceToRao(price: number, rounding: "floor" | "ceil"): bigint {
   let text = String(price);
   if (/e/i.test(text)) text = expandExponential(text);
   const [whole = "0", fraction = ""] = text.split(".");
-  const rao = BigInt(whole || "0") * 1_000_000_000n + BigInt(fraction.padEnd(9, "0").slice(0, 9));
+  const rao = raoOf(whole || "0", fraction);
   return rounding === "ceil" && /[1-9]/.test(fraction.slice(9)) ? rao + 1n : rao;
 }
 

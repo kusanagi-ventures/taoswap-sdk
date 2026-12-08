@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { Taoswap } from "taoswap";
 import { indexOperations } from "../src/catalog.ts";
 import { label, searchKind, searchTerms } from "../src/documents.ts";
 import { Metrics } from "../src/metrics.ts";
-import { GUIDE_URI, OPERATIONS_URI } from "../src/server.ts";
-import { example, json, manifest, mockServer, schema, type ToolResult, textOf } from "./helpers.ts";
+import { createServer, GUIDE_URI, OPERATIONS_URI } from "../src/server.ts";
+import { connect, example, json, manifest, mockServer, schema, type ToolResult, textOf } from "./helpers.ts";
 
 const coldkey = "5F47Kdb1NmcFVQkW5ZCdj7Ftk4F2YD1HqMc2WjpkUQYM3v54";
 const hotkey = "5GKH9FPPnWSUoeeTJp19wVtd84XqFW4pyK2ijV2GsFbhTrP1";
@@ -311,5 +312,25 @@ describe("server surface", () => {
     assert.deepEqual(await complete(""), ["64", "6", "65", "1"]);
     assert.equal(session.requests.length, 1);
     await session.close();
+  });
+
+  it("shares that list between the servers of one client, as a server over HTTP builds one for each request", async () => {
+    const requests: string[] = [];
+    const client = new Taoswap({
+      fetch: async (request) => {
+        requests.push(new URL(request.url).pathname);
+        return json({ results: [{ id: 64, name: "Chutes" }] });
+      },
+    });
+    for (let request = 0; request < 3; request++) {
+      const session = await connect(createServer({ client, schema, manifest }));
+      const completion = (await session.request("completion/complete", {
+        ref: { type: "ref/prompt", name: "analyze_subnet" },
+        argument: { name: "netuid", value: "6" },
+      })) as { result?: { completion: { values: string[] } } };
+      assert.deepEqual(completion.result?.completion.values, ["64"]);
+      await session.close();
+    }
+    assert.deepEqual(requests, ["/v2/subnets/"]);
   });
 });

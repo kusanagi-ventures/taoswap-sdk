@@ -141,6 +141,32 @@ async function checkValidator(client: Taoswap, netuid: number, hotkey: string, s
   return { check: { check, url }, listed };
 }
 
+type TradeType = "stake" | "unstake" | "swap";
+
+/** Whose stake a trade moves, as its sentence ends. */
+function counterparty(type: TradeType, hotkey: string | undefined, onBought: string): string {
+  if (!hotkey)
+    return {
+      stake: ", with the app's preferred validator",
+      unstake: ", from the largest position",
+      swap: ", from the largest position to the app's preferred validator",
+    }[type];
+  return {
+    stake: `, with validator ${hotkey}`,
+    unstake: `, from the position with validator ${hotkey}`,
+    swap: `, from the position with validator ${hotkey}; the app picks the validator on ${onBought}`,
+  }[type];
+}
+
+/** What a call's amounts and its limit_price hold, as its note says it. */
+function limitSentence(type: TradeType, signable: TradeCall, tolerance: number, sell: "tao" | number, buy: "tao" | number): string {
+  if (!signable.call || signable.referencePrice === undefined)
+    return "Amounts are in rao. Free TAO and root trade one for one, so the call carries no price limit.";
+  if (type === "swap")
+    return `Amounts are in rao. limit_price is the least alpha of subnet ${buy} received per alpha of subnet ${sell} sold, times 1e9: ${percent(tolerance)} under the ${round(signable.referencePrice)} that the API's last prices give. The call fails rather than fill below it.`;
+  return `Amounts are in rao, limit_price in rao per alpha: ${percent(tolerance)} ${type === "stake" ? "above" : "below"} the API's last price of ${signable.referencePrice} TAO per alpha. The call fails rather than fill once the pool's price passes it, the trade's own impact included.`;
+}
+
 const prepareTrade: ActionTool = {
   name: "prepare_trade",
   title: "Prepare a trade",
@@ -204,7 +230,7 @@ const prepareTrade: ActionTool = {
     };
     const url = linkOrRefuse(() => tradeLink({ sell, buy, amount, ...(hotkey === undefined ? {} : { hotkey }) }, { utm: UTM }));
     const linkAmount = new URL(url).searchParams.get("amount") ?? "";
-    const type = sell === "tao" ? "stake" : buy === "tao" ? "unstake" : "swap";
+    const type: TradeType = sell === "tao" ? "stake" : buy === "tao" ? "unstake" : "swap";
     const local = hotkey === undefined ? [] : [checkAddress("hotkey", hotkey)];
     const netuids = [sell, buy].filter((side): side is number => side !== "tao");
     // The hotkey names the validator staked to on a stake, and the position sold otherwise.
@@ -225,45 +251,32 @@ const prepareTrade: ActionTool = {
     ];
     const found = [...confirmed, ...(validator && !validator.listed ? [validator.check] : [])];
     const pools = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.pool ? [[netuid, subnets[i].pool] as const] : [])));
+    const prices = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.price ? [[netuid, subnets[i].price] as const] : [])));
     const figures = estimateTrade(sell, buy, Number(linkAmount), pools);
     const estimate = figures && {
       receive: round(figures.receive),
       receive_unit: unitOf(buy),
       price_impact_percent: round(figures.priceImpactPercent),
       fee_percent: round(figures.feePercent),
-      prices: Object.fromEntries(
-        netuids.flatMap((netuid, i) => (netuid > 0 && subnets[i]?.price ? [[String(netuid), subnets[i].price]] : [])),
-      ),
+      prices: Object.fromEntries([...prices].filter(([netuid]) => netuid > 0).map(([netuid, price]) => [String(netuid), price])),
       note:
         figures.feePercent === 0
           ? `One for one: free TAO and TAO staked on root move without a pool or a fee. ${APP_SHOWS}`
           : `Indicative, from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`,
     };
     const onBought = buy === 0 ? "root" : `subnet ${buy}`;
-    const who = hotkey
-      ? type === "stake"
-        ? `, with validator ${hotkey}`
-        : type === "unstake"
-          ? `, from the position with validator ${hotkey}`
-          : `, from the position with validator ${hotkey}; the app picks the validator on ${onBought}`
-      : type === "stake"
-        ? ", with the app's preferred validator"
-        : type === "unstake"
-          ? ", from the largest position"
-          : ", from the largest position to the app's preferred validator";
-    const what =
-      type === "stake"
-        ? `Stakes ${linkAmount} TAO into ${onBought}${who}.`
-        : type === "unstake"
-          ? `Unstakes ${linkAmount} ${unitOf(sell)} for free TAO${who}.`
-          : `Swaps ${linkAmount} ${unitOf(sell)} for ${unitOf(buy)}${who}.`;
+    const who = counterparty(type, hotkey, onBought);
+    const what = {
+      stake: `Stakes ${linkAmount} TAO into ${onBought}${who}.`,
+      unstake: `Unstakes ${linkAmount} ${unitOf(sell)} for free TAO${who}.`,
+      swap: `Swaps ${linkAmount} ${unitOf(sell)} for ${unitOf(buy)}${who}.`,
+    }[type];
     const about = !estimate
       ? `No estimate: the API serves no pool reserves for this pair. ${APP_SHOWS}`
       : estimate.fee_percent === 0
         ? `Receives ${estimate.receive} ${estimate.receive_unit}, one for one. ${APP_SHOWS}`
         : `Indicative estimate: about ${estimate.receive} ${estimate.receive_unit} (price impact ${percent(estimate.price_impact_percent)}, fee included), from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`;
     const tolerance = tolerance_percent ?? DEFAULT_TOLERANCE_PERCENT;
-    const prices = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.price ? [[netuid, subnets[i].price] as const] : [])));
     const signable: TradeCall =
       kept && !kept.listed
         ? {
@@ -272,12 +285,7 @@ const prepareTrade: ActionTool = {
           }
         : tradeCall({ sell, buy, amount: linkAmount, hotkey, tolerancePercent: tolerance, prices });
     const move = priceMovePercent(sell, buy, Number(linkAmount), pools);
-    const bound =
-      !signable.call || signable.referencePrice === undefined
-        ? "Amounts are in rao. Free TAO and root trade one for one, so the call carries no price limit."
-        : type === "swap"
-          ? `Amounts are in rao. limit_price is the least alpha of subnet ${buy} received per alpha of subnet ${sell} sold, times 1e9: ${percent(tolerance)} under the ${round(signable.referencePrice)} that the API's last prices give. The call fails rather than fill below it.`
-          : `Amounts are in rao, limit_price in rao per alpha: ${percent(tolerance)} ${type === "stake" ? "above" : "below"} the API's last price of ${signable.referencePrice} TAO per alpha. The call fails rather than fill once the pool's price passes it, the trade's own impact included.`;
+    const bound = limitSentence(type, signable, tolerance, sell, buy);
     const call = signable.call && {
       ...signable.call,
       ...(signable.referencePrice === undefined

@@ -1,6 +1,8 @@
 /** The API's GET operations, read from the bundled OpenAPI copy: what `list_api_operations` lists and `call_api` accepts. */
 
-type Node = Record<string, unknown>;
+import { ellipsis, isObject, type JsonObject } from "./json.ts";
+
+type Node = JsonObject;
 
 export interface OpenApiDocument {
   info?: { version?: string };
@@ -38,35 +40,34 @@ export interface ApiOperation {
   pattern: RegExp;
 }
 
-const isNode = (value: unknown): value is Node => typeof value === "object" && value !== null && !Array.isArray(value);
 const oneLine = (text: unknown, max: number): string => {
   const flat = String(text ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  return flat.length > max ? `${flat.slice(0, max - 3)}...` : flat;
+  return ellipsis(flat, max);
 };
 
 export function resolve(schema: OpenApiDocument, node: unknown): Node {
   let current = node;
   for (let depth = 0; depth < 32; depth++) {
-    if (isNode(current) && typeof current.$ref === "string") {
+    if (isObject(current) && typeof current.$ref === "string") {
       current = current.$ref
         .replace(/^#\//, "")
         .split("/")
-        .reduce<unknown>((parent, key) => (isNode(parent) ? parent[key] : undefined), schema);
-    } else if (isNode(current) && Array.isArray(current.allOf) && current.allOf.length === 1 && !("properties" in current)) {
+        .reduce<unknown>((parent, key) => (isObject(parent) ? parent[key] : undefined), schema);
+    } else if (isObject(current) && Array.isArray(current.allOf) && current.allOf.length === 1 && !("properties" in current)) {
       const { allOf, ...outer } = current;
       current = { ...resolve(schema, allOf[0]), ...outer };
     } else break;
   }
-  return isNode(current) ? current : {};
+  return isObject(current) ? current : {};
 }
 
 const rawMembers = (node: Node): unknown[] | undefined =>
   Array.isArray(node.oneOf) ? node.oneOf : Array.isArray(node.anyOf) ? node.anyOf : undefined;
 /** A `$ref`'s schema name, such as SearchSubnetHit: how a union member reads in a field list. */
 const refName = (node: unknown): string | undefined =>
-  isNode(node) && typeof node.$ref === "string" ? node.$ref.split("/").pop() : undefined;
+  isObject(node) && typeof node.$ref === "string" ? node.$ref.split("/").pop() : undefined;
 
 function typeName(schema: OpenApiDocument, node: unknown, depth = 0): string {
   const resolved = resolve(schema, node);
@@ -91,12 +92,12 @@ export function indexOperations(schema: OpenApiDocument, manifest: Manifest): Ap
   const operations: ApiOperation[] = [];
   for (const [path, item] of Object.entries(schema.paths)) {
     const get = item.get;
-    if (!isNode(get)) continue;
+    if (!isObject(get)) continue;
     const segments = path.split("/").filter(Boolean);
     const pattern = new RegExp(
       `^/${segments.map((s) => (s.startsWith("{") ? "([^/]+)" : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("/")}/$`,
     );
-    const ratelimit = isNode(get["x-ratelimit"]) ? get["x-ratelimit"] : undefined;
+    const ratelimit = isObject(get["x-ratelimit"]) ? get["x-ratelimit"] : undefined;
     const tags = Array.isArray(get.tags) ? get.tags : [];
     operations.push({
       path,
@@ -185,7 +186,7 @@ function responseFields(schema: OpenApiDocument, operation: ApiOperation, budget
       for (const member of shapes(property)) {
         const array = member.node.type === "array";
         for (const inner of array ? shapes(resolve(schema, member.node.items)) : [member]) {
-          if (isNode(inner.node.properties)) walk(inner.node, `${path}${array ? "[]" : ""}.`, depth + 1, inner.label || label);
+          if (isObject(inner.node.properties)) walk(inner.node, `${path}${array ? "[]" : ""}.`, depth + 1, inner.label || label);
         }
       }
     }
