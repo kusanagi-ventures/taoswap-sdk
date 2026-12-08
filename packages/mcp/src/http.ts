@@ -69,7 +69,9 @@ export function createHttpServer(options: HttpOptions): Server {
 
   const serveMcp = async (req: IncomingMessage, res: ServerResponse, from: string) => {
     let method: string | undefined;
-    res.once("finish", () => options.metrics?.request(method, res.statusCode));
+    let timedOut = false;
+    // "close" follows every answer, whole or cut: one cut at the timeout counts as 504, one whose client left as 499.
+    res.once("close", () => options.metrics?.request(method, timedOut ? 504 : res.writableFinished ? res.statusCode : 499));
     if (options.allowedHosts) {
       const host = validateHostHeader(req.headers.host, options.allowedHosts);
       if (!host.ok) return reply(res, 403, host.message);
@@ -83,9 +85,14 @@ export function createHttpServer(options: HttpOptions): Server {
     });
     let id: string | number | null = null;
     const deadline = setTimeout(() => {
+      timedOut = true;
+      const message = `Gateway Timeout: no answer within ${timeoutMs / 1000} seconds`;
+      if (!res.headersSent) reply(res, 504, message, {}, id);
+      // A stream already open ends on the error, so its client learns why no answer comes.
+      else if (String(res.getHeader("content-type")).startsWith("text/event-stream"))
+        res.end(`event: message\ndata: ${errorBody(504, message, id)}\n\n`);
+      else res.destroy();
       ended.abort();
-      if (res.headersSent) res.destroy();
-      else reply(res, 504, `Gateway Timeout: no answer within ${timeoutMs / 1000} seconds`, {}, id);
     }, timeoutMs);
     try {
       const body = await readBody(req, MAX_BODY_BYTES);
@@ -102,11 +109,15 @@ export function createHttpServer(options: HttpOptions): Server {
         body: new Uint8Array(body),
         signal: ended.signal,
       });
-      const response = await mcp.fetch(request);
-      // Counted once the factory has run, which is what tells the metrics the server's tools.
-      if (method === "tools/call") options.metrics?.asked(message?.params?.name, message?.params?._meta?.[CLIENT_INFO]?.name, from);
+      // Counted once the factory has run, which is what tells the metrics the server's tools, and whatever became of the call.
+      const response = await mcp.fetch(request).finally(() => {
+        if (method === "tools/call") options.metrics?.asked(message?.params?.name, message?.params?._meta?.[CLIENT_INFO]?.name, from);
+      });
       if (res.headersSent || res.destroyed) return void (await response.body?.cancel());
       await send(res, response);
+    } catch (caught) {
+      // What the timeout's own abort breaks is no error of the server's.
+      if (!timedOut) throw caught;
     } finally {
       clearTimeout(deadline);
     }
@@ -115,7 +126,7 @@ export function createHttpServer(options: HttpOptions): Server {
   const route = async (req: IncomingMessage, res: ServerResponse) => {
     const path = (req.url ?? "/").split("?", 1)[0];
     if (path === "/metrics" && options.metrics) {
-      if (req.method !== "GET" && req.method !== "HEAD") return reply(res, 405, "Method not allowed.", { Allow: "GET, HEAD" });
+      if (!reads(req, res)) return;
       res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8", "Cache-Control": "no-store" });
       return void res.end(req.method === "HEAD" ? undefined : options.metrics.render());
     }
@@ -130,7 +141,7 @@ export function createHttpServer(options: HttpOptions): Server {
       return void res.end(req.method === "HEAD" ? undefined : landingPage(serverUrl(req, options.allowedHosts)));
     }
     if (path === "/healthz") {
-      if (req.method !== "GET" && req.method !== "HEAD") return reply(res, 405, "Method not allowed.", { Allow: "GET, HEAD" });
+      if (!reads(req, res)) return;
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       return void res.end('{"status":"ok"}');
     }
@@ -318,9 +329,11 @@ async function send(res: ServerResponse, response: Response): Promise<void> {
   res.once("close", cancel);
   try {
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      // The timeout ended the answer on an event of its own.
+      if (res.writableEnded) return cancel();
       if (!res.write(chunk.value)) await drained(res);
     }
-    res.end();
+    if (!res.writableEnded) res.end();
   } finally {
     res.off("close", cancel);
   }
@@ -345,7 +358,18 @@ function reply(
 ): void {
   // The body may be left unread, so the connection is not reused.
   res.writeHead(status, { "Content-Type": "application/json", Connection: "close", ...headers });
-  res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: status === 500 ? -32603 : -32000, message }, id }));
+  res.end(errorBody(status, message, id));
+}
+
+function errorBody(status: number, message: string, id: string | number | null): string {
+  return JSON.stringify({ jsonrpc: "2.0", error: { code: status === 500 ? -32603 : -32000, message }, id });
+}
+
+/** Whether the request only reads, answering 405 to one that does not. */
+function reads(req: IncomingMessage, res: ServerResponse): boolean {
+  if (req.method === "GET" || req.method === "HEAD") return true;
+  reply(res, 405, "Method not allowed.", { Allow: "GET, HEAD" });
+  return false;
 }
 
 const CLIENT_INFO = "io.modelcontextprotocol/clientInfo";

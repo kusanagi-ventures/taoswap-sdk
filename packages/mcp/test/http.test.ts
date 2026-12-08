@@ -32,6 +32,13 @@ const subnetCall = (id: number, netuid: number) => ({
   params: { name: "get_subnet", arguments: { netuid }, _meta },
 });
 const listCall = (id: number) => ({ jsonrpc: "2.0", id, method: "tools/list", params: { _meta } });
+/** A 2025-11-25 client's call, which the server answers on a stream it opens at once. */
+const legacyCall = (id: number, netuid: number) => ({
+  jsonrpc: "2.0",
+  id,
+  method: "tools/call",
+  params: { name: "get_subnet", arguments: { netuid } },
+});
 
 /** An HTTP server on a free local port, whose upstream answers from `answer` and counts the requests that reach the API. */
 async function serve(
@@ -446,6 +453,21 @@ describe("Streamable HTTP", () => {
       assert.ok(lines.includes(line), `${line} in\n${lines.join("\n")}`);
   });
 
+  it("keeps the name of an address that still calls tools, and falls back on it when a call's own name is unusable", () => {
+    const metrics = new Metrics("0");
+    metrics.tool("get_subnet");
+    metrics.connection("claude-code", "busy");
+    for (let n = 0; n < MAX_REMEMBERED_ADDRESSES - 1; n++) metrics.connection("probe", `address ${n}`);
+    metrics.asked("get_subnet", undefined, "busy");
+    metrics.connection("probe", "one more");
+    metrics.asked("get_subnet", undefined, "busy");
+    metrics.asked("get_subnet", "???", "busy");
+    metrics.asked("get_subnet", "", "nowhere");
+    const rendered = metrics.render();
+    assert.match(rendered, /^taoswap_mcp_client_tool_calls_total\{client="claude-code",tool="get_subnet"\} 3$/m);
+    assert.match(rendered, /^taoswap_mcp_client_tool_calls_total\{client="unnamed",tool="get_subnet"\} 1$/m);
+  });
+
   it("remembers the last name of a bounded number of addresses, and reads a bounded part of a name", () => {
     const metrics = new Metrics("0");
     metrics.tool("get_subnet");
@@ -456,6 +478,7 @@ describe("Streamable HTTP", () => {
     assert.match(rendered, /^taoswap_mcp_client_tool_calls_total\{client="unnamed",tool="get_subnet"\} 1$/m);
     assert.match(rendered, /^taoswap_mcp_client_tool_calls_total\{client="claude-code",tool="get_subnet"\} 1$/m);
     assert.equal(clientLabel(`${"-".repeat(60_000)}a`), "");
+    assert.equal(clientLabel(`${"a".repeat(39)} b`), "a".repeat(39));
     assert.equal(clientLabel(` Visual Studio Code ${"x".repeat(300)}`).length, 40);
     assert.equal(clientLabel(42), "");
   });
@@ -507,6 +530,53 @@ describe("Streamable HTTP", () => {
       id: 7,
     });
     http.release();
+    await http.close();
+  });
+
+  it("ends a stream already open at the timeout with the error as its last event", async () => {
+    const http = await serve({ timeoutMs: 100 });
+    http.hold();
+    const late = await post(http.port, legacyCall(7, 64), LEGACY);
+    assert.equal(late.status, 200);
+    assert.match(String(late.headers["content-type"]), /^text\/event-stream/);
+    assert.deepEqual(message(late), {
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Gateway Timeout: no answer within 0.1 seconds" },
+      id: 7,
+    });
+    http.release();
+    await http.close();
+  });
+
+  it("counts an answer cut at the timeout as 504, and a request whose client left as 499", async () => {
+    const metrics = new Metrics("0");
+    const http = await serve({ metrics, timeoutMs: 150 });
+    http.hold();
+    await post(http.port, legacyCall(1, 64), LEGACY);
+    assert.equal((await post(http.port, subnetCall(2, 65), modern("tools/call", "get_subnet"))).status, 504);
+    const leaving = httpRequest({
+      host: "127.0.0.1",
+      port: http.port,
+      method: "POST",
+      path: "/mcp",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...LEGACY },
+      agent: false,
+    });
+    leaving.on("error", () => undefined);
+    leaving.end(JSON.stringify(legacyCall(3, 66)));
+    await until(() => http.calls.length === 3);
+    leaving.destroy();
+    await until(() => metrics.render().includes('status="499"'));
+    http.release();
+    const asked = 'taoswap_mcp_client_tool_calls_total{client="unnamed",tool="get_subnet"} 3';
+    await until(() => metrics.render().includes(asked));
+    const lines = metrics.render().split("\n");
+    for (const line of [
+      'taoswap_mcp_requests_total{method="tools/call",status="504"} 2',
+      'taoswap_mcp_requests_total{method="tools/call",status="499"} 1',
+      asked,
+    ])
+      assert.ok(lines.includes(line), `${line} in\n${lines.filter((l) => l.startsWith("taoswap_mcp_requests_total")).join("\n")}`);
     await http.close();
   });
 

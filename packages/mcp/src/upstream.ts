@@ -121,7 +121,9 @@ export class Upstream {
   };
 
   #start(key: string, request: Request): Flight {
-    if (this.#queue.length >= this.#maxQueued) {
+    // A request that starts at once waits for no turn: a queue of 0 refuses only the one that would wait.
+    const startsNow = this.#queue.length === 0 && this.#inFlight < this.#maxInFlight && this.#nextStart <= performance.now();
+    if (!startsNow && this.#queue.length >= this.#maxQueued) {
       const seconds = Math.max(1, Math.ceil(((this.#queue.length + 1) * this.#interval) / 1000));
       const message = `busy, retry in ${seconds} ${seconds === 1 ? "second" : "seconds"}: the queue of requests to the API is full, at ${this.#queue.length}`;
       this.#metrics?.upstream("busy");

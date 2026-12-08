@@ -138,6 +138,17 @@ describe("upstream", () => {
     assert.deepEqual(api.calls, ["/v2/subnets/1/", "/v2/subnets/2/"]);
   });
 
+  it("with a queue of 0, takes a request that starts at once and refuses the one that would wait", async () => {
+    const api = harness({ maxInFlight: 1, maxQueued: 0 });
+    api.hold();
+    const running = api.get("/v2/subnets/1/");
+    await until(() => api.calls.length === 1);
+    await assert.rejects(api.get("/v2/subnets/2/"), (error: unknown) => error instanceof TaoswapError && error.code === "BUSY");
+    api.release();
+    assert.deepEqual(await (await running).json(), { ok: true });
+    assert.deepEqual(api.calls, ["/v2/subnets/1/"]);
+  });
+
   it("forgets the least recently used answers past its bounds in entries and bytes", async () => {
     const api = harness({ maxEntries: 2, maxBytes: 4000 }, (request) =>
       json({ padding: request.url.includes("/large/") ? "x".repeat(1200) : "" }),
