@@ -4,7 +4,7 @@ MCP server for the [Taoswap API](https://api.taoswap.org/llms.txt): free Bittens
 
 ```sh
 npx -y taoswap-mcp@latest   # follows releases
-npx -y taoswap-mcp@0.5.2    # pins this version
+npx -y taoswap-mcp@0.5.3    # pins this version
 ```
 
 It speaks MCP over stdio, or over Streamable HTTP with `--http` (see [Remote (HTTP)](#remote-http)), and needs Node 20.3 or later. The package ships an `npm-shrinkwrap.json`, so `npx` installs exactly the dependency tree reviewed for that version: `@modelcontextprotocol/server`, its `@modelcontextprotocol/core`, `zod` and the [`taoswap`](https://www.npmjs.com/package/taoswap) client, which has no dependency. Pin the version where you want to review each update.
