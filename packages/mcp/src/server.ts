@@ -19,7 +19,7 @@ import { error, failure, structured, text } from "./results.ts";
 import { CHAIN_TEXT_MAX, capChainText, fit, ShapeError, type ShapeOptions, shape } from "./shape.ts";
 import { curatedTools } from "./tools.ts";
 
-export const VERSION = "0.5.3";
+export const VERSION = "0.5.4";
 export const API_ORIGIN = "https://api.taoswap.org";
 
 export const INSTRUCTIONS = `Taoswap serves Bittensor network data at ${API_ORIGIN}: JSON over plain HTTPS GET, free, with no API key and no sign-up.
