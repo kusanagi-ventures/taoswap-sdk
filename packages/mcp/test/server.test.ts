@@ -103,6 +103,8 @@ describe("MCP server", () => {
     assert.deepEqual(names, expected.sort());
     assert.match(session.init.instructions ?? "", /1 TAO = 1e9 rao/);
     assert.match(session.init.instructions ?? "", /llms\.txt/);
+    assert.match(session.init.instructions ?? "", /logos and 404s included/);
+    assert.match(session.init.instructions ?? "", /never build or guess a logo path/);
     await session.close();
   });
 
