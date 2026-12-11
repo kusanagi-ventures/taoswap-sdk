@@ -1155,6 +1155,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/lending/events/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lending events on a network, newest first
+         * @description Every event of the Lending pallet the index read, by block and event index. `payload` holds the event's attributes as the runtime names them, integers as strings. Page-number pagination.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_events_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/leaderboard/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Coldkeys ranked by what their shorts returned, ended and open
+         * @description One row per coldkey that opened a short. `result` adds `realized`, the `pnl` of its ended shorts, to `latent`, what closing its open shorts would return over their collateral at their latest `quote_close_short` (every 25 blocks); an insolvent short counts its whole collateral as lost, and one not priced yet counts in `unquoted` only. Ranked by `result`, then by coldkey; `holder` answers that coldkey's row alone, with its rank among all. `balance` is the TAO on the coldkey itself, read with the quotes, and `held` adds the collateral its shorts held at that read. Amounts are TAO in rao as decimal strings. Page-number pagination.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_leaderboard_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/markets/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every subnet that trades on a network, at its latest lending snapshot
+         * @description `LendingRuntimeApi.market(netuid)` of each subnet at its latest snapshot: the last hourly one, or a later one a lending event or an open position took. By netuid; the whole list, no pagination.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_markets_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/markets/{netuid}/history/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One subnet's lending snapshots over time
+         * @description The subnet's snapshots in the window, the last of each `resolution` bucket, oldest first, at most 2,000; only those of the netuid's current life, from its latest `NetworkAdded`. Default window: the last 7 days.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_markets_history_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/overview/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Lending pallet's switches, parameters and totals on a network
+         * @description The switches and parameters at the last indexed block, the positions open there and every position since the pallet reached the network, every side together, then `shorts` for the short side alone. Amounts are rao as decimal strings.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_overview_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/positions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lending positions on a network, newest opened first
+         * @description Positions from their open to their end. A short's `collateral` and `refund` are TAO, a long's are alpha; amounts are rao as decimal strings. `pnl` is an ended short's `refund - collateral`. Page-number pagination.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_positions_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/stats/daily/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A network's lending results per UTC day
+         * @description Per UTC day: positions opened and ended by how they ended, the coldkeys with a lending event, the proceeds of the shorts opened, the interest burned, the `pnl` of the shorts that ended, and the proceeds of the shorts open at the end of the day. Default: the last 30 days; 366 at most.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_stats_daily_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/miner-rewards/": {
         parameters: {
             query?: never;
@@ -1705,6 +1859,24 @@ export interface components {
             stake_transfers: components["schemas"]["StakeTransfer"][];
             /** @description Most recently indexed first, at most `limit` rows. */
             transfers: components["schemas"]["Transfer"][];
+        };
+        AllTimeTotals: {
+            /** @description Positions ever opened, every side. */
+            positions: number;
+            /** @description Coldkeys that ever opened one. */
+            holders: number;
+            /** @description Positions their holder closed. */
+            closed: number;
+            /** @description Positions the chain closed at the end of their term. */
+            expired: number;
+            /** @description Positions whose interest used up their collateral. */
+            defaulted: number;
+            /** @description Positions settled when their subnet dissolved. */
+            settled: number;
+            /** @description TAO the shorts' interest burned, in rao. */
+            interest_burned: string;
+            /** @description Sum of `pnl` over the ended shorts, in rao. */
+            realized_pnl: string;
         };
         /** @description How many days each window actually covers. 0, never null. */
         ApyDaysObserved: {
@@ -4021,6 +4193,215 @@ export interface components {
              */
             tao_price_usd: number | null;
         };
+        LendingDaily: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            results: components["schemas"]["LendingDay"][];
+        };
+        LendingDay: {
+            /**
+             * Format: date
+             * @description UTC day.
+             */
+            date: string;
+            opens: number;
+            closes: number;
+            expired: number;
+            defaulted: number;
+            settled: number;
+            /** @description Coldkeys with a lending event that day. */
+            holders: number;
+            /** @description Proceeds of the shorts opened that day. */
+            proceeds_opened: string;
+            /** @description TAO the shorts' interest burned that day. */
+            interest_burned: string;
+            /** @description `pnl` of the shorts that ended that day. */
+            realized_pnl: string;
+            /** @description Proceeds of the shorts still open at the end of the day. */
+            open_proceeds_eod: string;
+        };
+        LendingEvent: {
+            block: number;
+            /**
+             * Format: date-time
+             * @description UTC time of that block.
+             */
+            time: string;
+            /** @description Index of the event in its block. */
+            event_idx: number;
+            /** @description Null for an event of a hook (a charge, an expiry). */
+            extrinsic_idx: number | null;
+            /** @description The event's name in the Lending pallet. */
+            name: string;
+            /** @description The coldkey it concerns; null for a parameter change. */
+            holder: string | null;
+            netuid: number | null;
+            /** @description The event's attributes as the runtime names them, integers as strings. */
+            payload: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description Coldkeys ranked by what their shorts returned, ended and open. */
+        LendingLeaderboard: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            /** @description Last block indexed; null before the pallet reached the network. */
+            as_of_block: number | null;
+            results: components["schemas"]["LendingStanding"][];
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** @description `LendingRuntimeApi.market(netuid)` at the subnet's latest snapshot. */
+        LendingMarket: {
+            netuid: number;
+            /** @description `SubnetIdentitiesV3.subnet_name`; null without an identity. */
+            name: string | null;
+            /** @description Spot price, TAO per alpha. */
+            spot_price: string;
+            /** @description TAO in the subnet's pool, in rao. */
+            pool_tao: string;
+            /** @description Alpha in the subnet's pool, in rao. */
+            pool_alpha: string;
+            /** @description Largest proceeds one more short can add under `max_short_share_bps`, in rao. */
+            cap_room: string;
+            /** @description Short base rate, in bps a year. */
+            base_rate_bps: number;
+            /** @description Stakers' yearly yield the base rate never falls under, in bps. */
+            staker_yield_bps: number;
+            /** @description Alpha the subnet's open shorts owe, in rao. */
+            synthetic_outstanding: string;
+            /** @description TAO the subnet's open shorts sold for, in rao. */
+            short_proceeds_total: string;
+            /** @description Shorts open on the subnet. */
+            open_shorts: number;
+            in_emission_set: boolean;
+            is_dissolving: boolean;
+            /** @description Block of the snapshot. */
+            as_of_block: number;
+        };
+        /** @description The subnet's snapshots, the last of each bucket, oldest first. */
+        LendingMarketHistory: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            netuid: number;
+            /** @description `5m`, `1h` or `1d`. */
+            resolution: string;
+            results: components["schemas"]["LendingMarketPoint"][];
+        };
+        LendingMarketPoint: {
+            /**
+             * Format: date-time
+             * @description UTC time of that block.
+             */
+            time: string;
+            block: number;
+            spot_price: string;
+            pool_tao: string;
+            pool_alpha: string;
+            synthetic_outstanding: string;
+            short_proceeds_total: string;
+            cap_room: string;
+            base_rate_bps: number;
+        };
+        /** @description Every subnet that trades on the network, at its latest snapshot, by netuid. */
+        LendingMarkets: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            /** @description Last block indexed. */
+            as_of_block: number | null;
+            results: components["schemas"]["LendingMarket"][];
+        };
+        /** @description The pallet's switches and parameters at the last indexed block, and what its positions add up to. */
+        LendingOverview: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            /** @description Last block indexed; null before the pallet reached the network. */
+            as_of_block: number | null;
+            /**
+             * Format: date-time
+             * @description UTC time of that block.
+             */
+            as_of_time: string | null;
+            switches: components["schemas"]["Switches"];
+            /** @description Null before the pallet reached the network. */
+            params: components["schemas"]["Params"] | null;
+            open: components["schemas"]["OpenTotals"];
+            all_time: components["schemas"]["AllTimeTotals"];
+            /** @description The short side's counts alone, which `open` and `all_time` add to the longs'. */
+            shorts: components["schemas"]["ShortTotals"];
+        };
+        /** @description One position from its open to its end. A short's `collateral` and `refund` are TAO, a long's are alpha; amounts in rao. */
+        LendingPosition: {
+            /** @description `short`, `long` or `buy_long`, the pallet's names. */
+            side: string;
+            /** @description The holder's coldkey. */
+            holder: string;
+            netuid: number;
+            opened_block: number;
+            /** Format: date-time */
+            opened_time: string;
+            /** @description `lift` or `mint` for a short; null for a long. */
+            funding: string | null;
+            /** @description Alpha a short borrowed and owes back; null for a long. */
+            q: string | null;
+            /** @description TAO a short sold that alpha for; null for a long. */
+            proceeds: string | null;
+            /** @description Collateral posted at the open. */
+            collateral: string;
+            /** @description TAO the position lifted from the pool; null for a minted short. */
+            lifted_tao: string | null;
+            /** @description TAO its interest burned so far. */
+            interest_burned: string;
+            /** @description Null while open. */
+            ended_block: number | null;
+            /**
+             * Format: date-time
+             * @description Null while open.
+             */
+            ended_time: string | null;
+            /** @description `closed`, `expired`, `defaulted` or `settled`; null while open. */
+            end: string | null;
+            /** @description TAO a short's buy-back cost; null while open, for a long and at a dissolution. */
+            cost: string | null;
+            /** @description What the end returned to the holder; null while open. */
+            refund: string | null;
+            /** @description `refund - collateral` of an ended short: burned interest and swap fees included, extrinsic fees not. Null otherwise. */
+            pnl: string | null;
+            /** @description An open short's refund at its latest `quote_close_short`, minus its collateral: what closing it then returned over what it posted. Null when ended, for a long, before its first quote, or when the pallet refused that close for another reason than insolvency. */
+            latent_pnl: string | null;
+            /** @description Block of that quote; null when ended, for a long or before its first quote. */
+            quoted_block: number | null;
+            /** @description TAO that close's buy-back would cost, the pool's slippage included and the interest due left out. Null where `quoted_block` is, and when the pallet refused the close. */
+            quote_cost: string | null;
+            /** @description The pallet refused that close as insolvent: `latent_pnl` counts the whole collateral as lost. */
+            insolvent: boolean;
+        };
+        /** @description One coldkey's place in the ranking; amounts are TAO in rao. */
+        LendingStanding: {
+            /** @description 1 for the highest `result`; equal results go by coldkey. */
+            rank: number;
+            /** @description The coldkey. */
+            holder: string;
+            /** @description `realized + latent`. */
+            result: string;
+            /** @description Sum of `pnl` over its ended shorts. */
+            realized: string;
+            /** @description Sum of `latent_pnl` over its open shorts: an insolvent one counts its whole collateral as lost. */
+            latent: string;
+            open_shorts: number;
+            ended_shorts: number;
+            /** @description Open shorts `latent` leaves out: not quoted yet, or refused for another reason than insolvency. */
+            unquoted: number;
+            /** @description Collateral its open shorts posted. */
+            open_collateral: string;
+            /** @description TAO its shorts' interest burned so far. */
+            interest_burned: string;
+            /** @description `System.Account` free plus reserved at `balance_block`: TAO on the coldkey, without its stake or the collateral its open shorts hold in custody. Null before the first read. */
+            balance: string | null;
+            /** @description Block `balance` was read at, within 25 blocks of the last run's end. */
+            balance_block: number | null;
+            /** @description `balance` plus the collateral, net of the interest it paid, of the shorts open at `balance_block`: a short opened after the read still had its collateral on the account. Without its stake. Null before the first read. */
+            held: string | null;
+        };
         /** @description A locked amount of alpha, valued at spot and as a sale through the pool, in TAO and in USD. */
         LockedValue: {
             /**
@@ -4980,6 +5361,18 @@ export interface components {
              */
             volume: number;
         };
+        OpenTotals: {
+            /** @description Positions open, every side. */
+            positions: number;
+            /** @description Coldkeys holding one at least. */
+            holders: number;
+            /** @description Alpha the open shorts owe, in rao. */
+            synthetic_alpha: string;
+            /** @description TAO the open shorts sold their alpha for, in rao. */
+            proceeds: string;
+            /** @description TAO the open shorts posted at their open, in rao. */
+            collateral: string;
+        };
         PaginatedAccount: {
             /** @description This page's coldkeys, in `rank` order. */
             results: components["schemas"]["AccountRow"][];
@@ -5018,6 +5411,18 @@ export interface components {
             results: components["schemas"]["ExtrinsicRowV2"][];
             /** @description Where this page sits in the list, and whether another follows. */
             pagination: components["schemas"]["ExtrinsicPagination"];
+        };
+        PaginatedLendingEvent: {
+            /** @description This page's rows, in the order the operation states. */
+            results: components["schemas"]["LendingEvent"][];
+            /** @description Where this page sits in the list, and whether another follows. */
+            pagination: components["schemas"]["Pagination"];
+        };
+        PaginatedLendingPosition: {
+            /** @description This page's rows, in the order the operation states. */
+            results: components["schemas"]["LendingPosition"][];
+            /** @description Where this page sits in the list, and whether another follows. */
+            pagination: components["schemas"]["Pagination"];
         };
         PaginatedMultisigAccount: {
             /** @description This page's accounts, newest activity first. */
@@ -5081,6 +5486,22 @@ export interface components {
             has_previous: boolean;
             /** @description Where the list offers a cursor form (`/v2/subnets/{netuid}/?delegators=true`, `/v2/validators/{hotkey}/`): the `after=` that reads the page after this one, null on the last page, and valid only under the sort, direction and grouping that issued it (a 400 otherwise). Absent on lists with no cursor form. */
             next_cursor?: string | null;
+        };
+        Params: {
+            /** @description Collateral plus proceeds a short must hold, in bps of the larger of its proceeds and notional. */
+            cover_bps: number;
+            /** @description A subnet's short proceeds, in bps of the TAO its pool keeps. */
+            max_short_share_bps: number;
+            /** @description Blocks after which the chain closes a short. */
+            max_short_duration_blocks: number;
+            /** @description Smallest notional a position opens with, in rao. */
+            min_notional: string;
+            /** @description Floor of the short base rate, in bps a year. */
+            apr_bps: number;
+            /** @description Ceiling of the short rate, in bps a year. */
+            rate_cap_bps: number;
+            /** @description Blocks between two interest charges of a position. */
+            charge_interval_blocks: number;
         };
         ParentEntry: {
             /** @description The parent hotkey. */
@@ -5978,6 +6399,22 @@ export interface components {
          * @enum {string}
          */
         SearchValidatorHitTypeEnum: "validator";
+        ShortTotals: {
+            /** @description Shorts open. */
+            open: number;
+            /** @description Coldkeys holding an open short. */
+            open_holders: number;
+            /** @description Shorts ever opened. */
+            opened: number;
+            /** @description Shorts their holder closed. */
+            closed: number;
+            /** @description Shorts the chain closed at the end of their term. */
+            expired: number;
+            /** @description Shorts whose interest used up their collateral. */
+            defaulted: number;
+            /** @description Shorts settled when their subnet dissolved. */
+            settled: number;
+        };
         /**
          * @description * `buy` - buy
          *     * `sell` - sell
@@ -8103,6 +8540,14 @@ export interface components {
             count: number;
             /** @description Every neuron of the mechanism with a stored vector, by uid; `?uid=` keeps that one alone. */
             voters: components["schemas"]["WeightVoter"][];
+        };
+        Switches: {
+            /** @description `IsShortingEnabled`. */
+            shorts: boolean;
+            /** @description `IsLongingEnabled`: the pallet's `long`, which lends TAO against staked alpha. */
+            longs: boolean;
+            /** @description `IsBuyLongingEnabled`: the pallet's `buy_long`, which lends TAO that buys alpha. */
+            buy_longs: boolean;
         };
         /**
          * @description The filters the page applied, echoed back; `coldkey`, `hotkey`, `success` and `before` are not. The five optional keys are
@@ -11980,6 +12425,352 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GammaServices"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_events_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Events at this block or later only. 400 when not an integer. */
+                from_block?: number;
+                /** @description A coldkey SS58 address: its rows only. 400 when malformed. */
+                holder?: string;
+                /** @description One event name only, as the pallet spells it (`PositionOpened`). */
+                name?: string;
+                /** @description One subnet's rows only. 400 when not an integer. */
+                netuid?: number;
+                /** @description The network: `finney` (mainnet) or `test`. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description 1-based page number. Defaults to 1; an unparseable value falls back to it. */
+                page?: number;
+                /** @description Rows per page. Default 25, clamped to [1, 100]. */
+                page_size?: number;
+                /** @description Events at this block or earlier only. 400 when not an integer. */
+                to_block?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedLendingEvent"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_leaderboard_retrieve: {
+        parameters: {
+            query?: {
+                /** @description A coldkey SS58 address: its rows only. 400 when malformed. */
+                holder?: string;
+                /** @description The network: `finney` (mainnet) or `test`. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description 1-based page number. Defaults to 1; an unparseable value falls back to it. */
+                page?: number;
+                /** @description Rows per page. Default 25, clamped to [1, 100]. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the ranking. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingLeaderboard"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_markets_retrieve: {
+        parameters: {
+            query?: {
+                /** @description The network: `finney` (mainnet) or `test`. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The markets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingMarkets"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_markets_history_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Inclusive lower bound, `YYYY-MM-DD` or an ISO 8601 time. 400 otherwise. */
+                from?: string;
+                /** @description The network: `finney` (mainnet) or `test`. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description Bucket size. 400 otherwise. Default `1h`. */
+                resolution?: "1d" | "1h" | "5m";
+                /** @description Inclusive upper bound, `YYYY-MM-DD` or an ISO 8601 time. Default: now. 400 otherwise. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The subnet. */
+                netuid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subnet's points. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingMarketHistory"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_overview_retrieve: {
+        parameters: {
+            query?: {
+                /** @description The network: `finney` (mainnet) or `test`. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pallet on that network. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingOverview"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_positions_retrieve: {
+        parameters: {
+            query?: {
+                /** @description A coldkey SS58 address: its rows only. 400 when malformed. */
+                holder?: string;
+                /** @description One subnet's rows only. 400 when not an integer. */
+                netuid?: number;
+                /** @description The network: `finney` (mainnet) or `test`. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description 1-based page number. Defaults to 1; an unparseable value falls back to it. */
+                page?: number;
+                /** @description Rows per page. Default 25, clamped to [1, 100]. */
+                page_size?: number;
+                /** @description One side only: the pallet's names. 400 otherwise. */
+                side?: "buy_long" | "long" | "short";
+                /** @description `open` or `ended` only. 400 otherwise. */
+                status?: "ended" | "open";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of positions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedLendingPosition"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_stats_daily_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Inclusive lower bound, `YYYY-MM-DD` or an ISO 8601 time. 400 otherwise. */
+                from?: string;
+                /** @description The network: `finney` (mainnet) or `test`. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description Inclusive upper bound, `YYYY-MM-DD` or an ISO 8601 time. Default: now. 400 otherwise. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per day, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingDaily"];
                 };
             };
             /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
