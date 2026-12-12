@@ -67,9 +67,9 @@ export function priceToRao(price: number, rounding: "floor" | "ceil"): bigint {
 }
 
 /**
- * The call a trade signs, as taoswap.org builds it: a price-limited call that fails rather than fill past the limit, allow_partial
- * off. The limit sits `tolerancePercent` from the API's last price, so it bounds the trade's own price impact and the market's move
- * together. Free TAO and root trade one for one, without a limit.
+ * The call a trade signs: a price-limited call that fails rather than fill past the limit, allow_partial off. The limit sits
+ * `tolerancePercent` from the API's last price, so it bounds the trade's own price impact and the market's move together, where
+ * taoswap.org puts its slippage on top of that impact, to bound the move alone. Free TAO and root trade one for one, without a limit.
  */
 export function tradeCall(input: TradeCallInput): TradeCall {
   const { sell, buy, hotkey, prices } = input;
@@ -132,7 +132,11 @@ export function tradeCall(input: TradeCallInput): TradeCall {
 
   if (typeof sell === "number" && typeof buy === "number") {
     if (sell === 0 || buy === 0)
-      return { call: undefined, reason: "a swap with root on one side has no price-limited call: unstake to free TAO, then stake" };
+      return {
+        call: undefined,
+        reason:
+          "this tool makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: use the link, or unstake to free TAO, then stake, which costs a second transaction fee and leaves the amount in free TAO in between",
+      };
     const from = prices.get(sell);
     const to = prices.get(buy);
     if (from === undefined) return { call: undefined, reason: noPrice(sell) };

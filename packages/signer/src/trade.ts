@@ -360,7 +360,9 @@ async function plan(
   }
 
   if (sell === 0 || buy === 0)
-    throw new Refused("A swap with root on one side has no price-limited call: unstake to free TAO, then stake, as two trades.");
+    throw new Refused(
+      "This signer makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: unstake to free TAO, then stake. That costs a second transaction fee and leaves the amount in free TAO in between.",
+    );
   const [from, to] = [await priced(sell), await priced(buy)];
   const ratio = (from * RAO) / to;
   const limit = floor(ratio);

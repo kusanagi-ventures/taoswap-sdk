@@ -341,8 +341,11 @@ describe("an unstake and a swap", () => {
         }),
       ),
     );
+    const twoTrades =
+      "This signer makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: unstake to free TAO, then stake. That costs a second transaction fee and leaves the amount in free TAO in between.";
+    assert.equal(await refusal(trade({ sell: 18, buy: 0, amount: "1" })), twoTrades);
     node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 0, stake: 5n * TAO }]);
-    assert.match(await refusal(trade({ sell: 0, buy: 64, amount: "1" })), /A swap with root on one side has no price-limited call/);
+    assert.equal(await refusal(trade({ sell: 0, buy: 64, amount: "1" })), twoTrades);
     const root = await trade({ sell: 0, buy: "tao", amount: "all" });
     assert.deepEqual([root.call.method, root.call.args.amount_unstaked, root.limit], ["remove_stake", "5000000000", undefined]);
   });

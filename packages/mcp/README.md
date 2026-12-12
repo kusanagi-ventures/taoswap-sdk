@@ -116,7 +116,7 @@ Amounts are in the sold asset: TAO to stake or to buy with a limit order, alpha 
 
 A call differs from the link in two ways. A swap's call carries one hotkey, so the stake stays with the same validator on the subnet bought, where the link lets the app pick one. And nothing checks the call against the user's positions: the wallet that signs must hold the position sold, or the call fails on chain and its fee is paid.
 
-No call is returned where a safe one cannot be built from the request alone: a swap with root on one side, a swap whose hotkey does not validate the subnet bought, an unstake or a swap without the `hotkey` of the position sold, a subnet without a price or with one too small for a limit in whole rao to hold the tolerance, or an amount past what the chain's u64 holds. The text then says why, and the link still works.
+No call is returned where a safe one cannot be built from the request alone: a swap whose hotkey does not validate the subnet bought, an unstake or a swap without the `hotkey` of the position sold, a subnet without a price or with one too small for a limit in whole rao to hold the tolerance, or an amount past what the chain's u64 holds. Nor is one returned for a swap with root on one side, by choice, though the chain takes a price limit there: unstake, then stake, as two trades, which costs a second transaction fee and leaves the amount in free TAO in between. The text then says why, and the link still works.
 
 `prepare_new_wallet` lists, beside its link, the ways to create a wallet on the user's own machine (btcli, the taoswap-signer server). The recovery phrase stays on that machine: this server never sees it.
 
