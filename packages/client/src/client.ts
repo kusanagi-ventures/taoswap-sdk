@@ -278,9 +278,11 @@ export class Taoswap {
         // Every 429 holds the whole client, even when this request gives up, so a caller that logs and goes on stays paced.
         const serverMs = Math.max(1, error.retryAfter ?? 1) * 1000;
         this.#pacer.rateLimited(serverMs, this.#maxRetryWaitMs);
+        request.signal.throwIfAborted();
         if (serverMs > this.#maxRetryWaitMs || attempt >= this.#maxRetries) throw error;
         continue;
       }
+      request.signal.throwIfAborted();
       const waitMs = this.#retryDelay(error, attempt);
       if (waitMs === undefined) throw error;
       await sleep(waitMs);
@@ -294,8 +296,9 @@ export class Taoswap {
     try {
       return { response, text: await response.text() };
     } catch (error) {
-      // An abort rejects with the caller's own reason, whatever it is.
-      if (request.signal.aborted || isTimeout(error) || (error as { name?: unknown } | null)?.name === "AbortError") throw error;
+      // Runtimes end the body of an aborted request each with an error of their own.
+      request.signal.throwIfAborted();
+      if (isTimeout(error) || (error as { name?: unknown } | null)?.name === "AbortError") throw error;
       // Each runtime words a connection cut here its own way: it is retried as the failure of a request.
       throw new TypeError("fetch failed", { cause: error });
     }

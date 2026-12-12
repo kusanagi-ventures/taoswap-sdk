@@ -284,6 +284,34 @@ describe("Taoswap client", () => {
     assert.equal(calls.length, 1);
   });
 
+  it("gives that reason whatever ends the body of the aborted request, an error's included", async () => {
+    for (const status of [200, 429, 503]) {
+      const { client, calls } = mock(
+        (request) =>
+          new Response(
+            new ReadableStream({
+              start: (controller) =>
+                request.signal.addEventListener(
+                  "abort",
+                  () => controller.error(new DOMException("BodyStreamBuffer was aborted", "AbortError")),
+                  {
+                    once: true,
+                  },
+                ),
+            }),
+            { status },
+          ),
+      );
+      const leaving = new AbortController();
+      const left = client.get("/network-stats/", { signal: leaving.signal }).catch((e) => e);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const reason = new Error("left the page");
+      leaving.abort(reason);
+      assert.equal(await left, reason, `HTTP ${status}`);
+      assert.equal(calls.length, 1);
+    }
+  });
+
   it("retries an answer cut while it arrives, then rejects with its cause", async () => {
     const cut = new TypeError("terminated", { cause: new Error("other side closed") });
     const failing = () => new Response(new ReadableStream({ start: (controller) => controller.error(cut) }), { status: 200 });
