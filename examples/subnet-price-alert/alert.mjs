@@ -20,7 +20,8 @@ async function notify(text) {
       fetch(DISCORD_WEBHOOK_URL, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content: text }),
+        // A subnet's owner writes its name: one that holds @everyone must ping nobody.
+        body: JSON.stringify({ content: text, allowed_mentions: { parse: [] } }),
       }),
     );
   }
