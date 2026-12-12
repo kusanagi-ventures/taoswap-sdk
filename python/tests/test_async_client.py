@@ -428,6 +428,9 @@ def test_deprecation_is_reported_once_per_path_and_warns_at_the_caller_by_defaul
         await api.get("/portfolio-income/", account="a")
         await api.get("/portfolio-income/", account="b")
 
+    async def named(api: taoswap.AsyncTaoswap) -> None:
+        await api.subnets()
+
     client, _ = make(lambda _: httpx.Response(200, headers=headers, json={}), on_deprecation=notices.append)
     asyncio.run(twice(client))
     assert len(notices) == 1
@@ -439,8 +442,10 @@ def test_deprecation_is_reported_once_per_path_and_warns_at_the_caller_by_defaul
     sync = taoswap.Taoswap(transport=httpx.MockTransport(lambda _: httpx.Response(200, headers=headers, json={})))
     with pytest.warns(FutureWarning) as warned_sync:
         sync.get("/portfolio-income/", account="a")
-    files = [warning.filename for warning in [*warned, *warned_sync] if issubclass(warning.category, FutureWarning)]
-    assert files == [__file__, __file__], "both clients point the warning at the caller of get"
+    with pytest.warns(FutureWarning, match="/v2/subnets/ is deprecated") as warned_named:
+        asyncio.run(named(client))
+    files = [warning.filename for warning in [*warned, *warned_sync, *warned_named] if issubclass(warning.category, FutureWarning)]
+    assert files == [__file__] * 3, "both clients point the warning at the line that calls them"
 
 
 def test_named_methods_call_their_manifest_operations_as_the_sync_ones_do() -> None:
