@@ -170,6 +170,19 @@ describe("the policy", () => {
     assert.equal(node.count("author_submitExtrinsic"), 2);
   });
 
+  it("stops every trade at a cap of 0, one worth nothing by the node's word included", async () => {
+    for (const cap of ["max_tao_per_trade", "max_tao_per_day"] as const) {
+      const { node, address, trade } = setup({ [cap]: 0 });
+      node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 0, stake: 0n }]);
+      for (const request of [
+        { sell: "tao", buy: 64, amount: "0.5" },
+        { sell: 64, buy: "tao", amount: "all" },
+      ] as const)
+        assert.match(await refusal(trade(request)), new RegExp(`^The policy's ${cap} is 0, so no trade is signed`));
+      assert.deepEqual(node.calls, []);
+    }
+  });
+
   it("is read at each trade, and a file that does not read whole stops everything", async () => {
     const { home, trade } = setup();
     assert.match(await refusal(trade({ sell: "tao", buy: 64, amount: "2", dryRun: true })), /max_tao_per_trade of 1/);
@@ -439,7 +452,7 @@ describe("a Staking proxy", () => {
     node.include = () => [event.record(1, event.proxyErr(7, 84)), event.record(1, event.success())];
     const failed = await trade({ sell: "tao", buy: 64, amount: "0.5" });
     assert.deepEqual([failed.status, failed.error], ["failed", "SubtensorModule.SlippageTooHigh"]);
-    assert.match(failed.note, /its call failed: nothing was traded, and the fee was paid/);
+    assert.match(failed.note, /its call failed: nothing was traded, the fee was paid, and the trade still counts in the day's cap/);
     assert.equal(readJournal(home, "finney")[0]?.status, "failed");
     node.free.set(address, 0n);
     assert.equal(
@@ -450,16 +463,44 @@ describe("a Staking proxy", () => {
 });
 
 describe("after the signature", () => {
-  it("reports the node's refusal as one, in words, and counts nothing against the caps", async () => {
+  it("reports the node's refusal as one, in words, and counts it all the same, since only the node says it did not land", async () => {
     const { node, home, trade } = setup();
     node.verdict = () => ({ error: { code: 1010, message: "Invalid Transaction", data: "Custom error: 8" } });
     const result = await trade({ sell: "tao", buy: 64, amount: "0.9" });
     assert.equal(result.status, "refused");
     assert.match(result.error ?? "", /^SlippageTooHigh: the trade would move the price past its limit/);
-    assert.match(result.note, /nothing moved, and no fee was paid/);
+    assert.match(result.note, /nothing moved, and no fee was paid\. .*the trade still counts in the day's cap/);
     assert.equal(readJournal(home, "finney")[0]?.status, "refused");
     node.verdict = () => undefined;
-    assert.equal((await trade({ sell: "tao", buy: 64, amount: "0.9" })).caps.spent_tao_24h, "0");
+    assert.equal((await trade({ sell: "tao", buy: 64, amount: "0.9" })).caps.spent_tao_24h, "0.9");
+  });
+
+  it("follows a transaction answered with a code no pool gives, since a gateway may have passed it on", async () => {
+    const { node, trade } = setup();
+    node.verdict = () => ({ error: { code: -32603, message: "Internal error" }, landed: true });
+    const result = await trade({ sell: "tao", buy: 64, amount: "0.5" });
+    assert.deepEqual([result.status, result.block], ["included", 1001]);
+  });
+
+  it("says that the node did not confirm a transaction, and why, until a block settles it", async () => {
+    const { node, home, deps } = setup();
+    node.verdict = () => ({ error: { code: -32603, message: "Internal error" } });
+    const result = await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.5" });
+    assert.equal(result.status, "submitted");
+    assert.match(result.error ?? "", /^author_submitExtrinsic .*Internal error/);
+    assert.match(result.note, /^The node did not confirm that it took the transaction, which is not seen in a block yet: it can land/);
+    assert.deepEqual([readJournal(home, "finney")[0]?.status, readJournal(home, "finney")[0]?.error], ["submitted", result.error]);
+    node.blocks.set(1002, { extrinsics: [node.submitted[0] ?? ""], events: event.list(event.record(0, event.success())) });
+    assert.deepEqual(await settlePending(deps), []);
+    assert.deepEqual([readJournal(home, "finney")[0]?.status, readJournal(home, "finney")[0]?.error], ["included", undefined]);
+  });
+
+  it("holds the day's cap against a node that lands the trades it says it refused", async () => {
+    const { node, trade } = setup({ max_tao_per_day: 2 });
+    node.verdict = () => ({ error: { code: 1010, message: "Invalid Transaction" }, landed: true });
+    for (const _ of [1, 2]) assert.equal((await trade({ sell: "tao", buy: 64, amount: "1" })).status, "refused");
+    assert.match(await refusal(trade({ sell: "tao", buy: 64, amount: "1" })), /above the policy's max_tao_per_day of 2/);
+    assert.equal(node.submitted.length, 2);
   });
 
   it("signs nothing with a nonce that is not one", async () => {
@@ -523,7 +564,34 @@ describe("after the signature", () => {
       [readJournal(home, "finney")[0]?.status, readJournal(home, "finney")[0]?.error],
       ["expired", "never included: its lifetime ended"],
     );
-    assert.equal((await executeTrade(deps, { sell: "tao", buy: 64, amount: "0.6", dryRun: true })).caps.spent_tao_24h, "0");
+    assert.equal((await executeTrade(deps, { sell: "tao", buy: 64, amount: "0.6", dryRun: true })).caps.spent_tao_24h, "0.5");
+  });
+
+  it("is not held up for good by a node that put the trade's birth far ahead, and still counts it", async () => {
+    const { node, home, deps } = setup();
+    node.include = undefined;
+    node.finalized = 9_000_000;
+    await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.5" });
+    node.finalized = 1000;
+    const after = (minutes: number) => ({ ...deps, now: () => new Date(NOW.getTime() + minutes * 60_000) });
+    assert.equal((await settlePending(after(59))).length, 1);
+    assert.deepEqual(await settlePending(after(61)), []);
+    assert.match(readJournal(home, "finney")[0]?.error ?? "", /^signed at a block that the chain had not reached an hour later/);
+    assert.equal((await executeTrade(after(61), { sell: "tao", buy: 64, amount: "0.6", dryRun: true })).caps.spent_tao_24h, "0.5");
+  });
+
+  it("waits for a trade as long as the chain stands still within its lifetime, and settles it once it moves", async () => {
+    const { node, home, deps } = setup();
+    node.include = undefined;
+    await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.5" });
+    node.finalized = 1003;
+    node.best = 1003;
+    const later = { ...deps, now: () => new Date(NOW.getTime() + 5 * 3_600_000) };
+    assert.equal((await settlePending(later)).length, 1);
+    node.best = 1004;
+    node.blocks.set(1004, { extrinsics: [node.submitted[0] ?? ""], events: event.list(event.record(0, event.success())) });
+    assert.deepEqual(await settlePending(later), []);
+    assert.deepEqual([readJournal(home, "finney")[0]?.status, readJournal(home, "finney")[0]?.block], ["included", 1004]);
   });
 
   it("does not give up a trade while a block it could be in was not searched", async () => {
@@ -664,7 +732,11 @@ describe("two signers on one folder", () => {
     assert.equal(await refusal(executeTrade(deps, { sell: "tao", buy: 64, amount: "0.5" })), refusedAsSecond);
     assert.equal(started.node.submitted.length, 0);
     const mine = readJournal(started.home, "finney").find((entry) => entry.hash !== "0xf00d");
-    assert.deepEqual([mine?.status, mine?.error], ["refused", "not sent: another taoswap-signer process traded with this wallet"]);
+    assert.deepEqual(
+      [mine?.status, mine?.tao_value, mine?.error],
+      ["refused", "0", "not sent: another taoswap-signer process traded with this wallet"],
+      "a trade never sent counts for nothing",
+    );
   });
 
   it("sends nothing when the other's trade takes the day past its cap, and what still fits goes through", async () => {

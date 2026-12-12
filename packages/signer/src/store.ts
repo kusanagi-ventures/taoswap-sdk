@@ -358,10 +358,11 @@ export function readJournal(home: string, network: NetworkId): JournalEntry[] {
   return [...latest.values()];
 }
 
-/** What the trades of the 24 hours before `now` are worth together, in rao: every trade that landed or may still land. */
+/**
+ * What the trades sent in the 24 hours before `now` are worth together, in rao, whatever became of them: that one was refused,
+ * failed or expired is the node's word alone, and the cap holds against a node that lies.
+ */
 export function spentLastDay(entries: readonly JournalEntry[], now: Date): bigint {
   const since = now.getTime() - 24 * 3600 * 1000;
-  return entries
-    .filter((entry) => (entry.status === "included" || entry.status === "submitted") && Date.parse(entry.time) >= since)
-    .reduce((total, entry) => total + BigInt(entry.tao_value), 0n);
+  return entries.filter((entry) => Date.parse(entry.time) >= since).reduce((total, entry) => total + BigInt(entry.tao_value), 0n);
 }
