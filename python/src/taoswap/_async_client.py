@@ -133,7 +133,7 @@ class AsyncTaoswap(_BaseClient):
                 await _sleep(wait)
             attempt += 1
 
-    # The stable operations, as on Taoswap.
+    # The operations of openapi/manifest.json, as on Taoswap.
 
     async def subnets(self, **params: Any) -> SubnetListV2:
         """Every subnet, root included, in one answer: GET /v2/subnets/."""
