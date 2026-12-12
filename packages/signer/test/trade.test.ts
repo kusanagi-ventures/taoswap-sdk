@@ -384,6 +384,38 @@ describe("a trade too large for its pool", () => {
     );
   });
 
+  it("is measured on one block, so that the market's move between two reads never passes for the trade's", async () => {
+    const { node, address, trade } = setup();
+    node.pace = 1;
+    node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 64, stake: 5n * TAO }]);
+    for (const request of [
+      { sell: "tao", buy: 64, amount: "0.5" },
+      { sell: 64, buy: "tao", amount: "1" },
+      { sell: 64, buy: 18, amount: "1" },
+    ] as const) {
+      node.calls.length = 0;
+      await trade({ ...request, dryRun: true });
+      const reads = node.calls.filter(({ params }) => /^(SwapRuntimeApi|StakeInfoRuntimeApi)_/.test(String(params[0])));
+      assert.ok(reads.length >= 3);
+      const blocks = new Set(reads.map(({ params }) => params[2]));
+      assert.equal(blocks.size, 1, JSON.stringify(request));
+      assert.ok(!blocks.has(blockHash(node.best)), "the chain has moved since");
+    }
+  });
+
+  it("is measured again at a newer block when the node does not hold the one it named, and given up after three", async () => {
+    const { node, deps } = setup();
+    const stake = { sell: "tao", buy: 64, amount: "0.5", dryRun: true } as const;
+    for (const behind of [1002, 1003]) node.unknown.add(blockHash(behind));
+    const sleep = async () => {
+      node.best++;
+    };
+    assert.equal((await executeTrade({ ...deps, sleep }, stake)).status, "dry_run");
+    assert.equal(node.best, 1004);
+    node.unknown.add(blockHash(1004));
+    await assert.rejects(executeTrade(deps, stake), /^RpcError: node\.test does not hold the newest block it named: nothing is signed/);
+  });
+
   it("is not signed when the node cannot simulate it, since its own price impact is then unknown", async () => {
     const { node, home } = setup();
     const rpc = new Rpc("https://node.test", {
@@ -513,6 +545,14 @@ describe("after the signature", () => {
       );
     }
     assert.deepEqual([node.submitted, readJournal(home, "finney")], [[], []]);
+  });
+
+  it("reads each block once while it follows a trade", async () => {
+    const { node, deps } = setup();
+    node.include = undefined;
+    await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.5" });
+    const read = node.calls.filter((call) => call.method === "chain_getBlock").map((call) => call.params[0]);
+    assert.deepEqual(read, [blockHash(1001), blockHash(1002)]);
   });
 
   it("follows a transaction whose answer was lost, and finds it in its block", async () => {

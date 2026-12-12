@@ -45,6 +45,10 @@ const CODE_KEY = "0x3a636f6465";
 
 const isU32 = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 0xffff_ffff;
+const isHash = (value: unknown): value is string => typeof value === "string" && /^0x[0-9a-f]{64}$/.test(value);
+
+/** The node does not hold the block it was asked about: an endpoint can spread its requests over several, some behind the others. */
+export class UnknownBlock extends RpcError {}
 
 export interface Runtime {
   specVersion: number;
@@ -173,7 +177,7 @@ export class Chain {
     const version = await this.rpc.call<{ specVersion?: unknown; transactionVersion?: unknown } | null>("state_getRuntimeVersion", [at]);
     const code = await this.rpc.call<unknown>("state_getStorageHash", [CODE_KEY, at]);
     const { specVersion, transactionVersion } = version ?? {};
-    if (!isU32(specVersion) || !isU32(transactionVersion) || typeof code !== "string" || !/^0x[0-9a-f]{64}$/.test(code))
+    if (!isU32(specVersion) || !isU32(transactionVersion) || !isHash(code))
       throw new Error(`${this.rpc.host} gave no readable runtime version: nothing is signed without one`);
     const known = this.cached;
     if (known && known.specVersion === specVersion && known.transactionVersion === transactionVersion && known.code === code) {
@@ -199,7 +203,11 @@ export class Chain {
     const { metadata } = await this.runtime();
     const method = metadata.apis.get(name);
     if (!method) throw new Error(`the runtime has no ${name}`);
-    const answer = await this.rpc.call<string>("state_call", at ? [name, toHex(args), at] : [name, toHex(args)]);
+    const params = [name, toHex(args), ...(at === undefined ? [] : [at])];
+    const answer = await this.rpc.call<string>("state_call", params).catch((caught: unknown) => {
+      if (at === undefined || !(caught instanceof RpcError) || !/unknown ?block/i.test(caught.message)) throw caught;
+      throw new UnknownBlock(`${this.rpc.host} does not hold the newest block it named: nothing is signed. Try again in a moment.`);
+    });
     return decodeAll(metadata, method.output, fromHex(answer));
   }
 
@@ -227,6 +235,13 @@ export class Chain {
     return { number: Number.parseInt(header.number, 16), hash };
   }
 
+  /** The newest block's hash, for the reads that have to agree with each other. */
+  async bestHash(): Promise<string> {
+    const hash = await this.rpc.call<unknown>("chain_getBlockHash");
+    if (!isHash(hash)) throw new Error(`${this.rpc.host} gave no readable block hash: nothing is priced without one`);
+    return hash;
+  }
+
   async bestNumber(): Promise<number> {
     return Number.parseInt((await this.rpc.call<{ number: string }>("chain_getHeader")).number, 16);
   }
@@ -245,28 +260,28 @@ export class Chain {
   }
 
   /** TAO per alpha of a subnet's pool, times 1e9; 0 for a subnet without a price. */
-  async price(netuid: number): Promise<bigint> {
-    return amount(await this.api("SwapRuntimeApi_current_alpha_price", u16(netuid)), "the price");
+  async price(netuid: number, at: string): Promise<bigint> {
+    return amount(await this.api("SwapRuntimeApi_current_alpha_price", u16(netuid), at), "the price");
   }
 
-  private async simulate(name: string, netuid: number, paid: bigint): Promise<Simulation> {
-    const result = await this.api(name, concat(u16(netuid), u64(paid)));
+  private async simulate(name: string, netuid: number, paid: bigint, at: string): Promise<Simulation> {
+    const result = await this.api(name, concat(u16(netuid), u64(paid)), at);
     return { tao: amount(field(result, "tao_amount"), "the TAO amount"), alpha: amount(field(result, "alpha_amount"), "the alpha amount") };
   }
 
-  /** What `tao` rao would buy on the subnet now, by the runtime's own swap, fee included. */
-  simulateStake(netuid: number, tao: bigint): Promise<Simulation> {
-    return this.simulate("SwapRuntimeApi_sim_swap_tao_for_alpha", netuid, tao);
+  /** What `tao` rao would buy on the subnet at the block `at`, by the runtime's own swap, fee included. */
+  simulateStake(netuid: number, tao: bigint, at: string): Promise<Simulation> {
+    return this.simulate("SwapRuntimeApi_sim_swap_tao_for_alpha", netuid, tao, at);
   }
 
-  /** What `alpha` rao would sell for on the subnet now, by the runtime's own swap, fee included. */
-  simulateUnstake(netuid: number, alpha: bigint): Promise<Simulation> {
-    return this.simulate("SwapRuntimeApi_sim_swap_alpha_for_tao", netuid, alpha);
+  /** What `alpha` rao would sell for on the subnet at the block `at`, by the runtime's own swap, fee included. */
+  simulateUnstake(netuid: number, alpha: bigint, at: string): Promise<Simulation> {
+    return this.simulate("SwapRuntimeApi_sim_swap_alpha_for_tao", netuid, alpha, at);
   }
 
   /** The coldkey's positions that hold something. */
-  async positions(coldkey: string): Promise<Position[]> {
-    const rows = await this.api("StakeInfoRuntimeApi_get_stake_info_for_coldkey", decodeAddress(coldkey));
+  async positions(coldkey: string, at?: string): Promise<Position[]> {
+    const rows = await this.api("StakeInfoRuntimeApi_get_stake_info_for_coldkey", decodeAddress(coldkey), at);
     if (!Array.isArray(rows)) throw new Error("the runtime's positions are not a list");
     return rows
       .map((row) => {
@@ -301,16 +316,24 @@ export class Chain {
 
   /**
    * Where `transaction` landed among the blocks `from` to `to`, undefined when none of them holds it. A block the node does not
-   * serve throws: a node behind the others says nothing of what the block holds.
+   * serve throws: a node behind the others says nothing of what the block holds. The blocks read without it join `searched`, and
+   * are not read again.
    */
-  async find(transaction: Uint8Array, from: number, to: number): Promise<{ block: number; blockHash: string; index: number } | undefined> {
+  async find(
+    transaction: Uint8Array,
+    from: number,
+    to: number,
+    searched = new Set<string>(),
+  ): Promise<{ block: number; blockHash: string; index: number } | undefined> {
     const wanted = toHex(transaction);
     for (let block = from; block <= to; block++) {
       const blockHash = await this.rpc.call<string | null>("chain_getBlockHash", [block]);
       if (!blockHash) throw new RpcError(`${this.rpc.host} does not serve block ${block} yet`);
+      if (searched.has(blockHash)) continue;
       const body = await this.rpc.call<{ block: { extrinsics: string[] } }>("chain_getBlock", [blockHash]);
       const index = body.block.extrinsics.indexOf(wanted);
       if (index >= 0) return { block, blockHash, index };
+      searched.add(blockHash);
     }
     return undefined;
   }
