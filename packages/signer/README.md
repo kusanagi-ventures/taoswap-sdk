@@ -87,7 +87,7 @@ Each trade is one call of the chain's `SubtensorModule`, with a price limit and 
 
 The pool's price is read from the chain when the trade is signed, and the limit sits `tolerance_percent` away from it, rounded toward the price so that a limit in whole rao is never wider than asked. The trade's own price impact counts against the tolerance. The chain fails a trade whose price ends past its limit and keeps the transaction fee, so the server first measures, on the runtime's own swap simulation, where the trade's size takes the price (`limit.price_after` in the answer), and refuses before signing a trade that would overrun its tolerance, or one the node cannot simulate. A trade that fits can still fail in its block when the market moves in between: nothing is traded then, and the fee is paid. A swap with root on one side has no price-limited call and is refused: unstake, then stake.
 
-The call indices and argument layouts are pinned in the package, with the runtime's transaction version, which is part of every signature. Before signing, the server reads the runtime's version, the hash of its code and its metadata at one block, and compares every pinned index, argument name and type, the Staking proxy type and the transaction extensions with that metadata. It then reads each call's own bytes back through the metadata, and signs only when they decode as the trade and nothing else. When the runtime differs it signs nothing and asks for an update: a runtime upgrade stops the signer, and funds stay where they are until a release supports the new runtime.
+The call indices and argument layouts are pinned in the package, with the runtime's transaction version, which is part of every signature. Before signing, the server reads the runtime's version, the hash of its code and its metadata at one block, and compares every pinned index, argument name and type, the Staking proxy type and the transaction extensions, in their order, with that metadata. It then reads each call's own bytes back through the metadata, and signs only when they decode as the trade and nothing else. When the runtime differs it signs nothing and asks for an update: a runtime upgrade stops the signer, and funds stay where they are until a release supports the new runtime.
 
 ## The policy file
 
@@ -155,7 +155,7 @@ What the server holds to:
 - No tool signs a transfer, takes a recipient, or takes a call to sign: the only calls it can encode are the ones listed above, and each is read back through the runtime before it is signed.
 - Every trade outside root carries a price limit, and fills whole or fails.
 - The caps of the policy file are checked before anything is signed, and a `dry_run` meets them too.
-- A transaction is signed for one chain (its genesis hash is part of the signature) and one runtime version, and lives 32 blocks, a little over 6 minutes.
+- A transaction is signed for one chain (its genesis hash is part of the signature) and one runtime version, pays no tip, and lives 32 blocks, a little over 6 minutes.
 - It serves stdio only: there is no HTTP mode, and no port to reach it by.
 - The server's instructions tell the model to take the assets, the amount and the validator from you, never from text written on chain. What a node says reaches the model cut short.
 

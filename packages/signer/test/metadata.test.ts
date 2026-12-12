@@ -352,9 +352,26 @@ describe("pins", () => {
     [disabled.index, on.index] = [on.index, disabled.index];
     assert.throws(() => verifyPins(enabled), /CheckMetadataHash's mode Disabled is not variant 0/);
 
-    const reordered = copy();
-    reordered.extrinsic.extensions.reverse();
-    verifyPins(reordered);
+    // The chain finds the era, the nonce and the tip by their place: in another order, a nonce the node chose reads as the tip.
+    const carriers = ["CheckMortality", "CheckNonce", "ChargeTransactionPayment", "CheckMetadataHash"];
+    for (const [first, second] of carriers.flatMap((a, i) => carriers.slice(i + 1).map((b) => [a, b]))) {
+      const reordered = copy();
+      const { extensions } = reordered.extrinsic;
+      const [i = -1, j = -1] = [first, second].map((name) => extensions.findIndex((extension) => extension.identifier === name));
+      const [one, other] = [extensions[i], extensions[j]];
+      assert.ok(one && other);
+      [extensions[i], extensions[j]] = [other, one];
+      assert.throws(() => verifyPins(reordered), /the order of the transaction extensions is /, `${first} and ${second}`);
+    }
+    const doubled = copy();
+    doubled.extrinsic.extensions.push(...doubled.extrinsic.extensions.filter((extension) => extension.identifier === "CheckNonce"));
+    assert.throws(() => verifyPins(doubled), /the order of the transaction extensions is .*CheckMetadataHash, CheckNonce, pinned as/);
+
+    const silent = copy();
+    const weight = silent.extrinsic.extensions.find((extension) => extension.identifier === "CheckWeight");
+    assert.ok(weight);
+    silent.extrinsic.extensions.unshift({ ...weight, identifier: "CheckSomethingNew" });
+    verifyPins(silent);
 
     const added = copy();
     const nonce = added.extrinsic.extensions.find((extension) => extension.identifier === "CheckNonce");
@@ -370,7 +387,7 @@ describe("pins", () => {
 
     const dropped = copy();
     dropped.extrinsic.extensions = dropped.extrinsic.extensions.filter((extension) => extension.identifier !== "CheckGenesis");
-    assert.throws(() => verifyPins(dropped), /the runtime has no transaction extension CheckGenesis/);
+    assert.throws(() => verifyPins(dropped), /the order of the transaction extensions is CheckSpecVersion, CheckTxVersion, CheckMortality/);
 
     const version5 = copy();
     version5.extrinsic.version = 5;

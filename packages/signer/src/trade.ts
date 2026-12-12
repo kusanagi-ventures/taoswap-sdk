@@ -530,7 +530,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
     throw new Refused(`The wallet ${signer.address} holds no TAO to pay the transaction fee: the user funds it first.`);
 
   const birth = await chain.finalizedHead();
-  const signed = signTransaction(runtime.metadata.extrinsic.extensions, call, signer, {
+  const signed = signTransaction(call, signer, {
     specVersion: runtime.specVersion,
     transactionVersion: runtime.transactionVersion,
     genesisHash: fromHex(NETWORKS[network].genesisHash),
