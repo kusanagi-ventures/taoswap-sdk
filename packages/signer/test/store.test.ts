@@ -197,7 +197,7 @@ describe("the journal", () => {
     transaction: "0x00",
   });
 
-  it("keeps each trade in its latest state, and adds up what the last 24 hours landed or may still land", () => {
+  it("keeps each trade in its latest state, and adds up what the last 24 hours sent, whatever became of it", () => {
     const home = tempHome();
     assert.deepEqual(readJournal(home, "finney"), []);
     const now = new Date("2026-12-05T12:00:00Z");
@@ -221,11 +221,7 @@ describe("the journal", () => {
         ["0xf", "included"],
       ],
     );
-    assert.equal(
-      spentLastDay(journal, now),
-      350n,
-      "a trade refused, failed or expired moved nothing, and one older than 24 hours left the window",
-    );
+    assert.equal(spentLastDay(journal, now), 3350n, "only the node says that a trade was refused, failed or expired");
   });
 
   it("refuses to be read with a line that is not a trade, since the daily cap counts on it", () => {

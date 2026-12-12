@@ -58,14 +58,16 @@ These commands read the same `TAOSWAP_SIGNER_HOME`, `TAOSWAP_SIGNER_PASSWORD` an
 
 Its answer carries a `status`:
 
-| Status      | Meaning                                                                                                                                                             |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dry_run`   | Nothing was signed: the policy was checked and the trade priced                                                                                                     |
-| `included`  | The trade is in a block, with what moved (`StakeAdded`, `StakeRemoved`) and a link to the transaction                                                               |
-| `failed`    | The transaction entered a block and its call failed, for instance because the price moved past the limit before inclusion: nothing was traded, and the fee was paid |
-| `refused`   | The node refused the transaction before any block: nothing moved, no fee                                                                                            |
-| `submitted` | Sent and not seen in a block yet. `get_wallet` settles it, and no other trade is signed before it is settled                                                        |
-| `expired`   | In the recent trades of `get_wallet`: the trade never entered a block within its lifetime, and nothing moved                                                        |
+| Status      | Meaning                                                                                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dry_run`   | Nothing was signed: the policy was checked and the trade priced                                                                                                               |
+| `included`  | The trade is in a block, with what moved (`StakeAdded`, `StakeRemoved`) and a link to the transaction                                                                         |
+| `failed`    | The transaction entered a block and its call failed, for instance because the price moved past the limit before inclusion: nothing was traded, and the fee was paid           |
+| `refused`   | The node refused the transaction before any block: nothing moved, no fee                                                                                                      |
+| `submitted` | Sent and not seen in a block yet; `error` holds what the node answered when it did not confirm it. `get_wallet` settles it, and no other trade is signed before it is settled |
+| `expired`   | In the recent trades of `get_wallet`: the trade never entered a block within its lifetime                                                                                     |
+
+Whatever became of it, a trade that was sent counts in the day's cap for 24 hours: that it did not land is the node's word alone.
 
 A trade the policy refuses, one too large for its tolerance, or one whose price impact the node cannot simulate, is an error that names what it met. Nothing is signed for it.
 
@@ -107,7 +109,7 @@ The call indices and argument layouts are pinned in the package, with the runtim
 | Setting                 | Limits                                                                                                                                      |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `max_tao_per_trade`     | The TAO value of one trade: the TAO staked, or the TAO an unstake or a swap is worth at the pool's price                                    |
-| `max_tao_per_day`       | The TAO value of the trades of the last 24 hours, counting those included and those still settling                                          |
+| `max_tao_per_day`       | The TAO value of the trades sent in the last 24 hours, whatever became of them: that one was refused, failed or expired is the node's word  |
 | `max_tolerance_percent` | The widest `tolerance_percent` a trade may ask for, from 0.01 to 50, held in whole hundredths of a percent. A trade that names none uses it |
 | `netuids`               | The subnets a trade may touch, on either side, 0 for root. `null` allows every subnet                                                       |
 | `validators`            | The hotkeys a stake may go to, the first one by default. An unstake or a swap sells the position where it is                                |
@@ -165,7 +167,7 @@ What it does not protect against:
 - **A model that trades badly.** Inside your caps, the model decides. A prompt injection can make it stake where you did not mean to, up to the caps, on the subnets and validators the policy allows. Narrow `netuids` and keep the caps small.
 - **Other traders.** A trade goes to the public transaction pool in clear: it is not sent through MEV Shield. The price limit bounds what a front-runner can take, at your tolerance.
 - **A stolen key behind a Staking proxy.** It cannot transfer the main account's funds, and can still trade them away, as [that section](#trade-a-main-account-through-a-staking-proxy) states.
-- **The node's answers.** The price the limit is set from, the simulation the size check runs on and the runtime's description the pins are compared with all come from the node. A node cannot change which call is signed or for whom, and the chain refuses a signature made for another runtime version or transaction version than its own. A lying node can still loosen the limit, and could hide a runtime change that kept both versions. Point `--rpc` at a node you trust if the public one is not enough.
+- **The node's answers.** The price the limit is set from, the simulation the size check runs on and the runtime's description the pins are compared with all come from the node. A node cannot change which call is signed or for whom, and the chain refuses a signature made for another runtime version or transaction version than its own. A lying node can still loosen the limit. It can also make a sale look small to the caps, which count it at the price and the position the node reports, and could hide a runtime change that kept both versions. It cannot make the daily cap forget a trade that was sent. Point `--rpc` at a node you trust if the public one is not enough.
 
 It does not import an existing recovery phrase, place limit orders, send TAO or register hotkeys, and it keeps one wallet. To sign a trade yourself in another wallet, `prepare_trade` of `taoswap-mcp` returns the same trade as an unsigned call with a price limit, which the Bittensor SDK or polkadot.js signs, and as a taoswap.org link for the browser.
 

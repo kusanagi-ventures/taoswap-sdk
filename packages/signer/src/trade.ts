@@ -348,7 +348,8 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
   };
 }
 
-function journalUpdate(entry: JournalEntry, outcome: Outcome): JournalEntry {
+/** `entry` with what became of it in a block, without what the node first said of it. */
+function journalUpdate({ error: _, ...entry }: JournalEntry, outcome: Outcome): JournalEntry {
   const placed = { ...entry, block: outcome.block, index: outcome.index };
   if (!outcome.success) return { ...placed, status: "failed", error: outcome.error };
   return {
@@ -364,11 +365,18 @@ function journalUpdate(entry: JournalEntry, outcome: Outcome): JournalEntry {
 }
 
 /**
+ * A trade is signed at a block already final. When the chain has still not reached that block an hour later, the node had given a
+ * false one, and no lifetime would ever end the trade: it stops holding the wallet up.
+ */
+const GIVE_UP_MS = 3_600_000;
+
+/**
  * Settles the journal's trades that were sent and not yet seen in a block: found, with their outcome, or expired once the chain
  * finalized past the last block they could land in. Returns the trades still settling.
  */
-export async function settlePending(deps: Pick<TradeDeps, "chain" | "home">): Promise<JournalEntry[]> {
+export async function settlePending(deps: Pick<TradeDeps, "chain" | "home" | "now">): Promise<JournalEntry[]> {
   const { chain, home } = deps;
+  const now = deps.now ?? (() => new Date());
   const pending = readJournal(home, chain.network).filter((entry) => entry.status === "submitted");
   if (pending.length === 0) return [];
   // Both heads are read before the blocks are searched: a trade is given up only when every block it could land in was final
@@ -403,6 +411,12 @@ export async function settlePending(deps: Pick<TradeDeps, "chain" | "home">): Pr
       );
     } else if (final > last)
       appendJournal(home, chain.network, { ...entry, status: "expired", error: "never included: its lifetime ended" });
+    else if (final < entry.birth && now().getTime() - Date.parse(entry.time) > GIVE_UP_MS)
+      appendJournal(home, chain.network, {
+        ...entry,
+        status: "expired",
+        error: "signed at a block that the chain had not reached an hour later: its outcome is unknown",
+      });
     else still.push(entry);
   }
   return still;
@@ -411,8 +425,11 @@ export async function settlePending(deps: Pick<TradeDeps, "chain" | "home">): Pr
 /** The tolerance in whole hundredths of a percent, rounded down: never wider than asked. */
 export const toleranceBps = (percent: number) => BigInt(Math.floor(percent * 100 + 1e-9));
 
-/** The node has, or had, a transaction it calls already imported (1013) or temporarily banned (1012): neither says it will not land. */
-const MAYBE_IN_POOL: ReadonlySet<number> = new Set([1012, 1013]);
+/**
+ * The codes with which a node's pool turns a transaction away, or its server the request (-32601). Already imported (1013) and
+ * temporarily banned (1012) are not among them, nor is a code a gateway can answer once it has passed the transaction on.
+ */
+const TURNED_AWAY: ReadonlySet<number> = new Set([-32601, 1001, 1002, 1010, 1011, 1014, 1015, 1016, 1018, 1019, 1020, 1021]);
 
 const queues = new Map<string, Promise<unknown>>();
 
@@ -437,6 +454,10 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   const network = chain.network;
   if (walletAddress(home) === undefined) throw new Refused("No wallet yet: call create_wallet first.");
   const policy = loadPolicy(home, network);
+  // What a trade counts for comes from the node and can round to nothing: a cap of 0 is the user's stop, whatever it counts.
+  for (const name of ["max_tao_per_trade", "max_tao_per_day"] as const)
+    if (policy[name] === 0)
+      throw new Refused(`The policy's ${name} is 0, so no trade is signed. Only the user raises it, in ${policyFile(home, network)}.`);
   const tolerance = request.tolerancePercent ?? policy.max_tolerance_percent;
   if (!(tolerance >= 0.01) || tolerance > policy.max_tolerance_percent)
     throw new Refused(`tolerance_percent must be from 0.01 to ${policy.max_tolerance_percent}, the policy's max_tolerance_percent.`);
@@ -564,6 +585,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
     appendJournal(home, network, {
       ...entry,
       status: "refused",
+      tao_value: "0",
       error: "not sent: another taoswap-signer process traded with this wallet",
     });
     throw new Refused("Another taoswap-signer process is trading with this wallet: nothing was sent. Try again in a minute.");
@@ -579,10 +601,11 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
     }
   };
 
+  let unconfirmed: string | undefined;
   try {
     await chain.submit(signed.bytes);
   } catch (caught) {
-    if (caught instanceof RpcError && caught.code !== undefined && !MAYBE_IN_POOL.has(caught.code)) {
+    if (caught instanceof RpcError && caught.code !== undefined && TURNED_AWAY.has(caught.code)) {
       chain.forgetRuntime();
       const error = refusalText(caught);
       const unwritten = record({ ...entry, status: "refused", error });
@@ -590,10 +613,12 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
         ...result,
         status: "refused",
         error,
-        note: `The node refused the transaction before any block: nothing moved, and no fee was paid.${unwritten}`,
+        note: `The node refused the transaction before any block: nothing moved, and no fee was paid. Only the node says so, so the trade still counts in the day's cap.${unwritten}`,
       };
     }
     // No answer is not a refusal: the transaction may have reached the node, so it is followed like any other.
+    unconfirmed = caught instanceof Error ? caught.message : String(caught);
+    record({ ...entry, error: unconfirmed });
   }
 
   const until = Date.now() + (deps.watchMs ?? 45_000);
@@ -620,7 +645,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
           ...placed,
           status: "failed",
           error: outcome.error,
-          note: `The transaction entered a block and its call failed: nothing was traded, and the fee was paid.${unwritten}`,
+          note: `The transaction entered a block and its call failed: nothing was traded, the fee was paid, and the trade still counts in the day's cap.${unwritten}`,
         };
       return {
         ...placed,
@@ -641,6 +666,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   return {
     ...result,
     status: "submitted",
-    note: `Sent, and not seen in a block yet: it can land until block ${lastBlock(birth.number)}. get_wallet settles it and shows the outcome; do not send the trade again before.`,
+    ...(unconfirmed === undefined ? {} : { error: unconfirmed }),
+    note: `${unconfirmed === undefined ? "Sent, and not" : "The node did not confirm that it took the transaction, which is not"} seen in a block yet: it can land until block ${lastBlock(birth.number)}. get_wallet settles it and shows the outcome; do not send the trade again before.`,
   };
 }
