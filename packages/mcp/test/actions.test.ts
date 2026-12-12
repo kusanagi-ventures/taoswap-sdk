@@ -324,7 +324,7 @@ describe("prepare_trade's call", () => {
       assert.equal(callOf(swap), undefined);
       assert.match(
         textOf(swap),
-        /\nNo call to sign here: this tool makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: use the link, or unstake to free TAO, then stake, which costs a second transaction fee and leaves the amount in free TAO in between\.$/,
+        /\nNo call to sign here: this server builds none for a swap with root on one side, by choice, though the chain takes a price limit there: the link makes it as one swap, while unstaking to free TAO, then staking, costs a second transaction fee and leaves the amount in free TAO in between\.$/,
       );
       assert.ok(structured(swap).url.includes(link), "the link is prepared all the same");
     }

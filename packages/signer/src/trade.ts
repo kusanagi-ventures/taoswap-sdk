@@ -361,7 +361,7 @@ async function plan(
 
   if (sell === 0 || buy === 0)
     throw new Refused(
-      "This signer makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: unstake to free TAO, then stake. That costs a second transaction fee and leaves the amount in free TAO in between.",
+      "This signer makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: unstake to free TAO, then stake. That costs a second transaction fee, leaves the amount in free TAO in between and counts it twice against max_tao_per_day.",
     );
   const [from, to] = [await priced(sell), await priced(buy)];
   const ratio = (from * RAO) / to;

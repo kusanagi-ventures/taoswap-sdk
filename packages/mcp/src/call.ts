@@ -135,7 +135,7 @@ export function tradeCall(input: TradeCallInput): TradeCall {
       return {
         call: undefined,
         reason:
-          "this tool makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: use the link, or unstake to free TAO, then stake, which costs a second transaction fee and leaves the amount in free TAO in between",
+          "this server builds none for a swap with root on one side, by choice, though the chain takes a price limit there: the link makes it as one swap, while unstaking to free TAO, then staking, costs a second transaction fee and leaves the amount in free TAO in between",
       };
     const from = prices.get(sell);
     const to = prices.get(buy);
