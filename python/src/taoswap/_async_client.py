@@ -41,6 +41,7 @@ class _AsyncPacer(_Pacing):
     def __init__(self, requests_per_second: float, max_in_flight: int) -> None:
         super().__init__(requests_per_second, max_in_flight, contextlib.nullcontext())
         self._slots = asyncio.BoundedSemaphore(max_in_flight)
+        self._turn = asyncio.Lock()
 
     def _time(self) -> float:
         return _now()
@@ -49,13 +50,10 @@ class _AsyncPacer(_Pacing):
     async def slot(self, max_pause: float = math.inf) -> AsyncIterator[None]:
         """Waits for this request's turn, or raises _PausedTooLong once a pause would hold it longer than max_pause."""
         async with self._slots:
-            while True:
-                now, start = self._book(max_pause)
-                if start > now:
-                    await _sleep(start - now)
-                # A 429 seen by another task while this one slept moves the pause: take a later slot.
-                if self._resumed():
-                    break
+            # One at a time waits for the next start, and takes it on waking: a task cancelled before has taken nothing.
+            async with self._turn:
+                while wait := self._start_in(max_pause):
+                    await _sleep(wait)
             yield
 
 

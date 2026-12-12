@@ -326,6 +326,31 @@ def test_tasks_share_the_pacing_of_their_client(clock: FakeClock) -> None:
     assert clock.slept == pytest.approx(1.0), "five tasks start a quarter of a second apart"
 
 
+def test_a_task_cancelled_before_its_start_takes_nothing_from_the_next_ones() -> None:
+    starts: list[float] = []
+
+    def answer(_: httpx.Request) -> httpx.Response:
+        starts.append(time.monotonic())
+        return httpx.Response(200, json={})
+
+    client, _ = make(answer, requests_per_second=20.0)
+
+    async def scenario() -> float:
+        await client.network_stats()
+        for _ in range(10):
+            typed = [asyncio.create_task(client.network_stats()) for _ in range(3)]
+            await asyncio.sleep(0.002)
+            for task in typed:
+                task.cancel()
+        sent = time.monotonic()
+        await asyncio.gather(*(client.network_stats() for _ in range(3)))
+        return sent
+
+    sent = asyncio.run(scenario())
+    assert starts[-1] - sent < 0.4, "thirty cancelled requests would have held it for a second and a half"
+    assert all(start - starts[0] > 0.05 * turn - 0.005 for turn, start in enumerate(starts))
+
+
 def test_requests_in_flight_are_capped() -> None:
     state = {"now": 0, "peak": 0}
 
