@@ -232,8 +232,10 @@ export class Chain {
   }
 
   /** The account's next nonce, counting what already waits in the node's pool. */
-  nonce(address: string): Promise<number> {
-    return this.rpc.call<number>("system_accountNextIndex", [address]);
+  async nonce(address: string): Promise<number> {
+    const next = await this.rpc.call<unknown>("system_accountNextIndex", [address]);
+    if (!isU32(next)) throw new Error(`${this.rpc.host} gave no readable nonce: nothing is signed without one`);
+    return next;
   }
 
   /** Free TAO, in rao. */

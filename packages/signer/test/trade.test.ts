@@ -20,7 +20,7 @@ import {
   writeDefaultPolicy,
 } from "../src/store.ts";
 import { executeTrade, fromRao, settlePending, type TradeDeps, type TradeRequest, toRao } from "../src/trade.ts";
-import { blockHash, event, FakeNode, metadata, OTHER, SECOND_VALIDATOR, takeApart, tempHome, VALIDATOR } from "./helpers.ts";
+import { blockHash, event, FakeNode, OTHER, SECOND_VALIDATOR, takeApart, tempHome, VALIDATOR } from "./helpers.ts";
 
 const TAO = 1_000_000_000n;
 const NOW = new Date("2026-12-05T12:00:00Z");
@@ -51,7 +51,7 @@ function signedCall(transaction: string, address: string, nonce = 5): string {
     birth: { number: 1000, hash: fromHex(blockHash(1000)) },
     nonce,
   };
-  const { extra, implicit } = extensionBytes(metadata.extrinsic.extensions, context);
+  const { extra, implicit } = extensionBytes(context);
   assert.equal(toHex(rest.subarray(0, extra.length)), toHex(extra));
   const call = rest.subarray(extra.length);
   assert.ok(verify(concat(call, extra, implicit), signature, signer), "the signature covers the call, the nonce, the era and the chain");
@@ -460,6 +460,18 @@ describe("after the signature", () => {
     assert.equal(readJournal(home, "finney")[0]?.status, "refused");
     node.verdict = () => undefined;
     assert.equal((await trade({ sell: "tao", buy: 64, amount: "0.9" })).caps.spent_tao_24h, "0");
+  });
+
+  it("signs nothing with a nonce that is not one", async () => {
+    const { node, home, trade } = setup();
+    for (const nonce of ["49900000000", 49_900_000_000, 1.5, -1, null]) {
+      node.nonce = nonce as number;
+      await assert.rejects(
+        trade({ sell: "tao", buy: 64, amount: "0.5" }),
+        /node\.test gave no readable nonce: nothing is signed without one/,
+      );
+    }
+    assert.deepEqual([node.submitted, readJournal(home, "finney")], [[], []]);
   });
 
   it("follows a transaction whose answer was lost, and finds it in its block", async () => {

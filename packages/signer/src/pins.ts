@@ -2,17 +2,7 @@
  * The only calls this package signs, pinned: their pallet and call indices, their arguments' names and layouts. A node's metadata
  * never decides the bytes signed; it can only disagree with a pin, and then nothing is signed until the package is updated.
  */
-import {
-  type Decoded,
-  decodeAll,
-  type Extension,
-  isEnum,
-  type Metadata,
-  palletNamed,
-  shape,
-  storageNamed,
-  variantsOf,
-} from "./metadata.ts";
+import { type Decoded, decodeAll, isEnum, type Metadata, palletNamed, shape, storageNamed, variantsOf } from "./metadata.ts";
 import { bool, compact, concat, equal, u8, u16, u32, u64 } from "./scale.ts";
 
 const ACCOUNT = "[u8;32]";
@@ -80,16 +70,19 @@ const HASH_DISABLED = { name: "Disabled", index: 0 } as const;
  */
 export const TRANSACTION_VERSION = 2;
 
-/** What each transaction extension adds to the transaction (`extra`) and to the signed payload alone (`implicit`). */
-const EXTENSIONS: Record<string, { extra: string; implicit: string }> = {
-  CheckSpecVersion: { extra: "()", implicit: "u32" },
-  CheckTxVersion: { extra: "()", implicit: "u32" },
-  CheckGenesis: { extra: "()", implicit: ACCOUNT },
-  CheckMortality: { extra: "enum:Era", implicit: ACCOUNT },
-  CheckNonce: { extra: "Compact<u32>", implicit: "()" },
-  ChargeTransactionPayment: { extra: "Compact<u64>", implicit: "()" },
-  CheckMetadataHash: { extra: "enum:Mode", implicit: `Option<${ACCOUNT}>` },
-};
+/**
+ * The transaction extensions that add bytes, in the runtime's order: to the transaction (`extra`) and to the signed payload alone
+ * (`implicit`). The chain reads the era, the nonce and the tip by their place, so `extensionBytes` writes them in this order.
+ */
+const EXTENSIONS: readonly { identifier: string; extra: string; implicit: string }[] = [
+  { identifier: "CheckSpecVersion", extra: "()", implicit: "u32" },
+  { identifier: "CheckTxVersion", extra: "()", implicit: "u32" },
+  { identifier: "CheckGenesis", extra: "()", implicit: ACCOUNT },
+  { identifier: "CheckMortality", extra: "enum:Era", implicit: ACCOUNT },
+  { identifier: "CheckNonce", extra: "Compact<u32>", implicit: "()" },
+  { identifier: "ChargeTransactionPayment", extra: "Compact<u64>", implicit: "()" },
+  { identifier: "CheckMetadataHash", extra: "enum:Mode", implicit: `Option<${ACCOUNT}>` },
+];
 
 /** The runtime API methods read, with their arguments' layouts; their answers are decoded by the metadata and checked where read. */
 const APIS: Record<string, readonly string[]> = {
@@ -149,9 +142,11 @@ export function verifyPins(metadata: Metadata): void {
   if (extrinsic.version !== 4) throw differs("the transaction format", `version ${extrinsic.version}`, "version 4");
   if (!has(extrinsic.address, ADDRESS_ID, ACCOUNT)) throw new RuntimeMismatch("a transaction's sender is not a MultiAddress::Id");
   if (!has(extrinsic.signature, SR25519, "[u8;64]")) throw new RuntimeMismatch("MultiSignature::Sr25519 is not variant 1 holding 64 bytes");
-  const seen = new Set<string>();
+  const placed: string[] = [];
   for (const extension of extrinsic.extensions) {
-    const pinned = EXTENSIONS[extension.identifier] ?? { extra: "()", implicit: "()" };
+    const known = EXTENSIONS.find((each) => each.identifier === extension.identifier);
+    if (known) placed.push(known.identifier);
+    const pinned = known ?? { extra: "()", implicit: "()" };
     const found = { extra: shape(metadata, extension.extra), implicit: shape(metadata, extension.implicit) };
     if (found.extra !== pinned.extra || found.implicit !== pinned.implicit)
       throw differs(
@@ -159,7 +154,6 @@ export function verifyPins(metadata: Metadata): void {
         `${found.extra} and ${found.implicit}`,
         `${pinned.extra} and ${pinned.implicit}`,
       );
-    seen.add(extension.identifier);
     // An era is written as two bytes: every lifetime but the endless one is a variant holding one byte.
     if (extension.identifier === "CheckMortality") {
       const mortal = variantsOf(metadata, extension.extra).filter((variant) => variant.index !== 0);
@@ -169,8 +163,8 @@ export function verifyPins(metadata: Metadata): void {
     if (extension.identifier === "CheckMetadataHash" && !has(extension.extra, HASH_DISABLED))
       throw new RuntimeMismatch("CheckMetadataHash's mode Disabled is not variant 0");
   }
-  for (const identifier of Object.keys(EXTENSIONS))
-    if (!seen.has(identifier)) throw new RuntimeMismatch(`the runtime has no transaction extension ${identifier}`);
+  const order = EXTENSIONS.map((each) => each.identifier).join(", ");
+  if (placed.join(", ") !== order) throw differs("the order of the transaction extensions", placed.join(", "), order);
 
   for (const [name, inputs] of Object.entries(APIS)) {
     const method = metadata.apis.get(name);
@@ -339,26 +333,15 @@ export function era(birth: number): Uint8Array {
   return u16((Math.log2(ERA_PERIOD) - 1) | (phase << 4));
 }
 
-/** The two byte strings the extensions add, in the runtime's order: to the transaction, and to the signed payload alone. */
-export function extensionBytes(extensions: readonly Extension[], context: SigningContext): { extra: Uint8Array; implicit: Uint8Array } {
-  const none = new Uint8Array(0);
-  if (context.genesisHash.length !== 32 || context.birth.hash.length !== 32) throw new RangeError("a block hash is 32 bytes");
-  const extra: Record<string, Uint8Array> = {
-    CheckMortality: era(context.birth.number),
-    CheckNonce: compact(context.nonce),
-    ChargeTransactionPayment: compact(0),
-    CheckMetadataHash: u8(0),
-  };
-  const implicit: Record<string, Uint8Array> = {
-    CheckSpecVersion: u32(context.specVersion),
-    CheckTxVersion: u32(context.transactionVersion),
-    CheckGenesis: context.genesisHash,
-    CheckMortality: context.birth.hash,
-    CheckMetadataHash: u8(0),
-  };
+/** The bytes EXTENSIONS add, in its order: to the transaction, and to the signed payload alone. */
+export function extensionBytes(context: SigningContext): { extra: Uint8Array; implicit: Uint8Array } {
+  const { specVersion, transactionVersion, genesisHash, birth, nonce } = context;
+  if (genesisHash.length !== 32 || birth.hash.length !== 32) throw new RangeError("a block hash is 32 bytes");
+  const noTip = compact(0);
+  const noMetadataHash = u8(0);
   return {
-    extra: concat(...extensions.map((extension) => extra[extension.identifier] ?? none)),
-    implicit: concat(...extensions.map((extension) => implicit[extension.identifier] ?? none)),
+    extra: concat(era(birth.number), compact(nonce), noTip, noMetadataHash),
+    implicit: concat(u32(specVersion), u32(transactionVersion), genesisHash, birth.hash, noMetadataHash),
   };
 }
 
