@@ -1,9 +1,22 @@
 /** Every wait of the client reads this clock, so tests can replace it and run hours of backoff at once. */
 export const clock = {
   now: (): number => performance.now(),
-  sleep: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
+  /** Rejects with the signal's reason as soon as it aborts. */
+  sleep: (ms: number, signal?: AbortSignal): Promise<void> =>
+    new Promise((resolve, reject) => {
+      signal?.throwIfAborted();
+      const leave = () => {
+        clearTimeout(timer);
+        reject(signal?.reason);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener("abort", leave);
+        resolve();
+      }, ms);
+      signal?.addEventListener("abort", leave, { once: true });
+    }),
 };
-export const sleep = (ms: number): Promise<void> => clock.sleep(ms);
+export const sleep = (ms: number, signal?: AbortSignal): Promise<void> => clock.sleep(ms, signal);
 
 /** Thrown by `Pacer.run` when the pause a 429 set outlasts the caller's longest wait. */
 export class PausedTooLong extends Error {
@@ -52,12 +65,16 @@ export class Pacer {
     this.#streak = 0;
   }
 
-  /** Runs `task` in its turn, or throws `PausedTooLong` once a pause would hold it longer than `maxPauseMs`. */
-  async run<T>(task: () => Promise<T>, maxPauseMs = Number.POSITIVE_INFINITY): Promise<T> {
+  /**
+   * Runs `task` in its turn, or throws `PausedTooLong` once a pause would hold it longer than `maxPauseMs`.
+   * A `signal` that aborts during the wait ends it there, with its reason.
+   */
+  async run<T>(task: () => Promise<T>, maxPauseMs = Number.POSITIVE_INFINITY, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
     if (this.#inFlight < this.#maxInFlight) this.#inFlight++;
-    else await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    else await this.#turn(signal);
     try {
-      await this.#slot(maxPauseMs);
+      await this.#slot(maxPauseMs, signal);
       return await task();
     } finally {
       const next = this.#waiting.shift();
@@ -66,13 +83,29 @@ export class Pacer {
     }
   }
 
-  async #slot(maxPauseMs: number): Promise<void> {
+  /** Waits for a request in flight to leave its place, or leaves the queue once `signal` aborts. */
+  #turn(signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const start = () => {
+        signal?.removeEventListener("abort", leave);
+        resolve();
+      };
+      const leave = () => {
+        this.#waiting.splice(this.#waiting.indexOf(start), 1);
+        reject(signal?.reason);
+      };
+      this.#waiting.push(start);
+      signal?.addEventListener("abort", leave, { once: true });
+    });
+  }
+
+  async #slot(maxPauseMs: number, signal?: AbortSignal): Promise<void> {
     for (;;) {
       if (this.pausedFor > maxPauseMs) throw new PausedTooLong(this.pausedFor);
       const start = Math.max(clock.now(), this.#nextStart, this.#pausedUntil);
       this.#nextStart = start + this.#interval;
       const wait = start - clock.now();
-      if (wait > 0) await clock.sleep(wait);
+      if (wait > 0) await clock.sleep(wait, signal);
       // A 429 seen by another request while this one slept moves the pause: take a later slot.
       if (clock.now() >= this.#pausedUntil) return;
     }
