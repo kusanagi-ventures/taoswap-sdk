@@ -34,7 +34,7 @@ describe("the JSON-RPC client", () => {
     const proxy = new Rpc("https://node.test", { spacingMs: 0, retries: 0, fetch: async () => json({ error: "Bad gateway" }, 502) });
     const gateway = await proxy.call("chain_getHeader").catch((caught) => caught as RpcError);
     assert.equal((gateway as RpcError).code, undefined, "a proxy's own error is no verdict of the node");
-    assert.match((gateway as RpcError).message, /got HTTP 502 .*: the node says "Bad gateway/);
+    assert.match((gateway as RpcError).message, /got HTTP 502 from node\.test: "Bad gateway"$/);
 
     // A gateway that forwarded the call and then timed out can answer with a JSON-RPC code of its own.
     const timeout = new Rpc("https://node.test", {
@@ -44,7 +44,7 @@ describe("the JSON-RPC client", () => {
     });
     const late = await timeout.call("author_submitExtrinsic", ["0x00"]).catch((caught) => caught as RpcError);
     assert.equal((late as RpcError).code, undefined, "a code is the node's verdict only on an answer the node gave");
-    assert.match((late as RpcError).message, /got HTTP 504 from node\.test: the node says "upstream timeout"/);
+    assert.match((late as RpcError).message, /got HTTP 504 from node\.test: "upstream timeout"$/);
   });
 
   it("names the node by its host, and cuts what the node says", async () => {

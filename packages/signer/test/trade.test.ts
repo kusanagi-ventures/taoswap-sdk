@@ -483,7 +483,7 @@ describe("a Staking proxy", () => {
     node.proxies.set(OTHER, [{ delegate: address, type: 8, delay: 0 }]);
     node.include = () => [event.record(1, event.proxyErr(7, 84)), event.record(1, event.success())];
     const failed = await trade({ sell: "tao", buy: 64, amount: "0.5" });
-    assert.deepEqual([failed.status, failed.error], ["failed", "SubtensorModule.SlippageTooHigh"]);
+    assert.deepEqual([failed.status, failed.error], ["failed", 'the node says "SubtensorModule.SlippageTooHigh"']);
     assert.match(failed.note, /its call failed: nothing was traded, the fee was paid, and the trade still counts in the day's cap/);
     assert.equal(readJournal(home, "finney")[0]?.status, "failed");
     node.free.set(address, 0n);

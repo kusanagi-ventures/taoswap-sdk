@@ -35,8 +35,10 @@ export const oneLine = (text: string) => {
   return line.length > 200 ? `${line.slice(0, 200)}...` : line;
 };
 
-/** A node's own words, quoted as such: they reach the model, and a node is not trusted to write to it. */
-export const said = (text: string) => `the node says ${JSON.stringify(oneLine(text))}`;
+/** A text from outside this machine, its names included, as a quote: it reaches the model, and nobody there may write to it. */
+export const quoted = (text: string) => JSON.stringify(oneLine(text));
+
+export const said = (text: string) => `the node says ${quoted(text)}`;
 
 export class Rpc {
   readonly url: string;
@@ -108,7 +110,7 @@ export class Rpc {
         );
       if (!response.ok || error !== undefined || body?.result === undefined) {
         const why = typeof error === "string" ? error : typeof error?.message === "string" ? error.message : "";
-        throw new RpcError(`${method} got HTTP ${response.status} from ${this.host}${why ? `: ${said(why)}` : ""}`);
+        throw new RpcError(`${method} got HTTP ${response.status} from ${this.host}${why ? `: ${quoted(why)}` : ""}`);
       }
       return body.result;
     }

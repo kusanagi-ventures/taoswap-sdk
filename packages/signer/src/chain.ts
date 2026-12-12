@@ -136,14 +136,12 @@ function accountOf(value: Decoded, what: string): string {
 
 function dispatchErrorText(metadata: Metadata, error: Decoded): string {
   if (!isEnum(error)) return "an error the signer cannot read";
-  // The names come out of the node's metadata and reach the model: an error's name and nothing longer.
-  const named = (text: string) => text.replace(/[^\w. ]/g, "?").slice(0, 100);
   if (error.name === "Module") {
     const index = field(error.value, "index");
     const code = field(error.value, "error");
-    if (typeof index === "number" && code instanceof Uint8Array) return named(moduleErrorName(metadata, index, code[0] ?? 0));
+    if (typeof index === "number" && code instanceof Uint8Array) return said(moduleErrorName(metadata, index, code[0] ?? 0));
   }
-  return named(isEnum(error.value) ? `${error.name}.${error.value.name}` : error.name);
+  return said(isEnum(error.value) ? `${error.name}.${error.value.name}` : error.name);
 }
 
 export class Chain {
