@@ -167,20 +167,17 @@ class _Pacing:
         with self._lock:
             self._streak = 0
 
-    def _book(self, max_pause: float) -> tuple[float, float]:
-        """The time now and the start booked for a request, or _PausedTooLong once a pause would hold it longer than max_pause."""
+    def _start_in(self, max_pause: float) -> float:
+        """0 for the request that takes the start due now, else the seconds left until it; _PausedTooLong past max_pause."""
         with self._lock:
             now = self._time()
             if self._paused_until - now > max_pause:
                 raise _PausedTooLong(self._paused_until - now)
-            start = max(now, self._next_start, self._paused_until)
-            self._next_start = start + self._interval
-            return now, start
-
-    def _resumed(self) -> bool:
-        """Whether no pause holds the requests now."""
-        with self._lock:
-            return self._time() >= self._paused_until
+            due = max(self._next_start, self._paused_until)
+            if due > now:
+                return due - now
+            self._next_start = now + self._interval
+            return 0.0
 
 
 class _Pacer(_Pacing):
@@ -189,6 +186,7 @@ class _Pacer(_Pacing):
     def __init__(self, requests_per_second: float, max_in_flight: int) -> None:
         super().__init__(requests_per_second, max_in_flight, threading.Lock())
         self._slots = threading.BoundedSemaphore(max_in_flight)
+        self._turn = threading.Lock()
 
     def _time(self) -> float:
         return _now()
@@ -197,13 +195,10 @@ class _Pacer(_Pacing):
     def slot(self, max_pause: float = math.inf) -> Iterator[None]:
         """Waits for this request's turn, or raises _PausedTooLong once a pause would hold it longer than max_pause."""
         with self._slots:
-            while True:
-                now, start = self._book(max_pause)
-                if start > now:
-                    _sleep(start - now)
-                # A 429 seen by another thread while this one slept moves the pause: take a later slot.
-                if self._resumed():
-                    break
+            # One at a time waits for the next start, and takes it on waking: a 429 seen meanwhile moves it.
+            with self._turn:
+                while wait := self._start_in(max_pause):
+                    _sleep(wait)
             yield
 
 
