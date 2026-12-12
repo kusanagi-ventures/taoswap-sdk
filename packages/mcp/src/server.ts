@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { type CallToolResult, McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
+import { type CallToolResult, McpServer, ResourceTemplate, type ServerContext } from "@modelcontextprotocol/server";
 import { Taoswap, TaoswapError, type TaoswapOptions } from "taoswap";
 import { z } from "zod";
 import { ActionRefused, actionTools } from "./actions.ts";
@@ -202,11 +202,12 @@ async function answer(
   { client, maxChars }: Registry,
   path: string,
   query: Parameters<Taoswap["request"]>[1],
+  signal: AbortSignal,
   shaping: ShapeOptions = {},
   extra: string[] = [],
 ): Promise<CallToolResult> {
   try {
-    const { data, url } = await client.request(path, query);
+    const { data, url } = await client.request(path, query, { signal });
     return text(present(data, url, shaping, extra, maxChars));
   } catch (caught) {
     if (caught instanceof ShapeError) return error(caught.message);
@@ -214,19 +215,23 @@ async function answer(
   }
 }
 
-/** `handler` with each of its calls counted and timed under `tool`, on a server that counts them. */
-function observed<A>(metrics: Metrics | undefined, tool: string, handler: (args: A) => Promise<CallToolResult>) {
-  if (!metrics) return handler;
-  metrics.tool(tool);
-  return async (args: A): Promise<CallToolResult> => {
+/**
+ * `handler` given a call's arguments and the signal that its client gave up, which stops what it asked of the API: a client that
+ * left would otherwise keep its requests waiting there, beyond the number it may have at once. Each call is counted and timed
+ * under `tool`, on a server that counts them.
+ */
+function observed<A>(metrics: Metrics | undefined, tool: string, handler: (args: A, signal: AbortSignal) => Promise<CallToolResult>) {
+  metrics?.tool(tool);
+  return async (args: A, { mcpReq: { signal } }: ServerContext): Promise<CallToolResult> => {
     const started = performance.now();
-    const seconds = () => (performance.now() - started) / 1000;
+    const count = (outcome: "ok" | "error" | "failed") =>
+      metrics?.toolCall(tool, signal.aborted ? "cancelled" : outcome, (performance.now() - started) / 1000);
     try {
-      const result = await handler(args);
-      metrics.toolCall(tool, result.isError ? "error" : "ok", seconds());
+      const result = await handler(args, signal);
+      count(result.isError ? "error" : "ok");
       return result;
     } catch (caught) {
-      metrics.toolCall(tool, "failed", seconds());
+      count("failed");
       throw caught;
     }
   };
@@ -238,11 +243,11 @@ function registerNamedTools(registry: Registry): void {
     server.registerTool(
       tool.name,
       { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: { title: tool.title, ...ANNOTATIONS } },
-      observed(metrics, tool.name, async (args: unknown) => {
+      observed(metrics, tool.name, async (args: unknown, signal) => {
         const input = args as Record<string, unknown>;
         if (input.sort_dir !== undefined && input.sort_by === undefined && !tool.sortDirAlone) return error(SORT_DIR_ALONE);
         const { path, query, shape: shaping } = tool.call(input);
-        return answer(registry, path, query, { ...shaping, narrow: tool.narrow ?? narrowing(tool.input) });
+        return answer(registry, path, query, signal, { ...shaping, narrow: tool.narrow ?? narrowing(tool.input) });
       }),
     );
   }
@@ -259,12 +264,12 @@ function registerSearch({ server, client, metrics }: Registry): void {
       outputSchema: searchOutput,
       annotations: { title: "Search", ...ANNOTATIONS },
     },
-    observed(metrics, "search", async ({ query }: { query: string }) => {
+    observed(metrics, "search", async ({ query }: { query: string }, signal) => {
       let last = "/search/";
       try {
         const { results, found } = await searchDocuments(query, async (term) => {
           last = client.url("/search/", { q: term, limit: 5 });
-          return hitsOf((await client.request("/search/", { q: term, limit: 5 })).data);
+          return hitsOf((await client.request("/search/", { q: term, limit: 5 }, { signal })).data);
         });
         metrics?.search(searchKind(query), found);
         return structured({ results });
@@ -286,7 +291,7 @@ function registerFetch({ server, client, maxChars, metrics }: Registry): void {
       outputSchema: fetchOutput,
       annotations: { title: "Fetch a search result", ...ANNOTATIONS },
     },
-    observed(metrics, "fetch", async ({ id }: { id: string }) => {
+    observed(metrics, "fetch", async ({ id }: { id: string }, signal) => {
       const key = id.trim();
       const source = documentSource(key);
       if (!source)
@@ -294,7 +299,7 @@ function registerFetch({ server, client, maxChars, metrics }: Registry): void {
           `No document has the id ${JSON.stringify(id.slice(0, 120))}. Ids come from search: subnet:64, validator:<hotkey>, account:<coldkey>, block:<number>, extrinsic:<0x hash>, subnets, validators, tao-price or network.`,
         );
       try {
-        const { data, url } = await client.request(source.path, source.query);
+        const { data, url } = await client.request(source.path, source.query, { signal });
         const item = source.pick ? source.pick(data) : data;
         if (item === undefined) return error(`${key} is not in the API's search (GET ${url}): check the id against search.`);
         const document = (limit: number) => ({
@@ -331,9 +336,9 @@ function registerActionTools({ server, client, metrics }: Registry): void {
         outputSchema: tool.output,
         annotations: { title: tool.title, ...ANNOTATIONS, openWorldHint: tool.operations.length > 0 },
       },
-      observed(metrics, tool.name, async (args: unknown) => {
+      observed(metrics, tool.name, async (args: unknown, signal) => {
         try {
-          const prepared = await tool.run(args as Record<string, unknown>, { client });
+          const prepared = await tool.run(args as Record<string, unknown>, { client, signal });
           return {
             content: [{ type: "text", text: prepared.text }],
             structuredContent: { ...prepared.structured },
@@ -404,7 +409,7 @@ function registerCallApi(registry: Registry): void {
       }),
       annotations: { title: "Call any GET operation", ...ANNOTATIONS },
     },
-    observed(metrics, "call_api", async ({ path, params, fields, sort_by, sort_dir, max_items }: CallApiArgs) => {
+    observed(metrics, "call_api", async ({ path, params, fields, sort_by, sort_dir, max_items }: CallApiArgs, signal) => {
       if (sort_dir !== undefined && sort_by === undefined) return error(SORT_DIR_ALONE);
       const target = normalize(path);
       if (target.foreign) return error(`call_api only calls ${API_ORIGIN}; ${path} is elsewhere.`);
@@ -429,7 +434,14 @@ function registerCallApi(registry: Registry): void {
         unknown.length ? `Not parameters of ${operation.path} in the schema copy, so the API may ignore them: ${unknown.join(", ")}.` : "",
       ].filter(Boolean);
       const narrow = "pass fields or max_items, or params that narrow the query";
-      return answer(registry, target.path, query, { fields, sortBy: sort_by, sortDir: sort_dir, maxItems: max_items, narrow }, notes);
+      return answer(
+        registry,
+        target.path,
+        query,
+        signal,
+        { fields, sortBy: sort_by, sortDir: sort_dir, maxItems: max_items, narrow },
+        notes,
+      );
     }),
   );
 }

@@ -69,7 +69,7 @@ The API serves pages that start at most 10,000 rows deep (`pagination.reachable_
 | `fetch`               | `globalThis.fetch`        | A custom fetch, for tests or proxies                        |
 | `onDeprecation`       | console warning           | Called once per deprecated path                             |
 
-`taoswap.request(path, query)` is the untyped form for a concrete path such as `/v2/subnets/64/history/`: it resolves to `{ data, url }`. `taoswap.url(path, query)` builds the URL without calling it. Both add the trailing slash every route ends with.
+`taoswap.request(path, query)` is the untyped form for a concrete path such as `/v2/subnets/64/history/`: it resolves to `{ data, url }`. `taoswap.url(path, query)` builds the URL without calling it. Both add the trailing slash every route ends with. An abort `signal`, among the options of `get` and `paginate` or in `request(path, query, { signal })`, rejects the request with the reason given to `abort`.
 
 ## Links to taoswap.org
 

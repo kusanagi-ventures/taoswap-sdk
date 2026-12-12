@@ -51,7 +51,7 @@ const METHODS = new Set([
 ]);
 
 const BUCKETS = [0.05, 0.25, 1, 2.5, 5, 10, 20, 40];
-const OUTCOMES = ["ok", "error", "failed"] as const;
+const OUTCOMES = ["ok", "error", "cancelled", "failed"] as const;
 const UPSTREAM_RESULTS = ["cached", "joined", "sent", "busy"] as const;
 
 type Labels = Record<string, string>;
@@ -99,7 +99,7 @@ export class Metrics {
   );
   readonly #toolCalls = new Family(
     "taoswap_mcp_tool_calls_total",
-    "Tool calls, by tool and outcome: ok, error (an answer flagged as an error) or failed (the call threw).",
+    "Tool calls, by tool and outcome: ok, error (an answer flagged as an error), cancelled (its client gave up) or failed (the call threw).",
     "counter",
   );
   readonly #asked = new Family(
