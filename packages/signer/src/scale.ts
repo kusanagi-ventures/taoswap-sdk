@@ -61,10 +61,6 @@ export class Reader {
     this.bytes = bytes;
   }
 
-  get offset(): number {
-    return this.at;
-  }
-
   get done(): boolean {
     return this.at === this.bytes.length;
   }

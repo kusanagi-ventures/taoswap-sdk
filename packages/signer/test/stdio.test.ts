@@ -31,7 +31,9 @@ describe("the taoswap-signer command", () => {
     assert.equal(await where.exited(), 0);
     assert.match(
       where.stdout(),
-      new RegExp(`^wallet   ${out.address}\nfolder   ${home}\npolicy   .*policy-testnet\\.json \\(Bittensor testnet\\)\n$`),
+      new RegExp(
+        `^wallet   ${out.address}\nphrase   in clear in wallet\\.json\nfolder   ${home}\npolicy   .*policy-testnet\\.json \\(Bittensor testnet\\)\n$`,
+      ),
     );
 
     const policy = (args: string[]) => launch(["policy", ...args], { TAOSWAP_SIGNER_HOME: home });

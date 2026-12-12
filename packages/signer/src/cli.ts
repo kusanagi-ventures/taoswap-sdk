@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { isNetworkId, NETWORKS } from "./chain.ts";
 import { createSignerServer, VERSION } from "./server.ts";
-import { policyFile, recoveryPhrase, signerHome, walletAddress, writeDefaultPolicy } from "./store.ts";
+import { policyFile, recoveryPhrase, signerHome, walletAddress, walletSealed, writeDefaultPolicy } from "./store.ts";
 
 const help = `taoswap-signer ${VERSION}: an MCP server that keeps a Bittensor wallet on this machine and signs stake trades for an AI agent.
 
@@ -73,7 +73,9 @@ if (command === undefined) {
   });
 } else if (command === "where") {
   try {
-    console.log(`wallet   ${walletAddress(home) ?? "none yet: the create_wallet tool makes it"}`);
+    const address = walletAddress(home);
+    console.log(`wallet   ${address ?? "none yet: the create_wallet tool makes it"}`);
+    if (address) console.log(`phrase   ${walletSealed(home) ? "sealed under TAOSWAP_SIGNER_PASSWORD" : "in clear in wallet.json"}`);
     console.log(`folder   ${home}`);
     console.log(`policy   ${policyFile(home, network)} (${NETWORKS[network].name})`);
   } catch (caught) {

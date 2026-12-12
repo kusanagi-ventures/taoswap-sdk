@@ -134,7 +134,7 @@ The chain's Staking proxy type admits staking calls and refuses a transfer of TA
 
 Everything lives in `~/.config/taoswap-signer`, or in `TAOSWAP_SIGNER_HOME`, an absolute path:
 
-- `wallet.json`: the address and the recovery phrase, in a file that only your account reads. With `TAOSWAP_SIGNER_PASSWORD` set when the wallet is created, the phrase is sealed with scrypt and AES-256-GCM, and the same variable opens it afterwards.
+- `wallet.json`: the address and the recovery phrase, in a file that only your account reads. With `TAOSWAP_SIGNER_PASSWORD` set when the wallet is created, the phrase is sealed with scrypt and AES-256-GCM, and the same variable opens it afterwards. Set later, it seals nothing: `where` says which of the two the file holds.
 - `policy-<network>.json`: your limits.
 - `journal-<network>.jsonl`: one line per state of each trade. The daily cap is counted from it, so a journal that does not read whole stops every trade.
 
@@ -147,7 +147,7 @@ The signer creates the folder for your account alone. It refuses a wallet file t
 | `TAOSWAP_SIGNER_HOME`                 | `~/.config/taoswap-signer`                 |
 | `TAOSWAP_SIGNER_PASSWORD`             | None: the wallet file is not sealed        |
 
-`npx -y taoswap-signer@0.1.0 where` prints the wallet's address, its folder and the path of its policy file. `policy` writes a missing policy file with the defaults. `backup` prints the recovery phrase when it runs in a terminal.
+`npx -y taoswap-signer@0.1.0 where` prints the wallet's address, whether its phrase is sealed, its folder and the path of its policy file. `policy` writes a missing policy file with the defaults. `backup` prints the recovery phrase when it runs in a terminal.
 
 ## Security model
 
@@ -159,7 +159,7 @@ What the server holds to:
 - The caps of the policy file are checked before anything is signed, and a `dry_run` meets them too.
 - A transaction is signed for one chain (its genesis hash is part of the signature) and one runtime version, pays no tip, and lives 32 blocks, a little over 6 minutes.
 - It serves stdio only: there is no HTTP mode, and no port to reach it by.
-- The server's instructions tell the model to take the assets, the amount and the validator from you, never from text written on chain. What a node says reaches the model cut short.
+- The server's instructions tell the model to take the assets, the amount and the validator from you, never from text written on chain. What a node says reaches the model as a quote, cut short.
 
 What it does not protect against:
 

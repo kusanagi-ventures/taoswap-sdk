@@ -110,7 +110,7 @@ const CUSTOM_REFUSALS: Record<number, string> = {
 /** Why a node refused a transaction, in words: its custom code decoded where it carries one. */
 export function refusalText(error: RpcError): string {
   const detail = typeof error.data === "string" ? error.data : "";
-  const custom = /Custom error: (\d+)/.exec(detail);
+  const custom = /Custom error: (\d{1,3})\b/.exec(detail);
   if (custom) return CUSTOM_REFUSALS[Number(custom[1])] ?? `the chain's custom error ${custom[1]}`;
   return detail ? said(detail) : error.message;
 }

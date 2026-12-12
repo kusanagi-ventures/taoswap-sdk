@@ -92,10 +92,16 @@ function unseal(sealed: Sealed, password: string): string {
   }
 }
 
-/** The caps and the daily count are read from these files: one that another account of the machine can write is refused. */
+/** The caps and the daily count are read from these files: one that another account of the machine owns or can write is refused. */
 function ownedAlone(path: string): void {
-  if (process.platform !== "win32" && (statSync(path).mode & 0o022) !== 0)
-    throw new Refused(`${path} can be written by other accounts of this machine: run chmod go-w on it.`);
+  if (process.platform === "win32") return;
+  const { mode, uid } = statSync(path);
+  const own = process.getuid?.();
+  if (uid !== own && uid !== 0)
+    throw new Refused(
+      `${path} belongs to another account of this machine, user ${uid}, and this server runs as user ${own}: run chown ${own} on it, or start the server as its owner.`,
+    );
+  if ((mode & 0o022) !== 0) throw new Refused(`${path} can be written by other accounts of this machine: run chmod go-w on it.`);
 }
 
 function ensureHome(home: string): void {
@@ -125,6 +131,11 @@ export function walletAddress(home: string): string | undefined {
   return readWallet(home)?.address;
 }
 
+/** Whether a password seals the wallet file. One set after the wallet was created seals nothing. */
+export function walletSealed(home: string): boolean {
+  return readWallet(home)?.sealed !== undefined;
+}
+
 /**
  * Creates the wallet: a new phrase written to a file only this account reads, sealed when a password is given. An existing wallet
  * is never replaced, and the phrase is returned to no caller.
@@ -141,7 +152,7 @@ export function createWallet(home: string, password: string | undefined, now: Da
     ...(password ? { sealed: seal(phrase, password) } : { phrase }),
   };
   try {
-    writeFileSync(path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    writeFileSync(path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600, flag: "wx", flush: true });
   } catch (caught) {
     if ((caught as NodeJS.ErrnoException).code === "EEXIST") throw new Refused(`A wallet already exists at ${path}: it is never replaced.`);
     throw caught;

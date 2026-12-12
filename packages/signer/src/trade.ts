@@ -215,22 +215,26 @@ function percentApart(from: bigint, to: bigint): string {
   return (Number((gap * 100_000n) / from) / 1000).toString();
 }
 
+/** The hotkeys of the positions a refusal names, ten at most: the node can report any number. */
+const hotkeysOf = (held: Position[]) =>
+  `${held
+    .slice(0, 10)
+    .map((position) => position.hotkey)
+    .join(", ")}${held.length > 10 ? ` and ${held.length - 10} more` : ""}`;
+
 /** The position sold: the one the request names, or the only one the account holds on the subnet. */
 function positionSold(positions: Position[], netuid: number, hotkey: string | undefined, account: string): Position {
   const held = positions.filter((position) => position.netuid === netuid);
   if (held.length === 0) throw new Refused(`${account} holds no position on subnet ${netuid}.`);
   if (hotkey !== undefined) {
     const named = held.find((position) => position.hotkey === hotkey);
-    if (!named)
-      throw new Refused(
-        `${account} holds no position with ${hotkey} on subnet ${netuid}: it holds ${held.map((p) => p.hotkey).join(", ")}.`,
-      );
+    if (!named) throw new Refused(`${account} holds no position with ${hotkey} on subnet ${netuid}: it holds ${hotkeysOf(held)}.`);
     return named;
   }
   const [only] = held;
   if (held.length > 1 || !only)
     throw new Refused(
-      `${account} holds ${held.length} positions on subnet ${netuid}: name the hotkey of the one to sell, among ${held.map((p) => p.hotkey).join(", ")}.`,
+      `${account} holds ${held.length} positions on subnet ${netuid}: name the hotkey of the one to sell, among ${hotkeysOf(held)}.`,
     );
   return only;
 }
