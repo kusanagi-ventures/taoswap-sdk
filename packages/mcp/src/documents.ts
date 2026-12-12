@@ -64,7 +64,7 @@ export function label(text: string | undefined): string | undefined {
   return ellipsis(flat, 60);
 }
 
-const short = (address: string) => `${address.slice(0, 6)}...${address.slice(-4)}`;
+const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 const isAddress = (text: string) => addressProblem(text) === undefined;
 const HASH = /^0x[0-9a-f]{64}$/;
 

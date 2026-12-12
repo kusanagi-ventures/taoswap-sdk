@@ -60,6 +60,16 @@ describe("search", () => {
     await session.close();
   });
 
+  it("names a validator without a name by its hotkey's 6 first and 4 last characters, as fetch does", async () => {
+    const session = await mockServer((request) =>
+      json(search(new URL(request.url)) ? { results: [{ ...hits.validator, name: null }] } : { identity: { name: null } }),
+    );
+    const { results } = structuredOf(await session.call("search", { query: hotkey }));
+    assert.equal(results?.[0]?.title, "Validator 5GKH9F…TrP1");
+    assert.equal(structuredOf(await session.call("fetch", { id: `validator:${hotkey}` })).title, "Validator 5GKH9F…TrP1");
+    await session.close();
+  });
+
   it("keeps account hits only for a fragment of an address, not for a word that happens to occur in one", async () => {
     const session = await mockServer(() => json({ results: [hits.subnet, hits.account] }));
     const byWord = structuredOf(await session.call("search", { query: "chutes" })).results?.map((r) => r.id);
