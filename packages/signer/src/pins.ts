@@ -3,6 +3,7 @@
  * never decides the bytes signed; it can only disagree with a pin, and then nothing is signed until the package is updated.
  */
 import { type Decoded, decodeAll, isEnum, type Metadata, palletNamed, shape, storageNamed, variantsOf } from "./metadata.ts";
+import { quoted, said } from "./rpc.ts";
 import { bool, compact, concat, equal, u8, u16, u32, u64 } from "./scale.ts";
 
 const ACCOUNT = "[u8;32]";
@@ -101,16 +102,14 @@ const STORAGE: readonly (readonly [pallet: string, name: string, hashers: string
 export class RuntimeMismatch extends Error {
   override readonly name = "RuntimeMismatch";
   constructor(what: string) {
-    // `what` quotes names out of the node's metadata, and the message reaches the model: nothing but the characters of a layout.
-    const quoted = what.replace(/[^\w :;,.<>()[\]{}'-]/g, "?").slice(0, 400);
-    super(`${quoted}. This runtime is not the one taoswap-signer was written for, so nothing is signed: update taoswap-signer.`);
+    super(`${what}. This runtime is not the one taoswap-signer was written for, so nothing is signed: update taoswap-signer.`);
   }
 }
 
 /** Throws unless the runtime describes every pinned call, extension, API and storage exactly as pinned. */
 export function verifyPins(metadata: Metadata): void {
   const differs = (what: string, found: unknown, pinned: unknown) =>
-    new RuntimeMismatch(`${what} is ${String(found)}, pinned as ${String(pinned)}`);
+    new RuntimeMismatch(`${what} is pinned as ${String(pinned)}, and ${said(String(found))}`);
   for (const [name, pin] of Object.entries(PINS) as [string, Pin][]) {
     const pallet = palletNamed(metadata, pin.pallet);
     if (pallet.index !== pin.palletIndex) throw differs(`the index of pallet ${pin.pallet}`, pallet.index, pin.palletIndex);
@@ -150,7 +149,7 @@ export function verifyPins(metadata: Metadata): void {
     const found = { extra: shape(metadata, extension.extra), implicit: shape(metadata, extension.implicit) };
     if (found.extra !== pinned.extra || found.implicit !== pinned.implicit)
       throw differs(
-        `the transaction extension ${extension.identifier}`,
+        `the transaction extension ${quoted(extension.identifier)}`,
         `${found.extra} and ${found.implicit}`,
         `${pinned.extra} and ${pinned.implicit}`,
       );

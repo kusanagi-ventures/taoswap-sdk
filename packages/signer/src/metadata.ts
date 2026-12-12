@@ -413,7 +413,7 @@ export function decode(metadata: Metadata, id: number, read: Reader, depth = 0, 
     case "variant": {
       const index = read.u8();
       const variant = def.variants.find((v) => v.index === index);
-      if (!variant) throw new RangeError(`${path.at(-1) ?? "an enum"} has no variant ${index}`);
+      if (!variant) throw new RangeError(`an enum has no variant ${index}`);
       if (optionValue(path, def.variants)) return variant.name === "None" ? null : fields(variant.fields);
       return new Enum(variant.name, fields(variant.fields));
     }
