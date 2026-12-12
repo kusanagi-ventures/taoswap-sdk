@@ -28,12 +28,22 @@ export class PausedTooLong extends Error {
   }
 }
 
-/** Spaces request starts at least `1000 / requestsPerSecond` ms apart, caps how many run at once, and holds them all after a 429. */
+interface Waiting {
+  maxPauseMs: number;
+  signal: AbortSignal | undefined;
+  start: () => void;
+  refuse: (reason: unknown) => void;
+}
+
+/** Spaces request starts by `1000 / requestsPerSecond` ms, caps how many run at once, and holds them all after a 429. */
 export class Pacer {
   readonly #interval: number;
   readonly #maxInFlight: number;
   #inFlight = 0;
-  #waiting: Array<() => void> = [];
+  /** The requests still to start, the first one next: one that leaves has taken nothing from the others. */
+  readonly #waiting: Waiting[] = [];
+  /** Ends the sleep until the next start, while there is one. */
+  #alarm: AbortController | undefined;
   #nextStart = 0;
   #pausedUntil = 0;
   #streak = 0;
@@ -57,6 +67,7 @@ export class Pacer {
     if (this.pausedFor === 0) this.#streak++;
     const waitMs = serverMs > maxMs ? serverMs : Math.min(serverMs * 2 ** Math.min(this.#streak - 1, 30), maxMs);
     this.#pausedUntil = Math.max(this.#pausedUntil, clock.now() + waitMs);
+    this.#startNext();
     return waitMs;
   }
 
@@ -70,44 +81,87 @@ export class Pacer {
    * A `signal` that aborts during the wait ends it there, with its reason.
    */
   async run<T>(task: () => Promise<T>, maxPauseMs = Number.POSITIVE_INFINITY, signal?: AbortSignal): Promise<T> {
-    signal?.throwIfAborted();
-    if (this.#inFlight < this.#maxInFlight) this.#inFlight++;
-    else await this.#turn(signal);
+    await this.#turn(maxPauseMs, signal);
     try {
-      await this.#slot(maxPauseMs, signal);
       return await task();
     } finally {
-      const next = this.#waiting.shift();
-      if (next) next();
-      else this.#inFlight--;
+      this.#inFlight--;
+      this.#startNext();
     }
   }
 
-  /** Waits for a request in flight to leave its place, or leaves the queue once `signal` aborts. */
-  #turn(signal?: AbortSignal): Promise<void> {
+  #turn(maxPauseMs: number, signal: AbortSignal | undefined): Promise<void> {
     return new Promise((resolve, reject) => {
-      const start = () => {
-        signal?.removeEventListener("abort", leave);
-        resolve();
-      };
       const leave = () => {
-        this.#waiting.splice(this.#waiting.indexOf(start), 1);
+        this.#waiting.splice(this.#waiting.indexOf(request), 1);
         reject(signal?.reason);
+        // Starts nobody: one abort often takes the whole queue, request after request.
+        this.#restIfEmpty();
       };
-      this.#waiting.push(start);
+      const settled = () => signal?.removeEventListener("abort", leave);
+      const request: Waiting = {
+        maxPauseMs,
+        signal,
+        start: () => {
+          settled();
+          resolve();
+        },
+        refuse: (reason) => {
+          settled();
+          reject(reason);
+        },
+      };
+      this.#waiting.push(request);
       signal?.addEventListener("abort", leave, { once: true });
+      this.#startNext();
     });
   }
 
-  async #slot(maxPauseMs: number, signal?: AbortSignal): Promise<void> {
-    for (;;) {
-      if (this.pausedFor > maxPauseMs) throw new PausedTooLong(this.pausedFor);
-      const start = Math.max(clock.now(), this.#nextStart, this.#pausedUntil);
-      this.#nextStart = start + this.#interval;
-      const wait = start - clock.now();
-      if (wait > 0) await clock.sleep(wait, signal);
-      // A 429 seen by another request while this one slept moves the pause: take a later slot.
-      if (clock.now() >= this.#pausedUntil) return;
+  /**
+   * Starts the requests whose time has come, and sleeps until the next one's. A start counts from now, but on a wake from when it was
+   * due: a hidden tab's timers fire a second late or more, and one start at each would never empty the queue.
+   */
+  #startNext(woken = false): void {
+    while (this.#inFlight < this.#maxInFlight) {
+      const request = this.#waiting[0];
+      if (request === undefined) break;
+      const aborted = request.signal?.aborted === true;
+      const refused = aborted || this.pausedFor > request.maxPauseMs;
+      const now = clock.now();
+      const due = Math.max(this.#nextStart, this.#pausedUntil);
+      if (!refused && due > now) {
+        this.#wakeIn(due - now);
+        return;
+      }
+      this.#waiting.shift();
+      if (refused) request.refuse(aborted ? request.signal?.reason : new PausedTooLong(this.pausedFor));
+      else {
+        this.#inFlight++;
+        this.#nextStart = (woken ? due : now) + this.#interval;
+        request.start();
+      }
     }
+    this.#restIfEmpty();
+  }
+
+  /** Ends the sleep once nobody waits for it, as it would keep the process alive. */
+  #restIfEmpty(): void {
+    if (this.#waiting.length > 0) return;
+    this.#alarm?.abort();
+    this.#alarm = undefined;
+  }
+
+  /** One sleep at a time: the next start only moves later, and whoever wakes looks again. */
+  #wakeIn(ms: number): void {
+    if (this.#alarm) return;
+    const alarm = new AbortController();
+    this.#alarm = alarm;
+    clock.sleep(ms, alarm.signal).then(
+      () => {
+        if (this.#alarm === alarm) this.#alarm = undefined;
+        this.#startNext(true);
+      },
+      () => undefined,
+    );
   }
 }

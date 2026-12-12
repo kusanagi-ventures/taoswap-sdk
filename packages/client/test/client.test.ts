@@ -44,8 +44,12 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 
 const envelope = (code: string, message: string, detail: unknown = null) => ({ error: true, code, message, detail });
 
-/** Runs `stop` when the request aborts. Until then a timer stands for its socket: AbortSignal.timeout's own lets Node 22 exit. */
+/** Runs `stop` once the request is aborted. Until then a timer stands for its socket: AbortSignal.timeout's own lets Node 22 exit. */
 function onAbort(request: Request, stop: () => void): void {
+  if (request.signal.aborted) {
+    stop();
+    return;
+  }
   const socket = setTimeout(() => {}, 60_000);
   request.signal.addEventListener(
     "abort",
@@ -286,6 +290,27 @@ describe("Taoswap client", () => {
     const { client: retrying } = mock(() => json({}, 503));
     await aborted(retrying);
     assert.ok(clock.now() - started < 900, `${clock.now() - started} ms`);
+  });
+
+  it("gives the turn of a request aborted for the next one to that one", async () => {
+    for (const keys of [20, 21]) {
+      const { client, at } = mock(() => json({}), { requestsPerSecond: 20 });
+      let typed = new AbortController();
+      let answer: Promise<unknown> | undefined;
+      let sent = 0;
+      for (let key = 0; key < keys; key++) {
+        typed.abort();
+        typed = new AbortController();
+        sent = clock.now();
+        answer = client.get("/network-stats/", { signal: typed.signal });
+        answer.catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+      await answer;
+      const waited = (at.at(-1) ?? Number.NaN) - sent;
+      assert.ok(waited < 250, `${waited} ms`);
+      for (const [start, ms] of at.entries()) assert.ok(ms - (at[0] ?? Number.NaN) > 50 * start - 5, `start ${start} at ${ms} ms`);
+    }
   });
 
   it("rejects an answer that is not JSON", async () => {
