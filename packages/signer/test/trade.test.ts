@@ -170,12 +170,12 @@ describe("the policy", () => {
     assert.equal(node.count("author_submitExtrinsic"), 2);
   });
 
-  it("stops every trade at a cap of 0, or one that rounds to it, a trade worth nothing by the node's word included", async () => {
+  it("stops every trade at a cap of 0 or under one rao, a trade worth nothing by the node's word included", async () => {
     for (const [cap, set] of [
       ["max_tao_per_trade", 0],
       ["max_tao_per_day", 0],
-      ["max_tao_per_trade", 1e-10],
-      ["max_tao_per_day", 1e-10],
+      ["max_tao_per_trade", 9e-10],
+      ["max_tao_per_day", 9e-10],
     ] as const) {
       const { node, address, trade } = setup({ [cap]: set });
       node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 0, stake: 0n }]);

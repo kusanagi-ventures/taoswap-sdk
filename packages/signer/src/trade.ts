@@ -503,7 +503,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   const policy = loadPolicy(home, network);
   // What a trade counts for comes from the node and can round to nothing: a cap under a rao is the user's stop, whatever it counts.
   for (const name of ["max_tao_per_trade", "max_tao_per_day"] as const)
-    if (capOf(policy[name]) === 0n)
+    if (policy[name] < 1e-9)
       throw new Refused(
         `The policy's ${name} is ${policy[name]}, so no trade is signed. Only the user raises it, in ${policyFile(home, network)}.`,
       );
