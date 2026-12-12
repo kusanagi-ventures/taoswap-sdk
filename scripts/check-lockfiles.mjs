@@ -1,5 +1,5 @@
 // Fails when a lockfile would install anything but the reviewed packages from the public registries.
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 /** The workspace links an npm lockfile of this repository may hold, by install path. */
@@ -58,7 +58,7 @@ export function uvLockProblems(file, text) {
   return problems;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const root = new URL("../", import.meta.url);
   const read = (file) => readFileSync(new URL(file, root), "utf8");
   const problems = [
