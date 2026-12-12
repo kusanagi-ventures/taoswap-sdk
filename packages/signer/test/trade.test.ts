@@ -342,7 +342,7 @@ describe("an unstake and a swap", () => {
       ),
     );
     const twoTrades =
-      "This signer makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: unstake to free TAO, then stake. That costs a second transaction fee and leaves the amount in free TAO in between.";
+      "This signer makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: unstake to free TAO, then stake. That costs a second transaction fee, leaves the amount in free TAO in between and counts it twice against max_tao_per_day.";
     assert.equal(await refusal(trade({ sell: 18, buy: 0, amount: "1" })), twoTrades);
     node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 0, stake: 5n * TAO }]);
     assert.equal(await refusal(trade({ sell: 0, buy: 64, amount: "1" })), twoTrades);
