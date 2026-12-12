@@ -67,7 +67,7 @@ describe("tool catalog", () => {
     assert.ok(server.description.length <= 100, `${server.description.length} characters`);
   });
 
-  it("bounds the client's retries so a tool call ends within a 60-second MCP request timeout", () => {
+  it("bounds the client's retries so a request to the API ends within a 60-second MCP request timeout", () => {
     const { maxRetries, maxRetryWaitSeconds, timeoutMs } = CLIENT_OPTIONS;
     assert.equal(maxRetries, 1);
     assert.ok(maxRetryWaitSeconds <= 5);
@@ -300,7 +300,7 @@ describe("MCP server", () => {
         assert.equal(text.length, 200, path);
         assert.ok(text.endsWith("..."));
       }
-      assert.equal(row.module ?? row.section, path === "/events/" ? "System" : "System", "chain-defined names stay whole");
+      assert.equal(row.module ?? row.section, "System", "chain-defined names stay whole");
     }
     await session.close();
   });
