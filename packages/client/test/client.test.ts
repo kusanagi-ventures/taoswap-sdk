@@ -266,6 +266,62 @@ describe("Taoswap client", () => {
     assert.equal(abort.name, "AbortError");
   });
 
+  it("gives up at once, with the caller's own reason, on a request aborted while its answer arrives", async () => {
+    const arriving = (request: Request) =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => request.signal.addEventListener("abort", () => controller.error(request.signal.reason), { once: true }),
+        }),
+        { status: 200 },
+      );
+    const { client, calls } = mock(arriving);
+    const leaving = new AbortController();
+    const left = client.get("/network-stats/", { signal: leaving.signal }).catch((e) => e);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const reason = new Error("left the page");
+    leaving.abort(reason);
+    assert.equal(await left, reason);
+    assert.equal(calls.length, 1);
+  });
+
+  it("retries an answer cut while it arrives, then rejects with its cause", async () => {
+    const cut = new TypeError("terminated", { cause: new Error("other side closed") });
+    const failing = () => new Response(new ReadableStream({ start: (controller) => controller.error(cut) }), { status: 200 });
+    await withFakeClock(async () => {
+      const { client, calls } = mock((_, call) => (call === 1 ? failing() : json({ id: 64 })));
+      assert.deepEqual((await client.request("/v2/subnets/64/")).data, { id: 64 });
+      assert.equal(calls.length, 2);
+      const { client: unlucky } = mock(failing, { maxRetries: 1 });
+      const error = await unlucky.request("/v2/subnets/64/").catch((e) => e);
+      assert.equal(error.code, "NETWORK_ERROR");
+      assert.match(error.message, /: fetch failed: terminated$/);
+      assert.equal(error.cause.cause, cut);
+    });
+  });
+
+  it("counts an answer still arriving as a request in flight", async () => {
+    let end = () => {};
+    const arriving = () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => {
+            end = () => {
+              controller.enqueue(new TextEncoder().encode("{}"));
+              controller.close();
+            };
+          },
+        }),
+        { status: 200 },
+      );
+    const { client, calls } = mock((_, call) => (call === 1 ? arriving() : json({})), { maxInFlight: 1 });
+    const both = Promise.all([client.request("/v2/subnets/1/"), client.request("/v2/subnets/2/")]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(calls.length, 1);
+    end();
+    await both;
+    assert.equal(calls.length, 2);
+  });
+
   it("does not retry the API's own query timeout", async () => {
     const { client, calls } = mock(() => json(envelope("QUERY_TIMEOUT", "Narrow the filters"), 503));
     const error = await client.request("/trades/").catch((e) => e);
