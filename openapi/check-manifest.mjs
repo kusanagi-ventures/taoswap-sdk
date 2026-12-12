@@ -35,9 +35,10 @@ export function manifestProblems(schema, { operations, left_out: leftOut = {} })
         `GET ${path} is stable and in neither operations nor left_out: name a tool or a method that calls it, or why none does`,
       );
   }
-  for (const path of Object.keys(leftOut)) {
+  for (const [path, why] of Object.entries(leftOut)) {
     if (path in operations) problems.push(`GET ${path} is in both operations and left_out`);
     else if (stabilityPublished && !isStable(path)) problems.push(`GET ${path} is in left_out and is not a stable operation of the schema`);
+    else if (!why) problems.push(`GET ${path} is in left_out without a reason`);
   }
   return problems;
 }
