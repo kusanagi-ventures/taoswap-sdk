@@ -302,6 +302,86 @@ describe("Streamable HTTP", () => {
     await http.close();
   });
 
+  it("counts each message of a batch as a request, and takes no more of them than an address may have at once", async () => {
+    let time = 0;
+    const http = await serve({ ratePerIp: 5, concurrentPerIp: 3, now: () => time });
+    const batch = (size: number) =>
+      post(
+        http.port,
+        Array.from({ length: size }, (_, n) => legacyCall(n + 1, n + 1)),
+        LEGACY,
+      );
+    const served = await batch(3);
+    assert.equal(served.status, 200);
+    assert.equal(served.text.match(/^data: /gm)?.length, 3);
+    const tooOften = await batch(3);
+    assert.equal(tooOften.status, 429);
+    assert.equal(tooOften.headers["retry-after"], "24");
+    time += 24_000;
+    assert.equal((await batch(3)).status, 200, "the wait it was told is enough");
+    time += 60_000;
+    const tooMany = await batch(4);
+    assert.equal(tooMany.status, 400);
+    assert.match(JSON.parse(tooMany.text).error.message, /^Bad Request: a batch of 4 messages, over the 3 an address may send at once$/);
+    const marked = {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...LEGACY },
+    };
+    const hidden = await send(http.port, { ...marked, body: `\ufeff${JSON.stringify([1, 2, 3, 4].map((n) => legacyCall(n, n)))}` });
+    assert.equal(hidden.status, 400, "a byte order mark hides no batch");
+    assert.match(JSON.parse(hidden.text).error.message, /a batch of 4 messages/);
+    assert.equal(http.calls.length, 3);
+    http.hold();
+    time += 60_000;
+    const running = post(http.port, subnetCall(1, 9), modern("tools/call", "get_subnet"));
+    await until(() => http.calls.length === 4);
+    assert.equal((await batch(3)).status, 429);
+    http.release();
+    assert.equal((await running).status, 200);
+    assert.equal((await batch(3)).status, 200, "the messages refused hold no place");
+    await http.close();
+  });
+
+  it("serves a message under a byte order mark, and answers 400 to a body that is not JSON", async () => {
+    const http = await serve();
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...modern("tools/list") };
+    const marked = await send(http.port, { method: "POST", headers, body: `\ufeff${JSON.stringify(listCall(1))}` });
+    assert.equal(marked.status, 200);
+    assert.equal(message(marked).id, 1);
+    for (const body of ["{not json", ""]) {
+      const refused = await send(http.port, { method: "POST", headers, body });
+      assert.equal(refused.status, 400, body);
+      assert.equal(JSON.parse(refused.text).error.code, -32700, body);
+    }
+    await http.close();
+  });
+
+  it("gives none of its places to a request whose body has not arrived, and stops waiting for it", async () => {
+    const http = await serve({ concurrent: 1, concurrentPerIp: 2, bodyTimeoutMs: 150 });
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", "content-length": "500" };
+    const slow = new Promise<Reply>((resolve, reject) => {
+      const request = httpRequest(
+        { host: "127.0.0.1", port: http.port, method: "POST", path: "/mcp", headers, agent: false },
+        (response) => {
+          let text = "";
+          response.on("data", (chunk) => {
+            text += chunk;
+          });
+          response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers, text }));
+        },
+      );
+      request.on("error", reject);
+      request.write('{"jsonrpc":');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal((await post(http.port, listCall(1), modern("tools/list"))).status, 200);
+    const cut = await slow;
+    assert.equal(cut.status, 408);
+    assert.equal(cut.headers.connection, "close");
+    assert.match(JSON.parse(cut.text).error.message, /^Request Timeout: the body must arrive within 0\.15 seconds$/);
+    await http.close();
+  });
+
   it("refuses a browser Origin or a Host it does not know, against DNS rebinding", async () => {
     const http = await serve({ allowedHosts: ["localhost", "127.0.0.1", "[::1]"] });
     const origin = await post(http.port, listCall(1), { ...modern("tools/list"), origin: "http://evil.example" });
