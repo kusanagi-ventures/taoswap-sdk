@@ -51,12 +51,15 @@ describe("check-lockfiles", () => {
       tampered.packages[key].resolved = resolved;
       assert.equal(npmLockProblems("package-lock.json", tampered).length, 1, resolved);
     }
+    const aliased = lock();
+    Object.assign(aliased.packages[key], { name: "evil", resolved: `https://registry.npmjs.org/evil/-/evil-${entry.version}.tgz` });
+    assert.equal(npmLockProblems("package-lock.json", aliased).length, 1);
     const unhashed = shrinkwrap();
     unhashed.packages[registryEntry(unhashed)[0]].integrity = "sha1-abc";
     assert.match(npmLockProblems("packages/mcp/npm-shrinkwrap.json", unhashed).join(), /no sha512 integrity/);
   });
 
-  it("refuses a link outside the two workspaces", () => {
+  it("refuses a link outside the workspaces", () => {
     const moved = lock();
     moved.packages["node_modules/taoswap"].resolved = "../elsewhere";
     const extra = lock();

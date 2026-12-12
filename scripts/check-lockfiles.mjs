@@ -29,7 +29,8 @@ export function npmLockProblems(file, lock, workspaces = WORKSPACES) {
       continue;
     }
     if (entry.hasInstallScript) problems.push(`${file}: ${key} runs an install script`);
-    const name = entry.name ?? key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
+    // The folder is the name the code imports: an alias, which npm records in `name`, would put another package behind it.
+    const name = key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
     const expected = `https://registry.npmjs.org/${name}/-/${name.split("/").pop()}-${entry.version}.tgz`;
     if (entry.resolved === undefined) {
       if (!(file === UNPINNED.file && key === UNPINNED.key)) problems.push(`${file}: ${key} has no resolved URL`);
