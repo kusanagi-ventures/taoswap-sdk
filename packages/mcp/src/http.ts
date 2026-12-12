@@ -22,6 +22,8 @@ export const HTTP_DEFAULTS = {
 export const MAX_BODY_BYTES = 64 * 1024;
 const HEADERS_TIMEOUT_MS = 10_000;
 const RECEIVE_TIMEOUT_MS = 15_000;
+/** From a request's headers to the end of its body, which every client sends in one go. */
+const BODY_TIMEOUT_MS = 5_000;
 
 export interface HttpOptions {
   /** Builds the MCP server that answers one request. */
@@ -40,6 +42,8 @@ export interface HttpOptions {
   concurrent?: number;
   /** From a request's arrival to the end of its answer. */
   timeoutMs?: number;
+  /** From a request's headers to the end of its body, 5 seconds by default. */
+  bodyTimeoutMs?: number;
   onerror?: (error: Error) => void;
   /** The clock of the per-address token buckets, in milliseconds. */
   now?: () => number;
@@ -49,8 +53,15 @@ export interface HttpOptions {
 
 interface Refusal {
   status: number;
-  retryAfter: number;
+  retryAfter?: number;
   message: string;
+}
+
+/** A request its client's limits let in. */
+interface Admitted {
+  /** Counts the messages of its body, once read: each is a request of its own, and the server's slots hold no request still arriving. */
+  begin: (messages: number) => Refusal | undefined;
+  end: () => void;
 }
 
 /** A Node HTTP server, not yet listening, that serves MCP statelessly at /mcp and its health at /healthz. */
@@ -59,6 +70,7 @@ export function createHttpServer(options: HttpOptions): Server {
   const trustProxy = options.trustProxy ?? 0;
   const allowedOrigins = options.allowedOrigins ?? localhostAllowedOrigins();
   const timeoutMs = options.timeoutMs ?? HTTP_DEFAULTS.timeoutSeconds * 1000;
+  const bodyTimeoutMs = options.bodyTimeoutMs ?? BODY_TIMEOUT_MS;
   const limits = new Limits(
     options.ratePerIp ?? HTTP_DEFAULTS.ratePerIp,
     options.concurrentPerIp ?? HTTP_DEFAULTS.concurrentPerIp,
@@ -67,7 +79,7 @@ export function createHttpServer(options: HttpOptions): Server {
   );
   const mcp = createMcpHandler(options.factory, { maxRequestBodySize: MAX_BODY_BYTES, onerror });
 
-  const serveMcp = async (req: IncomingMessage, res: ServerResponse, from: string) => {
+  const serveMcp = async (req: IncomingMessage, res: ServerResponse, from: string, admitted: Admitted) => {
     let method: string | undefined;
     let timedOut = false;
     // "close" follows every answer, whole or cut: one cut at the timeout counts as 504, one whose client left as 499.
@@ -95,10 +107,14 @@ export function createHttpServer(options: HttpOptions): Server {
       ended.abort();
     }, timeoutMs);
     try {
-      const body = await readBody(req, MAX_BODY_BYTES);
+      const body = await readBody(req, MAX_BODY_BYTES, bodyTimeoutMs);
       if (body === "gone" || ended.signal.aborted) return;
       if (body === "too large") return reply(res, 413, `Payload Too Large: the body must not exceed ${MAX_BODY_BYTES} bytes`);
-      const message = parse(body);
+      if (body === "too slow") return reply(res, 408, `Request Timeout: the body must arrive within ${bodyTimeoutMs / 1000} seconds`);
+      const content = parse(body);
+      const message = messageOf(content);
+      const refused = admitted.begin(Array.isArray(content) ? Math.max(1, content.length) : 1);
+      if (refused) return refuse(res, refused);
       id = requestId(message);
       method = typeof message?.method === "string" ? message.method : "invalid";
       if (method === "initialize") options.metrics?.connection(message?.params?.clientInfo?.name, from);
@@ -106,11 +122,10 @@ export function createHttpServer(options: HttpOptions): Server {
       const request = new Request(new URL(req.url ?? "/mcp", "http://localhost"), {
         method: "POST",
         headers: headersOf(req),
-        body: new Uint8Array(body),
         signal: ended.signal,
       });
       // Counted once the factory has run, which is what tells the metrics the server's tools, and whatever became of the call.
-      const response = await mcp.fetch(request).finally(() => {
+      const response = await mcp.fetch(request, { parsedBody: content }).finally(() => {
         if (method === "tools/call") options.metrics?.asked(message?.params?.name, message?.params?._meta?.[CLIENT_INFO]?.name, from);
       });
       if (res.headersSent || res.destroyed) return void (await response.body?.cancel());
@@ -150,14 +165,14 @@ export function createHttpServer(options: HttpOptions): Server {
     if (req.method !== "POST") return reply(res, 405, "Method not allowed.", { Allow: "POST" });
     const from = clientKey(clientAddress(req, trustProxy));
     const admitted = limits.admit(from);
-    if (typeof admitted !== "function") {
+    if ("status" in admitted) {
       options.metrics?.request(undefined, admitted.status);
-      return reply(res, admitted.status, admitted.message, { "Retry-After": String(admitted.retryAfter) });
+      return refuse(res, admitted);
     }
     try {
-      await serveMcp(req, res, from);
+      await serveMcp(req, res, from, admitted);
     } finally {
-      admitted();
+      admitted.end();
     }
   };
 
@@ -231,14 +246,9 @@ class Limits {
     this.#now = now;
   }
 
-  /** Admits a request from `key` and returns the call that ends it, or the reason it is refused. */
-  admit(key: string): (() => void) | Refusal {
-    if (this.#active >= this.#total)
-      return {
-        status: 503,
-        retryAfter: 1,
-        message: `Service Unavailable: ${this.#total} requests in progress, the most this server takes`,
-      };
+  /** Admits a request from `key`, or says why it is refused. */
+  admit(key: string): Admitted | Refusal {
+    if (this.#active >= this.#total) return this.#full();
     const now = this.#now();
     let bucket = this.#buckets.get(key);
     if (!bucket) {
@@ -248,30 +258,56 @@ class Limits {
     }
     bucket.tokens = this.#refilled(bucket, now);
     bucket.at = now;
-    if (bucket.active >= this.#perClient)
+    const refused = this.#take(bucket, 1);
+    if (refused) return refused;
+    const client = bucket;
+    let ofClient = 1;
+    let ofServer = 0;
+    return {
+      begin: (messages) => {
+        const most = Math.min(this.#perClient, this.#perMinute);
+        if (messages > most)
+          return { status: 400, message: `Bad Request: a batch of ${messages} messages, over the ${most} an address may send at once` };
+        const more = this.#active + messages > this.#total ? this.#full() : this.#take(client, messages - 1, messages);
+        if (more) return more;
+        ofClient = messages;
+        ofServer = messages;
+        this.#active += messages;
+        return undefined;
+      },
+      end: () => {
+        client.active -= ofClient;
+        this.#active -= ofServer;
+      },
+    };
+  }
+
+  /** Counts `requests` more from a client, unless it has too many in progress or asks too often: it then waits for the `again` that a new try costs. */
+  #take(client: { tokens: number; active: number }, requests: number, again = requests): Refusal | undefined {
+    if (client.active + requests > this.#perClient)
       return {
         status: 429,
         retryAfter: 1,
-        message: `Too Many Requests: ${bucket.active} requests from this address in progress, the most it may have`,
+        message: `Too Many Requests: ${client.active} requests from this address in progress, of the ${this.#perClient} it may have`,
       };
-    if (bucket.tokens < 1) {
-      const seconds = Math.ceil(((1 - bucket.tokens) * 60) / this.#perMinute);
+    if (client.tokens < requests) {
+      const seconds = Math.ceil(((again - client.tokens) * 60) / this.#perMinute);
       return {
         status: 429,
         retryAfter: seconds,
         message: `Too Many Requests: over ${this.#perMinute} a minute from this address, retry in ${seconds} seconds`,
       };
     }
-    bucket.tokens -= 1;
-    bucket.active++;
-    this.#active++;
-    const admitted = bucket;
-    let open = true;
-    return () => {
-      if (!open) return;
-      open = false;
-      admitted.active--;
-      this.#active--;
+    client.tokens -= requests;
+    client.active += requests;
+    return undefined;
+  }
+
+  #full(): Refusal {
+    return {
+      status: 503,
+      retryAfter: 1,
+      message: `Service Unavailable: ${this.#total} requests in progress, the most this server takes`,
     };
   }
 
@@ -288,15 +324,22 @@ class Limits {
   }
 }
 
-function readBody(req: IncomingMessage, limit: number): Promise<Buffer | "too large" | "gone"> {
+type Unread = "too large" | "too slow" | "gone";
+
+function readBody(req: IncomingMessage, limit: number, timeoutMs: number): Promise<Buffer | Unread> {
   return new Promise((resolve) => {
     if (Number(req.headers["content-length"]) > limit) return resolve("too large");
     const chunks: Buffer[] = [];
     let size = 0;
-    const stop = (body: Buffer | "too large" | "gone") => {
+    const stop = (body: Buffer | Unread) => {
+      clearTimeout(timer);
       req.off("data", onData).off("end", onEnd).off("close", onClose);
       resolve(body);
     };
+    const timer = setTimeout(() => {
+      req.pause();
+      stop("too slow");
+    }, timeoutMs);
     const onData = (chunk: Buffer) => {
       size += chunk.length;
       if (size <= limit) return void chunks.push(chunk);
@@ -359,6 +402,10 @@ function reply(
   // The body may be left unread, so the connection is not reused.
   res.writeHead(status, { "Content-Type": "application/json", Connection: "close", ...headers });
   res.end(errorBody(status, message, id));
+}
+
+function refuse(res: ServerResponse, { status, message, retryAfter }: Refusal): void {
+  reply(res, status, message, retryAfter === undefined ? {} : { "Retry-After": String(retryAfter) });
 }
 
 function errorBody(status: number, message: string, id: string | number | null): string {
@@ -431,13 +478,18 @@ interface Message {
   params?: { name?: unknown; clientInfo?: { name?: unknown }; _meta?: { [CLIENT_INFO]?: { name?: unknown } } };
 }
 
-function parse(body: Buffer): Message | null {
+/** What a body holds, undefined when it is not JSON. It is read once: counted from one reading and served from another, a batch could pass for one message. */
+function parse(body: Buffer): unknown {
   try {
-    const message: unknown = JSON.parse(body.toString("utf8"));
-    return typeof message === "object" && message !== null && !Array.isArray(message) ? (message as Message) : null;
+    return JSON.parse(new TextDecoder().decode(body));
   } catch {
-    return null;
+    return undefined;
   }
+}
+
+/** The message a body holds alone, null for a batch or anything else. */
+function messageOf(content: unknown): Message | null {
+  return typeof content === "object" && !Array.isArray(content) ? (content as Message | null) : null;
 }
 
 function requestId(message: Message | null): string | number | null {
