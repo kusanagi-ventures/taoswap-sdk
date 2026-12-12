@@ -1,6 +1,6 @@
 // Prints, as Markdown, what a schema refresh changes: node openapi/diff-operations.mjs <old.json> <new.json>
 // Operations compare with every $ref inlined, so a change in a shared component shows on each operation that uses it.
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
@@ -103,7 +103,7 @@ export function markdown(diff) {
   ].join("\n");
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const read = (file) => JSON.parse(readFileSync(file, "utf8"));
   console.log(markdown(diffSchemas(read(process.argv[2]), read(process.argv[3]))));
 }
