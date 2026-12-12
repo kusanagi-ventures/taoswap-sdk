@@ -675,6 +675,14 @@ describe("Streamable HTTP", () => {
     assert.equal(agents.length, 3);
     assert.match(agents[0] ?? "", /^taoswap-mcp\/\d+\.\d+\.\d+ taoswap\//);
   });
+
+  it("goes on serving what it keeps while the API makes the shared client wait", async () => {
+    const limited = () => new Response("{}", { status: 429, headers: { "retry-after": "60" } });
+    const client = upstreamClient(new Upstream({ fetch: async ({ url }) => (url.includes("/64/") ? json({ kept: true }) : limited()) }));
+    await client.request("/v2/subnets/64/");
+    await assert.rejects(client.request("/v2/subnets/1/"), /RATE_LIMITED \(429\) .*: the API asked this server to wait 60 seconds$/);
+    assert.deepEqual((await client.request("/v2/subnets/64/")).data, { kept: true });
+  });
 });
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));

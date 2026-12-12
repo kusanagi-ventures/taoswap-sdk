@@ -42,7 +42,7 @@ interface Answer {
   status: number;
   statusText: string;
   headers: [string, string][];
-  body: string;
+  body: Buffer<ArrayBuffer>;
 }
 
 interface Entry {
@@ -57,9 +57,20 @@ interface Flight {
   abandon: () => void;
 }
 
+/** A request waiting for its turn, which comes once or never. */
+interface Queued {
+  url: string;
+  start: () => void;
+  fail: (error: Error) => void;
+}
+
 // The body is kept decoded, so its encoding and length no longer describe it.
 const DROPPED_HEADERS = new Set(["content-encoding", "content-length", "transfer-encoding"]);
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+/** The longest wait a 429 imposes on a request; asked to wait longer, requests fail at once. */
+const MAX_HOLD_MS = CLIENT_OPTIONS.maxRetryWaitSeconds * 1000;
+/** The API's proxy blocks an address for an hour at most, whatever a header says. */
+const MAX_RETRY_AFTER_SECONDS = 3600;
 
 /**
  * What a process serving many users puts between its one Taoswap client and the API: a cache of the successful JSON answers,
@@ -77,10 +88,11 @@ export class Upstream {
   readonly #metrics: Metrics | undefined;
   readonly #entries = new Map<string, Entry>();
   readonly #flights = new Map<string, Flight>();
-  readonly #queue: Array<() => void> = [];
+  readonly #queue: Queued[] = [];
   #bytes = 0;
   #inFlight = 0;
   #nextStart = 0;
+  #heldUntil = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: UpstreamOptions = {}) {
@@ -121,8 +133,9 @@ export class Upstream {
   };
 
   #start(key: string, request: Request): Flight {
+    if (this.#heldMs() > MAX_HOLD_MS) throw this.#held(0, request.url);
     // A request that starts at once waits for no turn: a queue of 0 refuses only the one that would wait.
-    const startsNow = this.#queue.length === 0 && this.#inFlight < this.#maxInFlight && this.#nextStart <= performance.now();
+    const startsNow = this.#queue.length === 0 && this.#inFlight < this.#maxInFlight && this.#nextTurn() <= performance.now();
     if (!startsNow && this.#queue.length >= this.#maxQueued) {
       const seconds = Math.max(1, Math.ceil(((this.#queue.length + 1) * this.#interval) / 1000));
       const message = `busy, retry in ${seconds} ${seconds === 1 ? "second" : "seconds"}: the queue of requests to the API is full, at ${this.#queue.length}`;
@@ -135,9 +148,10 @@ export class Upstream {
         this.#inFlight++;
         resolve();
       };
-      this.#queue.push(start);
+      const queued: Queued = { url: request.url, start, fail: reject };
+      this.#queue.push(queued);
       leaveQueue = () => {
-        const at = this.#queue.indexOf(start);
+        const at = this.#queue.indexOf(queued);
         if (at < 0) return;
         this.#queue.splice(at, 1);
         this.#flights.delete(key);
@@ -169,7 +183,7 @@ export class Upstream {
 
   #pump(): void {
     while (this.#queue.length > 0 && this.#inFlight < this.#maxInFlight) {
-      const wait = this.#nextStart - performance.now();
+      const wait = this.#nextTurn() - performance.now();
       if (wait > 0) {
         this.#timer ??= setTimeout(() => {
           this.#timer = undefined;
@@ -178,22 +192,61 @@ export class Upstream {
         return;
       }
       this.#nextStart = performance.now() + this.#interval;
-      this.#queue.shift()?.();
+      this.#queue.shift()?.start();
     }
   }
 
-  /** One request to the API under its own timeout, so a waiter that gives up does not cut it short for the others. */
+  /** When the next request may start: in its turn, after the wait a 429 imposed. */
+  #nextTurn(): number {
+    return Math.max(this.#nextStart, this.#heldUntil);
+  }
+
+  #heldMs(): number {
+    return this.#heldUntil - performance.now();
+  }
+
+  /**
+   * One request to the API under its own timeout, so a waiter that gives up does not cut it short for the others.
+   * A 429 stays here: the client would hold every request for it, even those that an answer kept here serves.
+   */
   async #call(request: Request): Promise<Answer> {
-    this.#metrics?.upstream("sent");
-    const response = await this.#send(new Request(request, { signal: AbortSignal.timeout(this.#timeoutMs) }));
-    const body = await response.text();
-    const headers = [...response.headers].filter(([name]) => !DROPPED_HEADERS.has(name));
-    return { status: response.status, statusText: response.statusText, headers, body };
+    for (let attempt = 0; ; attempt++) {
+      this.#metrics?.upstream("sent");
+      const signal = AbortSignal.timeout(this.#timeoutMs);
+      const response = await this.#send(new Request(request, { signal }));
+      const body = await response.arrayBuffer().catch((cause: unknown) => {
+        // Cut while it arrives, an answer fails as its request would, which the client tries again.
+        throw signal.aborted ? cause : new TypeError("fetch failed", { cause });
+      });
+      if (response.status !== 429) {
+        const headers = [...response.headers].filter(([name]) => !DROPPED_HEADERS.has(name));
+        return { status: response.status, statusText: response.statusText, headers, body: Buffer.from(body) };
+      }
+      const seconds = Math.min(Math.max(1, Number(response.headers.get("retry-after")) || 1), MAX_RETRY_AFTER_SECONDS);
+      this.#heldUntil = Math.max(this.#heldUntil, performance.now() + seconds * 1000);
+      if (this.#heldMs() > MAX_HOLD_MS) for (const queued of this.#queue.splice(0)) queued.fail(this.#held(0, queued.url));
+      if (attempt >= CLIENT_OPTIONS.maxRetries) throw this.#held(429, request.url);
+      // Another request's 429 can lengthen the hold while this one waits it out, which then takes a later turn.
+      for (let turn = 0; performance.now() < Math.max(turn, this.#heldUntil); ) {
+        if (this.#heldMs() > MAX_HOLD_MS) throw this.#held(429, request.url);
+        if (turn < this.#heldUntil) {
+          turn = this.#nextTurn();
+          this.#nextStart = turn + this.#interval;
+        }
+        await new Promise((resolve) => setTimeout(resolve, turn - performance.now()));
+      }
+    }
+  }
+
+  #held(status: number, url: string): TaoswapError {
+    const seconds = Math.max(1, Math.ceil(this.#heldMs() / 1000));
+    const message = `the API asked this server to wait ${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+    return new TaoswapError(status, "RATE_LIMITED", message, null, url, { retryAfter: seconds });
   }
 
   #keep(key: string, url: string, answer: Answer): void {
     if (!isJsonSuccess(answer)) return;
-    const bytes = Buffer.byteLength(answer.body) + key.length + answer.headers.reduce((sum, [n, v]) => sum + n.length + v.length, 0);
+    const bytes = answer.body.length + key.length + answer.headers.reduce((sum, [n, v]) => sum + n.length + v.length, 0);
     if (this.#maxEntries === 0 || bytes > this.#maxBytes / 4) return;
     const previous = this.#entries.get(key);
     if (previous) this.#forget(key, previous);
@@ -247,7 +300,7 @@ function isJsonSuccess(answer: Answer): boolean {
   const type = answer.headers.find(([name]) => name === "content-type")?.[1] ?? "";
   if (answer.status !== 200 || !/^application\/([\w.-]+\+)?json\s*(;|$)/i.test(type)) return false;
   try {
-    JSON.parse(answer.body);
+    JSON.parse(answer.body.toString());
     return true;
   } catch {
     return false;
