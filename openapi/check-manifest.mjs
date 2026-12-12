@@ -2,7 +2,7 @@
 // Fails when an operation of manifest.json is missing from the schema copy, deprecated, or not marked stable while the schema marks
 // stability, and when a stable operation is neither in the manifest nor left out of it with a reason.
 // Usage: node openapi/check-manifest.mjs [path/to/schema.json]
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const methods = ["get", "put", "post", "delete", "patch", "options", "head", "trace"];
@@ -43,7 +43,7 @@ export function manifestProblems(schema, { operations, left_out: leftOut = {} })
   return problems;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const read = (file) => JSON.parse(readFileSync(file, "utf8"));
   const schema = read(process.argv[2] ?? new URL("./taoswap-api.json", import.meta.url));
   const manifest = read(new URL("./manifest.json", import.meta.url));
