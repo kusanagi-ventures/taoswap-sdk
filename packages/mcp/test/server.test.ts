@@ -445,6 +445,11 @@ describe("call_api", () => {
     assert.equal(foreign.isError, true);
     assert.equal(unknown.isError, true);
     assert.match(textOf(unknown), /Close matches: .*\/v2\/subnets\/\{netuid\}\//);
+    for (const tool of ["call_api", "list_api_operations"]) {
+      const long = await session.call(tool, { path: `/v2/${"su/".repeat(1000)}` });
+      assert.equal(long.isError, true);
+      assert.match(textOf(long), /path: .*<=2000 characters/, tool);
+    }
     assert.equal(session.requests.length, 0);
     await session.close();
   });

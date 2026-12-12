@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { findList, fit, parseFields, shape } from "../src/shape.ts";
+import { CHAIN_TEXT_MAX, capChainText, findList, fit, parseFields, shape } from "../src/shape.ts";
 
 const rows = [
   { id: 1, name: "a", stake: "10.5", identity: { name: "Alpha", url: "x" } },
@@ -28,6 +28,31 @@ describe("shape", () => {
       ],
     });
     assert.deepEqual(notes, ["`results` rows keep only id, identity.name here"]);
+  });
+
+  it("reads the rows' own keys alone, so that no field reaches a prototype", () => {
+    for (const name of ["__proto__.polluted", "constructor.name", "toString"])
+      assert.throws(() => shape(rows, { fields: name }), { name: "ShapeError", message: new RegExp(`^No row of the list has ${name}\\.`) });
+    const own = JSON.parse('[{"__proto__":{"polluted":"yes"},"id":1}]') as unknown[];
+    shape(own, { fields: "__proto__.polluted,id" });
+    assert.equal(({} as { polluted?: string }).polluted, undefined);
+  });
+
+  it("reads a field named twice once, and takes 200 of them at most", () => {
+    assert.deepEqual(parseFields("id, id,name,id"), ["id", "name"]);
+    const names = (count: number) => Array.from({ length: count }, (_, n) => `f${n}`).join(",");
+    assert.equal(parseFields(names(200))?.length, 200);
+    assert.throws(() => parseFields(names(201)), /^ShapeError: fields takes 200 names at most, got 201: pass "\*" to keep every field\.$/);
+  });
+
+  it("cuts and reports what third parties wrote, a game's links included", () => {
+    const long = "x".repeat(300);
+    const game = { entries: 3, logo_url: long, links: { site: long, x: long } };
+    const { data, found } = capChainText({ results: [game] });
+    const [capped] = (data as { results: (typeof game)[] }).results;
+    assert.ok(found);
+    for (const text of [capped?.logo_url, capped?.links.site, capped?.links.x]) assert.equal(text?.length, CHAIN_TEXT_MAX);
+    assert.equal(capChainText({ results: [{ netuid: 1, status: "ok" }] }).found, false);
   });
 
   it("sorts decimal strings as numbers with nulls last, in both directions", () => {

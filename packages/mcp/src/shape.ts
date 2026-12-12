@@ -28,6 +28,8 @@ export class ShapeError extends Error {
 }
 
 export const CHAIN_TEXT_MAX = 200;
+/** Each field is read on each row, so a longer list would hold a server that many users share. */
+const MAX_FIELDS = 200;
 const IDENTITY_OBJECT = /(^|_)identity$/;
 /** Call arguments of extrinsics and multisig calls: whatever their signer wrote. */
 const CALL_ARGUMENTS = new Set(["params", "call_args", "args"]);
@@ -38,10 +40,13 @@ const IDENTITY_FIELDS = new Set([
   "destination_name",
   "description",
   "url",
+  "site",
+  "x",
   "github",
   "discord",
   "additional",
   "image",
+  "logo_url",
 ]);
 
 /** The list worth shaping in an answer: the answer itself, `results`, or its largest array of objects. */
@@ -60,10 +65,10 @@ export function findList(data: unknown, listKey?: string): { key: string | null;
   return best;
 }
 
-function has(item: unknown, path: string): boolean {
+function has(item: unknown, path: string[]): boolean {
   let value: unknown = item;
-  for (const part of path.split(".")) {
-    if (!isObject(value) || !(part in value)) return false;
+  for (const part of path) {
+    if (!isObject(value) || !Object.hasOwn(value, part)) return false;
     value = value[part];
   }
   return true;
@@ -82,26 +87,26 @@ export function rowFields(items: unknown[]): string[] {
   return [...names];
 }
 
-function read(item: unknown, path: string): unknown {
+/** The value at `path`, through the row's own keys alone: an inherited one, such as `__proto__`, is no field of the API. */
+function read(item: unknown, path: string[]): unknown {
   let value: unknown = item;
-  for (const part of path.split(".")) value = isObject(value) ? value[part] : undefined;
+  for (const part of path) value = isObject(value) && Object.hasOwn(value, part) ? value[part] : undefined;
   return value;
 }
 
-function pick(item: unknown, paths: string[]): unknown {
+function pick(item: unknown, paths: string[][]): unknown {
   if (!isObject(item)) return item;
   const out: Json = {};
   for (const path of paths) {
     const value = read(item, path);
     if (value === undefined) continue;
-    const parts = path.split(".");
     let target = out;
-    for (const part of parts.slice(0, -1)) {
-      const next: Json = isObject(target[part]) ? target[part] : {};
+    for (const part of path.slice(0, -1)) {
+      const next: Json = Object.hasOwn(target, part) && isObject(target[part]) ? target[part] : {};
       target[part] = next;
       target = next;
     }
-    target[parts[parts.length - 1] as string] = value;
+    target[path.at(-1) as string] = value;
   }
   return out;
 }
@@ -117,11 +122,12 @@ function compare(a: unknown, b: unknown): number {
 }
 
 export function parseFields(fields: string | undefined): string[] | undefined {
-  const list = (fields ?? "")
-    .split(",")
-    .map((field) => field.trim())
-    .filter(Boolean);
-  return list.length === 0 || list.includes("*") ? undefined : list;
+  const names = (fields ?? "").split(",").map((field) => field.trim());
+  const list = [...new Set(names.filter(Boolean))];
+  if (list.length === 0 || list.includes("*")) return undefined;
+  if (list.length > MAX_FIELDS)
+    throw new ShapeError(`fields takes ${MAX_FIELDS} names at most, got ${list.length}: pass "*" to keep every field.`);
+  return list;
 }
 
 /** Sorts, cuts and projects the answer's list. Shaping happens here, never in the API, so the notes say so. */
@@ -135,9 +141,10 @@ export function shape(data: unknown, options: ShapeOptions): Shaped {
     throw new ShapeError("This answer holds no list of rows to shape: leave out fields and sort_by.");
   }
   const label = list.key ? `\`${list.key}\`` : "the list";
-  const missing = [...(asked ?? []), ...(options.sortBy ? [options.sortBy] : [])].filter(
-    (path) => list.items.length > 0 && !list.items.some((item) => has(item, path)),
-  );
+  const missing = [...(asked ?? []), ...(options.sortBy ? [options.sortBy] : [])].filter((field) => {
+    const path = field.split(".");
+    return list.items.length > 0 && !list.items.some((item) => has(item, path));
+  });
   if (missing.length > 0) {
     throw new ShapeError(`No row of ${label} has ${missing.join(", ")}. The rows carry: ${rowFields(list.items).join(", ")}.`);
   }
@@ -145,21 +152,22 @@ export function shape(data: unknown, options: ShapeOptions): Shaped {
   let items = list.items;
   if (options.sortBy) {
     const sign = options.sortDir === "asc" ? 1 : -1;
-    const sortBy = options.sortBy;
+    const path = options.sortBy.split(".");
     items = [...items].sort((a, b) => {
-      const x = read(a, sortBy);
-      const y = read(b, sortBy);
+      const x = read(a, path);
+      const y = read(b, path);
       if (x === null || x === undefined || y === null || y === undefined) return compare(x, y);
       return sign * compare(x, y);
     });
-    notes.push(`${label} sorted by ${sortBy} ${options.sortDir ?? "desc"} here, nulls last`);
+    notes.push(`${label} sorted by ${options.sortBy} ${options.sortDir ?? "desc"} here, nulls last`);
   }
   if (options.maxItems !== undefined && items.length > options.maxItems) {
     notes.push(`${label} cut here to its ${options.keepLast ? "last" : "first"} ${options.maxItems} of ${items.length} rows`);
     items = options.keepLast ? items.slice(-options.maxItems) : items.slice(0, options.maxItems);
   }
   if (fields) {
-    items = items.map((item) => pick(item, fields));
+    const paths = fields.map((field) => field.split("."));
+    items = items.map((item) => pick(item, paths));
     notes.push(`${label} rows keep only ${fields.join(", ")} here`);
   }
   const shaped = list.key === null ? items : { ...(data as Json), [list.key]: items };

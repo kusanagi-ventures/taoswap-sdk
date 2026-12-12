@@ -39,9 +39,13 @@ const days = (description: string) =>
     .optional()
     .describe(description);
 const sortDir = z.enum(["asc", "desc"]).optional().describe("Sort direction, desc by default.");
+/** The longest `fields` and `sort_by`: every name of the widest row, /v2/subnets/, takes 2,900 characters. */
+export const FIELDS_LENGTH = 4_000;
+export const FIELD_LENGTH = 200;
 const fields = (defaults: string) =>
   z
     .string()
+    .max(FIELDS_LENGTH)
     .optional()
     .describe(
       `Comma-separated fields kept on each row, dotted paths allowed (identity.name); "*" keeps every field. Default: ${defaults}.`,
@@ -98,7 +102,11 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
         "Every Bittensor subnet, root (netuid 0) included, from GET /v2/subnets/: alpha price in TAO per alpha, market cap in TAO, emission share in percent, 24h volume in TAO. Rows are large (about 90 fields), so this tool keeps a short field list unless `fields` asks for more; the netuid is `id`. Root is a row too, priced at 1 with its TAO stake as market cap. Sorting and cutting happen here, on the whole list the API answers.",
       input: z.strictObject({
         fields: fields(subnetFields),
-        sort_by: z.string().optional().describe("Row field to sort on here, such as market_cap, emission_percent or volume_24h."),
+        sort_by: z
+          .string()
+          .max(FIELD_LENGTH)
+          .optional()
+          .describe("Row field to sort on here, such as market_cap, emission_percent or volume_24h."),
         sort_dir: sortDir,
         max_items: maxItems("every subnet"),
       }),
@@ -310,7 +318,11 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
         netuid,
         mechid: mechid("Mechanism, 0 by default."),
         fields: fields(neuronFields),
-        sort_by: z.string().optional().describe("Neuron field to sort on here, such as stake, incentive or daily_rewards."),
+        sort_by: z
+          .string()
+          .max(FIELD_LENGTH)
+          .optional()
+          .describe("Neuron field to sort on here, such as stake, incentive or daily_rewards."),
         sort_dir: sortDir,
         max_items: maxItems("64"),
       }),
