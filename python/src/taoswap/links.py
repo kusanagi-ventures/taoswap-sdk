@@ -106,7 +106,7 @@ def limit_order_link(
     if expiry_days is not None:
         if isinstance(expiry_days, bool) or expiry_days not in LIMIT_ORDER_EXPIRY_DAYS:
             raise ValueError(f"expiry_days must be 1, 7 or 30: got {expiry_days!r}")
-        params.append(("expiry", str(expiry_days)))
+        params.append(("expiry", str(int(expiry_days))))
     return _link(app_url, "/swap/limit", params, utm)
 
 

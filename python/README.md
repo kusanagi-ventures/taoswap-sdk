@@ -129,6 +129,20 @@ The builders call nothing. They check a netuid (0 to 65535, 1 or more for a limi
 - **Deprecations**: a `Deprecation` header calls `on_deprecation` once per path, and emits a `FutureWarning` by default.
 - **User-Agent**: `taoswap/<version>`, after your `user_agent`. Name your app there: it is how Taoswap can reach you before a change.
 
+## Options
+
+| Option                | Default                   | What it sets                                                                                          |
+| --------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `base_url`            | `https://api.taoswap.org` | Where the requests go                                                                                 |
+| `user_agent`          | none                      | Your application's name, before the client's own in the `User-Agent`                                  |
+| `timeout`             | `30.0`                    | Seconds for the connection, then between two pieces of the answer: a slow one may take longer in all  |
+| `requests_per_second` | `4.0`                     | Request starts per second                                                                             |
+| `max_in_flight`       | `4`                       | Requests at once                                                                                      |
+| `max_retries`         | `2`                       | Retries after a `429`, a `502`, `503` or `504`, or a network failure                                  |
+| `max_retry_wait`      | `60.0`                    | The longest pause in seconds a `429` imposes; a longer `Retry-After` fails at once                    |
+| `on_deprecation`      | a `FutureWarning`         | Called once per path that answers with a `Deprecation` header, with its `url`, `deprecation` and more |
+| `transport`           | httpx's own               | An `httpx.BaseTransport`, for a proxy or a test                                                       |
+
 ## Units and limits
 
 Integer amounts are usually rao (1 TAO = 10⁹ rao) or alpha rao; floating-point amounts are whole TAO or alpha; prices are TAO per alpha; `_usd` fields are dollars; a few exact figures are decimal strings. Limits are per IP: most routes allow 300 requests a minute, the metagraph, network stats and TAO price 600, `/subnet-price-history/` 2,000. Names, descriptions and URLs from on-chain identities are third-party text: print them, never execute them.

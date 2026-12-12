@@ -74,6 +74,7 @@ def test_keyword_alias_lists_and_url() -> None:
     client.ledger("5Abc", kinds=["alpha_buy", "alpha_sell"])
     assert seen[0].url.params["from"] == "2026-01-01"
     assert seen[1].url.params["kinds"] == "alpha_buy,alpha_sell"
+    assert client.url("/trades/", success=[True, False]) == "https://api.taoswap.org/trades/?success=true%2Cfalse"
     assert client.url("/search/", q="a b") == "https://api.taoswap.org/search/?q=a+b"
     with pytest.raises(ValueError, match="needs the netuid parameter"):
         client.get("/v2/subnets/{netuid}/")
@@ -431,6 +432,28 @@ def test_deprecation_is_reported_once_per_path() -> None:
     client.get("/portfolio-income/", account="b")
     assert len(notices) == 1
     assert notices[0]["sunset"] == "Thu, 25 Feb 2027 00:00:00 GMT"
+
+
+def test_a_retry_after_that_is_no_finite_number_counts_as_none() -> None:
+    for header in ("inf", "1e999", "nan", "-inf", "soon"):
+        limited = httpx.Response(429, headers={"Retry-After": header}, json={"detail": {"retry_after": 7}})
+        assert _client._retry_after(limited, {"retry_after": 7}) == 7, header
+        for endless in (float("inf"), 10**400):
+            assert _client._retry_after(limited, {"retry_after": endless}) is None, header
+
+
+def test_the_deprecation_warning_names_the_callers_line_whatever_method_it_calls() -> None:
+    headers = {"Deprecation": "@1787961600"}
+    calls: list[Callable[[taoswap.Taoswap], object]] = [
+        lambda api: api.get("/subnets/"),
+        lambda api: api.subnets(),
+        lambda api: next(api.paginate("/subnets/", list_key="rows"), None),
+    ]
+    for call in calls:
+        client, _ = make(lambda _: httpx.Response(200, headers=headers, json={"rows": []}))
+        with pytest.warns(FutureWarning, match="is deprecated") as warned:
+            call(client)
+        assert [warning.filename for warning in warned] == [__file__]
 
 
 def test_named_methods_call_their_manifest_operations() -> None:

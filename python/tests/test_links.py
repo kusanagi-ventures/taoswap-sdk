@@ -96,6 +96,7 @@ def test_amounts_out_of_format_are_refused(value: Any) -> None:
 
 
 def test_limit_order_links_mirror_the_limit_page() -> None:
+    assert limit_order_link(side="buy", netuid=64, amount=10, expiry_days=7.0).endswith("&expiry=7")  # type: ignore[arg-type]
     assert limit_order_link(side="buy", netuid=64, amount=10, price="0.05", expiry_days=7) == (
         "https://taoswap.org/swap/limit?buy=64&amount=10&price=0.05&expiry=7"
     )

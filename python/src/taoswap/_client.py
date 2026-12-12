@@ -3,6 +3,7 @@ from __future__ import annotations
 import email.utils
 import math
 import re
+import sys
 import threading
 import time
 import warnings
@@ -72,18 +73,26 @@ class TaoswapError(Exception):
         return value if isinstance(value, str) else None
 
 
+def _seconds(value: str | float) -> float | None:
+    try:
+        seconds = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return max(0.0, seconds) if math.isfinite(seconds) else None
+
+
 def _retry_after(response: httpx.Response, detail: Any) -> float | None:
     header = response.headers.get("retry-after")
     if header:
+        seconds = _seconds(header)
+        if seconds is not None:
+            return seconds
         try:
-            return max(0.0, float(header))
-        except ValueError:
-            try:
-                return max(0.0, email.utils.parsedate_to_datetime(header).timestamp() - time.time())
-            except (TypeError, ValueError):
-                pass
+            return max(0.0, email.utils.parsedate_to_datetime(header).timestamp() - time.time())
+        except (TypeError, ValueError):
+            pass
     value = detail.get("retry_after") if isinstance(detail, dict) else None
-    return max(0.0, float(value)) if isinstance(value, (int, float)) else None
+    return _seconds(value) if isinstance(value, (int, float)) else None
 
 
 def _error_from(response: httpx.Response) -> TaoswapError:
@@ -202,7 +211,7 @@ def _query_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (list, tuple, set)):
-        return ",".join(str(item) for item in value)
+        return ",".join(_query_value(item) for item in value)
     return str(value)
 
 
@@ -579,4 +588,8 @@ def _truncated(url: str, rows: int, total: int | None) -> TaoswapError:
 
 def _warn_deprecation(notice: dict[str, str | None]) -> None:
     sunset = f", and answers 410 from {notice['sunset']}" if notice.get("sunset") else ""
-    warnings.warn(f"{notice['url']} is deprecated{sunset}. See https://api.taoswap.org/changelog/", FutureWarning, stacklevel=5)
+    # The caller's own line, however many methods of this package stand before it.
+    frame, level = sys._getframe(), 1
+    while frame.f_back and str(frame.f_globals.get("__name__")).startswith("taoswap."):
+        frame, level = frame.f_back, level + 1
+    warnings.warn(f"{notice['url']} is deprecated{sunset}. See https://api.taoswap.org/changelog/", FutureWarning, stacklevel=level)
