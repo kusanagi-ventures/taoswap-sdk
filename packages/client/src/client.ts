@@ -72,6 +72,11 @@ export interface PaginateOptions<K extends string = string> {
   allowTruncated?: boolean;
 }
 
+interface Answer {
+  response: Response;
+  text: string;
+}
+
 interface Pagination {
   page?: number;
   page_size?: number;
@@ -229,26 +234,22 @@ export class Taoswap {
   }
 
   async #getJson(url: string, signal?: AbortSignal): Promise<unknown> {
-    const response = await this.#send(new Request(url, { headers: { Accept: "application/json" }, ...(signal ? { signal } : {}) }));
+    const answer = await this.#send(new Request(url, { headers: { Accept: "application/json" }, ...(signal ? { signal } : {}) }));
     try {
-      return await response.json();
+      return JSON.parse(answer.text);
     } catch (error) {
-      if (isTimeout(error))
-        throw new TaoswapError(0, "TIMEOUT", `the answer did not arrive within ${this.#timeoutMs} ms`, null, url, { cause: error });
-      if ((error as { name?: unknown } | null)?.name === "AbortError") throw error;
-      if (error instanceof TypeError) throw new TaoswapError(0, "NETWORK_ERROR", errorText(error), null, url, { cause: error });
-      throw new TaoswapError(response.status, "INVALID_JSON", "the answer is not JSON", null, url, { cause: error });
+      throw new TaoswapError(answer.response.status, "INVALID_JSON", "the answer is not JSON", null, url, { cause: error });
     }
   }
 
-  async #send(request: Request): Promise<Response> {
+  async #send(request: Request): Promise<Answer> {
     for (let attempt = 0; ; attempt++) {
       const heldMs = this.#pacer.pausedFor;
       // A Retry-After longer than this client waits: refuse here rather than spend the address's refusals.
       if (heldMs > this.#maxRetryWaitMs) throw held(heldMs, request.url);
-      let response: Response;
+      let answer: Answer;
       try {
-        response = await this.#pacer.run(() => this.#fetch(this.#prepare(request)), this.#maxRetryWaitMs);
+        answer = await this.#pacer.run(() => this.#receive(request), this.#maxRetryWaitMs);
       } catch (error) {
         if (error instanceof PausedTooLong) throw held(error.pausedMs, request.url);
         if (isTimeout(error))
@@ -258,6 +259,7 @@ export class Taoswap {
         await sleep(1000 * 2 ** attempt);
         continue;
       }
+      const { response } = answer;
       if (isRedirect(response)) {
         await response.body?.cancel().catch(() => undefined);
         throw redirected(response, request.url);
@@ -265,7 +267,7 @@ export class Taoswap {
       if (response.ok) {
         this.#pacer.succeeded();
         this.#checkDeprecation(response, request.url);
-        return response;
+        return answer;
       }
       const error = await errorFromResponse(response, request.url);
       if (error.status === 429) {
@@ -278,6 +280,20 @@ export class Taoswap {
       const waitMs = this.#retryDelay(error, attempt);
       if (waitMs === undefined) throw error;
       await sleep(waitMs);
+    }
+  }
+
+  /** One request and the text it answers, read in the same turn: an answer still arriving counts as in flight. */
+  async #receive(request: Request): Promise<Answer> {
+    const response = await this.#fetch(this.#prepare(request));
+    if (!response.ok) return { response, text: "" };
+    try {
+      return { response, text: await response.text() };
+    } catch (error) {
+      // An abort rejects with the caller's own reason, whatever it is.
+      if (request.signal.aborted || isTimeout(error) || (error as { name?: unknown } | null)?.name === "AbortError") throw error;
+      // Each runtime words a connection cut here its own way: it is retried as the failure of a request.
+      throw new TypeError("fetch failed", { cause: error });
     }
   }
 
