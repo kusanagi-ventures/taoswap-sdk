@@ -186,7 +186,7 @@ Over a limit, the API answers `429` with a `Retry-After` header in seconds. The 
 
 ## Stability
 
-The operations the clients name and the MCP tools call are kept stable, with at least 180 days of notice before a removal: `/v2/subnets/`, `/v2/subnets/{netuid}/`, `/v2/subnets/{netuid}/history/`, `/v2/subnets/{netuid}/validators/`, `/subnet-price-history/`, `/price-history/`, `/v2/validators/`, `/v2/validators/{hotkey}/`, `/v2/validators/{hotkey}/history/`, `/metagraph/{netuid}/`, `/trades/`, `/portfolio-balance/`, `/portfolio-pnl-apy/`, `/v1/account-ledger/`, `/account-transactions/`, `/search/` and `/network-stats/`. Other operations leave on a 7-day deprecation window, announced on the [changelog](https://api.taoswap.org/changelog/) and its Atom feed.
+These operations are kept stable, with at least 180 days of notice before a removal: `/v2/subnets/`, `/v2/subnets/{netuid}/`, `/v2/subnets/{netuid}/history/`, `/v2/subnets/{netuid}/validators/`, `/subnet-price-history/`, `/price-history/`, `/v2/validators/`, `/v2/validators/{hotkey}/`, `/v2/validators/{hotkey}/history/`, `/metagraph/{netuid}/`, `/trades/`, `/portfolio-balance/`, `/portfolio-pnl-apy/`, `/v1/account-ledger/`, `/account-transactions/`, `/search/`, `/network-stats/` and `/v1/miner-rewards/`. The named tools and methods cover all but the last, which the clients' `get` and the MCP server's `call_api` reach. Other operations leave on a 7-day deprecation window, announced on the [changelog](https://api.taoswap.org/changelog/) and its Atom feed.
 
 The API is free and comes with no uptime commitment: build so that your code survives an outage, a `429` or a `503`.
 

@@ -1,7 +1,7 @@
 name: Manifest
 
 # Fails when an operation a tool or a method calls is missing from the schema copy, deprecated,
-# or not marked stable while the schema marks stability.
+# or not marked stable while the schema marks stability, and when a stable operation is left out without a reason.
 on:
   push:
     branches: [main]

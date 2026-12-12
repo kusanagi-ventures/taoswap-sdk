@@ -121,6 +121,6 @@ jobs:
           else
             gh pr create --head "$branch" --title "Refresh the schema copy to API $VERSION" --body-file "$REFRESH/body.md"
           fi
-      - name: Fail when a tool's operation broke
+      - name: Fail when the manifest check or the tests failed
         if: needs.refresh.outputs.checks != 'true'
         run: exit 1

@@ -29,7 +29,7 @@ Answers are plain dicts, exactly as the API serves them, typed from the API's sc
 
 `paginate(path, *, list_key=None, max_items=None, max_pages=None, allow_truncated=False, **params)` yields each row of the answer's list: it walks `page`, follows the `/trades/` `before` cursor, and on `/account-transactions/` steps `offset` by the rows received until a short or empty page, whatever `limit` the server honours; `list_key` picks `transfers` or `stake_transfers` there. The API serves pages that start at most 10,000 rows deep (`pagination.reachable_count`); when that cap ends a walk before the list does, `paginate` first yields every reachable row, then raises `TaoswapError` with the code `LIST_TRUNCATED`. Narrow the query (a date range, one netuid, fewer kinds), or pass `allow_truncated=True` to accept the cut. Without `max_pages`, a walk raises `PAGE_LIMIT` after 1,000 pages; it raises `PAGINATION_STALLED` if the API ever points back to a page already read.
 
-One method per stable operation, each passing its keyword arguments as query parameters:
+One method per stable operation except `/v1/miner-rewards/`, which `get()` calls. Each passes its keyword arguments as query parameters:
 
 | Method                      | Operation                              | Returns               |
 | --------------------------- | -------------------------------------- | --------------------- |

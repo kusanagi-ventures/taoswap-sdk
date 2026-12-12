@@ -484,7 +484,7 @@ class Taoswap(_BaseClient):
                 _sleep(wait)
             attempt += 1
 
-    # The stable operations, one method each: names follow the MCP tools of taoswap-mcp.
+    # The operations of openapi/manifest.json, one method each: names follow the MCP tools of taoswap-mcp.
 
     def subnets(self, **params: Any) -> SubnetListV2:
         """Every subnet, root included, in one answer: GET /v2/subnets/."""
