@@ -426,14 +426,21 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
         coldkey: z.string().optional().describe("Only this coldkey's legs."),
         hotkey: z.string().optional().describe("Only legs on this hotkey."),
         validator: z.string().optional().describe("Only this validator's legs."),
-        side: choices(operations, "/trades/", "side").optional().describe("buy or sell."),
+        side: choices(operations, "/trades/", "side")
+          .optional()
+          .describe("buy or sell; move, which needs hotkey or validator, keeps the moves of stake within one subnet."),
         operation: choices(operations, "/trades/", "operation")
           .optional()
           .describe("wrapped keeps swap, move and transfer legs; plain keeps the others."),
         success: z.boolean().optional().describe("Only legs whose extrinsic succeeded (true) or failed (false)."),
         date_from: date("Inclusive start"),
         date_to: date("EXCLUSIVE end, at 00:00 UTC that day"),
-        min_value_rao: z.number().int().min(0).optional().describe("Smallest leg, in rao."),
+        min_value_rao: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Smallest leg, in rao. Without netuid, coldkey, hotkey or validator, it needs a date_from within the last 90 days."),
         max_value_rao: z.number().int().min(0).optional().describe("Largest leg, in rao."),
         page: page("Page, from 1; a page may start at most 10,000 rows deep, and before reads on past it."),
         page_size: pageSize(200, "Rows per page, 25 here by default, 200 at most."),
