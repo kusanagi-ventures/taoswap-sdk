@@ -316,9 +316,18 @@ describe("prepare_trade's call", () => {
     const unstake = callOf(await session.call("prepare_trade", { sell: 0, buy: "tao", amount: 5, hotkey: validator }));
     assert.deepEqual(unstake?.args, { hotkey: validator, netuid: 0, amount_unstaked: "5000000000" });
     assert.equal(unstake?.method, "remove_stake");
-    const swap = await session.call("prepare_trade", { sell: 0, buy: 64, amount: 5, hotkey: validator });
-    assert.equal(callOf(swap), undefined);
-    assert.match(textOf(swap), /No call to sign here: a swap with root on one side has no price-limited call/);
+    for (const [sell, buy, link] of [
+      [0, 64, "sell=root&buy=64"],
+      [64, 0, "sell=64&buy=root"],
+    ] as const) {
+      const swap = await session.call("prepare_trade", { sell, buy, amount: 5, hotkey: validator });
+      assert.equal(callOf(swap), undefined);
+      assert.match(
+        textOf(swap),
+        /\nNo call to sign here: this tool makes a swap with root on one side as two trades by choice, though the chain takes a price limit there: use the link, or unstake to free TAO, then stake, which costs a second transaction fee and leaves the amount in free TAO in between\.$/,
+      );
+      assert.ok(structured(swap).url.includes(link), "the link is prepared all the same");
+    }
     await session.close();
   });
 

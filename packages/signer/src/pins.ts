@@ -195,7 +195,7 @@ function account(bytes: Uint8Array): Uint8Array {
   return bytes;
 }
 
-/** A subnet with a pool: root trades one for one and takes no price limit. */
+/** A subnet with a pool: root trades one for one with free TAO, and this signer makes a swap with root as two trades. */
 function pool(netuid: number): Uint8Array {
   if (!Number.isInteger(netuid) || netuid < 1 || netuid > 0xffff)
     throw new RangeError("a price-limited call needs a subnet from 1 to 65535");
