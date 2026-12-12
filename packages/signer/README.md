@@ -58,14 +58,14 @@ These commands read the same `TAOSWAP_SIGNER_HOME`, `TAOSWAP_SIGNER_PASSWORD` an
 
 Its answer carries a `status`:
 
-| Status      | Meaning                                                                                                                                                                       |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dry_run`   | Nothing was signed: the policy was checked and the trade priced                                                                                                               |
-| `included`  | The trade is in a block, with what moved (`StakeAdded`, `StakeRemoved`) and a link to the transaction                                                                         |
-| `failed`    | The transaction entered a block and its call failed, for instance because the price moved past the limit before inclusion: nothing was traded, and the fee was paid           |
-| `refused`   | The node refused the transaction before any block: nothing moved, no fee                                                                                                      |
-| `submitted` | Sent and not seen in a block yet; `error` holds what the node answered when it did not confirm it. `get_wallet` settles it, and no other trade is signed before it is settled |
-| `expired`   | In the recent trades of `get_wallet`: the trade never entered a block within its lifetime                                                                                     |
+| Status      | Meaning                                                                                                                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dry_run`   | Nothing was signed: the policy was checked and the trade priced                                                                                                                                   |
+| `included`  | The trade is in a block, with what moved (`StakeAdded`, `StakeRemoved`) and a link to the transaction                                                                                             |
+| `failed`    | The transaction entered a block and its call failed, for instance because the price moved past the limit before inclusion: nothing was traded, and the fee was paid                               |
+| `refused`   | The node refused the transaction before any block: nothing moved, no fee                                                                                                                          |
+| `submitted` | Sent and not seen in a block yet; `error` holds what the node answered when it did not confirm it. `get_wallet` settles it, and no other trade is signed before it is settled                     |
+| `expired`   | In the recent trades of `get_wallet`: the trade never entered a block within its lifetime, or its node had not reached the block it was signed at an hour later, and what became of it is unknown |
 
 Whatever became of it, a trade that was sent counts in the day's cap for 24 hours: that it did not land is the node's word alone.
 
