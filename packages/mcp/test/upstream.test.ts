@@ -61,10 +61,8 @@ describe("upstream", () => {
     }
   });
 
-  it("keeps only successful JSON answers, never a 429 or an error", async () => {
+  it("keeps only successful JSON answers, never an error", async () => {
     const answers: Record<string, () => Response> = {
-      "/limited/": () =>
-        new Response('{"code":"RATE_LIMITED"}', { status: 429, headers: { "content-type": "application/json", "retry-after": "1" } }),
       "/failed/": () => json({ code: "INTERNAL_ERROR" }, 500),
       "/missing/": () => json({ code: "RESOURCE_NOT_FOUND" }, 404),
       "/page/": () => new Response("<html></html>", { headers: { "content-type": "text/html" } }),
@@ -82,8 +80,95 @@ describe("upstream", () => {
       api.calls.filter((path) => path === "/good/"),
       ["/good/"],
     );
-    assert.equal(api.calls.length, 11);
-    assert.equal((await api.get("/limited/")).headers.get("retry-after"), "1");
+    assert.equal(api.calls.length, 9);
+  });
+
+  const limited = (seconds: number) => new Response("{}", { status: 429, headers: { "retry-after": String(seconds) } });
+  const wasLimited = (status: number, retryAfter: number) => (error: unknown) => {
+    assert.ok(error instanceof TaoswapError);
+    assert.deepEqual([error.status, error.code, error.retryAfter], [status, "RATE_LIMITED", retryAfter]);
+    return true;
+  };
+
+  it("waits out a 429 and asks once more, every new request waiting with it while the answers kept are served", async () => {
+    let refusals = 1;
+    const api = harness({}, () => (api.calls.length > 1 && refusals-- > 0 ? limited(1) : json({ ok: true })));
+    await api.get("/kept/");
+    const started = performance.now();
+    const refused = api.get("/refused/");
+    await until(() => refusals === 0);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const waiting = api.get("/waiting/");
+    assert.deepEqual(await (await api.get("/kept/")).json(), { ok: true });
+    assert.deepEqual(api.calls, ["/kept/", "/refused/"]);
+    for (const reply of await Promise.all([refused, waiting])) assert.deepEqual(await reply.json(), { ok: true });
+    assert.ok(performance.now() - started >= 990);
+    assert.deepEqual(api.calls.slice(2).sort(), ["/refused/", "/waiting/"]);
+  });
+
+  it("fails at once, and sends nothing, while a 429 asks for a longer wait than it makes, the answers kept still served", async () => {
+    const api = harness({}, () => (api.calls.length > 1 ? limited(60) : json({ ok: true })));
+    await api.get("/kept/");
+    await assert.rejects(api.get("/refused/"), wasLimited(429, 60));
+    await assert.rejects(api.get("/other/"), wasLimited(0, 60));
+    assert.deepEqual(await (await api.get("/kept/")).json(), { ok: true });
+    assert.deepEqual(api.calls, ["/kept/", "/refused/"]);
+  });
+
+  it("fails the requests already waiting, and each new one, at once when a long wait is asked, whatever its pace", async () => {
+    const api = harness({ requestsPerSecond: 1, maxInFlight: 1 }, () => limited(60));
+    api.hold();
+    const refused = assert.rejects(api.get("/refused/"), wasLimited(429, 60));
+    await until(() => api.calls.length === 1);
+    const waiting = ["/a/", "/b/", "/c/"].map((path) => assert.rejects(api.get(path), wasLimited(0, 60)));
+    const started = performance.now();
+    api.release();
+    await Promise.all([refused, ...waiting]);
+    for (const path of ["/d/", "/e/"]) await assert.rejects(api.get(path), wasLimited(0, 60));
+    assert.ok(performance.now() - started < 900);
+    assert.equal(api.upstream.queued, 0);
+    assert.deepEqual(api.calls, ["/refused/"]);
+  });
+
+  it("waits out the longer hold that another request's 429 sets meanwhile", async () => {
+    const sent: number[] = [];
+    const started = performance.now();
+    const upstream = new Upstream({
+      requestsPerSecond: 1000,
+      fetch: async (request) => {
+        sent.push(performance.now() - started);
+        if (sent.length > 2) return json({ ok: true });
+        // Both are in flight when the first is refused.
+        await new Promise((resolve) => setTimeout(resolve, request.url.endsWith("/late/") ? 500 : 50));
+        return limited(1);
+      },
+    });
+    const replies = await Promise.all(["/first/", "/late/"].map((path) => upstream.fetch(new Request(`${API}${path}`))));
+    for (const reply of replies) assert.equal(reply.status, 200);
+    assert.ok((sent[2] ?? 0) >= 1490, `sent again after ${sent[2]} ms`);
+  });
+
+  it("holds for an hour at most, whatever the header says, and for a second when it names no number", async () => {
+    const cases: [string, number][] = [
+      ["Infinity", 3600],
+      ["1e999", 3600],
+      ["soon", 1],
+      ["-5", 1],
+    ];
+    await Promise.all(
+      cases.map(([header, seconds]) => {
+        const upstream = new Upstream({ fetch: async () => new Response("{}", { status: 429, headers: { "retry-after": header } }) });
+        return assert.rejects(upstream.fetch(new Request(`${API}/v2/subnets/`)), wasLimited(429, seconds), header);
+      }),
+    );
+  });
+
+  it("rejects an answer cut while it arrives as fetch rejects a failed request, for the client to try again", async () => {
+    const cut = new TypeError("terminated");
+    const upstream = new Upstream({
+      fetch: async () => new Response(new ReadableStream({ start: (controller) => controller.error(cut) })),
+    });
+    await assert.rejects(upstream.fetch(new Request(`${API}/v2/subnets/`)), { name: "TypeError", message: "fetch failed", cause: cut });
   });
 
   it("joins identical requests in flight into one, whatever the order of their query", async () => {
