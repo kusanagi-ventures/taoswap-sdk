@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -29,7 +29,16 @@ export const fixtureBlocks = (
   JSON.parse(readFileSync(new URL("./fixtures/blocks.json", import.meta.url), "utf8")) as { blocks: FixtureBlock[] }
 ).blocks;
 
-export const tempHome = () => mkdtempSync(join(tmpdir(), "taoswap-signer-"));
+const homes: string[] = [];
+process.on("exit", () => {
+  for (const home of homes) rmSync(home, { recursive: true, force: true });
+});
+/** A signer's folder of its own, gone when the test file ends. */
+export function tempHome(): string {
+  const home = mkdtempSync(join(tmpdir(), "taoswap-signer-"));
+  homes.push(home);
+  return home;
+}
 
 /** The public development phrase of Substrate, and its address: never a real wallet. */
 export const DEV_PHRASE = "bottom drive obey lake curtain smoke basket hold race lonely fit walk";
@@ -111,6 +120,10 @@ export class FakeNode {
   readonly submitted: string[] = [];
   /** What the node says of a submitted transaction; undefined accepts it and `include` then puts it in a block. */
   verdict: (transaction: string) => Verdict = () => undefined;
+  /** Blocks the chain gains at each runtime call, as a market that moves while a trade is priced. */
+  pace = 0;
+  /** Blocks the node names and does not hold, as one behind the others of its endpoint. */
+  readonly unknown = new Set<string>();
   /** The events of an accepted transaction, at index 1 of the next block; undefined leaves it out of every block. */
   include: ((transaction: string) => Uint8Array[]) | undefined = () => [event.record(1, event.success())];
 
@@ -133,7 +146,8 @@ export class FakeNode {
   private answer(method: string, params: unknown[]): unknown {
     switch (method) {
       case "chain_getBlockHash":
-        return params[0] === 0 ? this.genesis : Number(params[0]) <= this.best ? blockHash(Number(params[0])) : null;
+        if (params[0] === 0) return this.genesis;
+        return Number(params[0] ?? this.best) <= this.best ? blockHash(Number(params[0] ?? this.best)) : null;
       case "state_getRuntimeVersion":
         return { specVersion: this.specVersion, transactionVersion: this.transactionVersion };
       case "state_getStorageHash":
@@ -164,6 +178,9 @@ export class FakeNode {
       case "state_getStorage":
         return this.storage(String(params[0]), params[1]);
       case "state_call":
+        this.best += this.pace;
+        if (this.unknown.has(String(params[2])))
+          return { rpcError: { code: 4003, message: `Client error: UnknownBlock: State already discarded for ${params[2]}` } };
         return this.runtimeApi(String(params[0]), fromHex(String(params[1])));
       default:
         return { rpcError: { code: -32601, message: `Method not found: ${method}` } };

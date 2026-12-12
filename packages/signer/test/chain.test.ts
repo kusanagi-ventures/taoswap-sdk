@@ -111,6 +111,8 @@ describe("the JSON-RPC client", () => {
 });
 
 describe("the chain", () => {
+  const at = blockHash(1002);
+
   it("refuses a node that serves another chain than the one asked for", async () => {
     const node = new FakeNode();
     node.genesis = NETWORKS.testnet.genesisHash;
@@ -124,7 +126,7 @@ describe("the chain", () => {
     const first = await chain.runtime();
     assert.equal(first.specVersion, 498);
     await chain.runtime();
-    await chain.price(64);
+    await chain.price(64, at);
     assert.deepEqual([node.metadataRequests, node.count("state_getRuntimeVersion"), node.count("chain_getBlockHash")], [1, 1, 1]);
     chain.forgetRuntime();
     await chain.runtime();
@@ -142,12 +144,12 @@ describe("the chain", () => {
   it("reads the version, the code and the metadata at one block, so none can come from another runtime", async () => {
     const node = new FakeNode();
     await node.chain().runtime();
-    const at = blockHash(node.finalized);
+    const final = blockHash(node.finalized);
     const read = (method: string, name?: string) =>
       node.calls.find((call) => call.method === method && (name === undefined || call.params[0] === name))?.params;
-    assert.deepEqual(read("state_getRuntimeVersion"), [at]);
-    assert.deepEqual(read("state_getStorageHash"), ["0x3a636f6465", at]);
-    assert.deepEqual(read("state_call", "Metadata_metadata_at_version"), ["Metadata_metadata_at_version", "0x0f000000", at]);
+    assert.deepEqual(read("state_getRuntimeVersion"), [final]);
+    assert.deepEqual(read("state_getStorageHash"), ["0x3a636f6465", final]);
+    assert.deepEqual(read("state_call", "Metadata_metadata_at_version"), ["Metadata_metadata_at_version", "0x0f000000", final]);
   });
 
   it("trusts no runtime once one fails its checks, and none of another transaction version", async () => {
@@ -159,7 +161,7 @@ describe("the chain", () => {
     chain.forgetRuntime();
     await assert.rejects(chain.runtime(), RangeError);
     await assert.rejects(chain.runtime(), RangeError, "the runtime before it is not served in its place");
-    await assert.rejects(chain.price(64), RangeError);
+    await assert.rejects(chain.price(64, at), RangeError);
     node.metadataAnswer = metadataAnswer;
     assert.equal((await chain.runtime()).specVersion, 499);
 
@@ -191,9 +193,9 @@ describe("the chain", () => {
     const chain = node.chain();
     assert.equal(await chain.free(DEV_ADDRESS), 2_500_000_000n);
     assert.equal(await chain.free(OTHER), 0n, "an account the chain never saw holds nothing");
-    assert.equal(await chain.price(64), 68_039_032n);
-    assert.deepEqual(await chain.simulateStake(64, 1_000_000_000n), { tao: 999_500_000n, alpha: 14_690_097_295n });
-    assert.deepEqual(await chain.simulateUnstake(64, 1_000_000_000n), { tao: 68_005_012n, alpha: 999_500_000n });
+    assert.equal(await chain.price(64, at), 68_039_032n);
+    assert.deepEqual(await chain.simulateStake(64, 1_000_000_000n, at), { tao: 999_500_000n, alpha: 14_690_097_295n });
+    assert.deepEqual(await chain.simulateUnstake(64, 1_000_000_000n, at), { tao: 68_005_012n, alpha: 999_500_000n });
     assert.deepEqual(await chain.positions(DEV_ADDRESS), [
       { hotkey: VALIDATOR, netuid: 64, stake: 12_000_000_000n },
       { hotkey: OTHER, netuid: 0, stake: 2n ** 40n },
@@ -205,7 +207,7 @@ describe("the chain", () => {
     ]);
     assert.deepEqual(await chain.proxies(DEV_ADDRESS), []);
     assert.deepEqual(await chain.finalizedHead(), { number: 1000, hash: blockHash(1000) });
-    assert.equal(await chain.bestNumber(), 1002);
+    assert.deepEqual([await chain.bestNumber(), await chain.bestHash()], [1002, at]);
     assert.equal(await chain.nonce(DEV_ADDRESS), 5);
   });
 

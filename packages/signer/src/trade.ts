@@ -1,5 +1,15 @@
 /** A trade from the request to its outcome: the policy's checks, the one pinned call, the signature, the journal. */
-import { type Chain, lastBlock, NETWORKS, type Outcome, type Position, RpcError, refusalText, type Simulation } from "./chain.ts";
+import {
+  type Chain,
+  lastBlock,
+  NETWORKS,
+  type Outcome,
+  type Position,
+  RpcError,
+  refusalText,
+  type Simulation,
+  UnknownBlock,
+} from "./chain.ts";
 import { signTransaction } from "./extrinsic.ts";
 import { decodeAddress } from "./hash.ts";
 import { confirmCall, encodeCall, RuntimeMismatch, type TradeCall, throughStakingProxy } from "./pins.ts";
@@ -167,7 +177,7 @@ async function measure(simulate: () => Promise<Simulation>): Promise<Simulation>
   try {
     return await simulate();
   } catch (caught) {
-    if (caught instanceof RuntimeMismatch) throw caught;
+    if (caught instanceof RuntimeMismatch || caught instanceof UnknownBlock) throw caught;
     throw new Refused(UNMEASURED);
   }
 }
@@ -184,12 +194,19 @@ function slope(first: Simulation, second: Simulation): bigint {
  * Where a stake of `amount` takes the pool's price, by the runtime's own swap. The chain fails a trade whose price ends past
  * its limit and keeps the fee, so the signer measures it first.
  */
-async function priceAfterStake(chain: Chain, netuid: number, amount: bigint, simulated: Simulation): Promise<bigint> {
-  return slope(simulated, await measure(() => chain.simulateStake(netuid, amount + stepPast(amount, RAO))));
+async function priceAfterStake(chain: Chain, at: string, netuid: number, amount: bigint, simulated: Simulation): Promise<bigint> {
+  return slope(simulated, await measure(() => chain.simulateStake(netuid, amount + stepPast(amount, RAO), at)));
 }
 
-async function priceAfterUnstake(chain: Chain, netuid: number, amount: bigint, price: bigint, simulated: Simulation): Promise<bigint> {
-  return slope(simulated, await measure(() => chain.simulateUnstake(netuid, amount + stepPast(amount, price))));
+async function priceAfterUnstake(
+  chain: Chain,
+  at: string,
+  netuid: number,
+  amount: bigint,
+  price: bigint,
+  simulated: Simulation,
+): Promise<bigint> {
+  return slope(simulated, await measure(() => chain.simulateUnstake(netuid, amount + stepPast(amount, price), at)));
 }
 
 /** How far `to` sits from `from`, in percent with three decimals. */
@@ -218,7 +235,18 @@ function positionSold(positions: Position[], netuid: number, hotkey: string | un
   return only;
 }
 
-async function plan(chain: Chain, policy: Policy, request: TradeRequest, account: string, tolerancePercent: number): Promise<Plan> {
+/**
+ * A trade and its figures, all read at the block `at`: the two simulations differ by a thousandth, so a market move between them
+ * would pass for the trade's.
+ */
+async function plan(
+  chain: Chain,
+  policy: Policy,
+  request: TradeRequest,
+  account: string,
+  tolerancePercent: number,
+  at: string,
+): Promise<Plan> {
   const sell = netuidOf(request.sell, "sell");
   const buy = netuidOf(request.buy, "buy");
   if (sell === buy) throw new Refused("sell and buy are the same: a trade needs two different assets");
@@ -228,7 +256,7 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
   const bps = toleranceBps(tolerancePercent);
   const whole = request.amount === "all";
   const priced = async (netuid: number) => {
-    const price = await chain.price(netuid);
+    const price = await chain.price(netuid, at);
     if (price <= 0n) throw new Refused(`Subnet ${netuid} has no pool price, so no limit can bound the trade.`);
     return price;
   };
@@ -276,8 +304,8 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
       };
     const price = await priced(buy);
     const limit = ceiling(price);
-    const simulated = await measure(() => chain.simulateStake(buy, amount));
-    const after = await priceAfterStake(chain, buy, amount, simulated);
+    const simulated = await measure(() => chain.simulateStake(buy, amount, at));
+    const after = await priceAfterStake(chain, at, buy, amount, simulated);
     return {
       kind: "stake",
       hotkey,
@@ -290,7 +318,7 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
     };
   }
 
-  const position = positionSold(await chain.positions(account), sell, request.hotkey, account);
+  const position = positionSold(await chain.positions(account, at), sell, request.hotkey, account);
   const amount = whole ? position.stake : toRao(request.amount);
   if (amount > position.stake)
     throw new Refused(
@@ -311,8 +339,8 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
       };
     const price = await priced(sell);
     const limit = floor(price);
-    const simulated = await measure(() => chain.simulateUnstake(sell, amount));
-    const after = await priceAfterUnstake(chain, sell, amount, price, simulated);
+    const simulated = await measure(() => chain.simulateUnstake(sell, amount, at));
+    const after = await priceAfterUnstake(chain, at, sell, amount, price, simulated);
     return {
       kind: "unstake",
       hotkey: position.hotkey,
@@ -332,10 +360,10 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
   const [from, to] = [await priced(sell), await priced(buy)];
   const ratio = (from * RAO) / to;
   const limit = floor(ratio);
-  const sold = await measure(() => chain.simulateUnstake(sell, amount));
-  const bought = await measure(() => chain.simulateStake(buy, sold.tao));
-  const fromAfter = await priceAfterUnstake(chain, sell, amount, from, sold);
-  const toAfter = await priceAfterStake(chain, buy, sold.tao, bought);
+  const sold = await measure(() => chain.simulateUnstake(sell, amount, at));
+  const bought = await measure(() => chain.simulateStake(buy, sold.tao, at));
+  const fromAfter = await priceAfterUnstake(chain, at, sell, amount, from, sold);
+  const toAfter = await priceAfterStake(chain, at, buy, sold.tao, bought);
   const after = (fromAfter * RAO) / toAfter;
   return {
     kind: "swap",
@@ -346,6 +374,18 @@ async function plan(chain: Chain, policy: Policy, request: TradeRequest, account
     expected: { receive: bought.alpha, unit: unitOf(buy) },
     taoValue: worth(amount, from, sold),
   };
+}
+
+/** Reads a plan at the newest block, and again at a newer one when a node behind the others does not hold it yet. */
+async function atBest(chain: Chain, sleep: (ms: number) => Promise<void>, read: (at: string) => Promise<Plan>): Promise<Plan> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read(await chain.bestHash());
+    } catch (caught) {
+      if (!(caught instanceof UnknownBlock) || attempt === 3) throw caught;
+      await sleep(2000);
+    }
+  }
 }
 
 /** `entry` with what became of it in a block, without what the node first said of it. */
@@ -476,7 +516,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
         `${account} has not granted this wallet a Staking proxy. Its owner grants one with Proxy.add_proxy(${signer.address}, Staking, 0), such as btcli proxy add --delegate ${signer.address} --proxy-type Staking --delay 0.`,
       );
   }
-  const planned = await plan(chain, policy, request, account, tolerance);
+  const planned = await atBest(chain, sleep, (at) => plan(chain, policy, request, account, tolerance, at));
 
   const entries = readJournal(home, network);
   const spent = spentLastDay(entries, now());
@@ -547,7 +587,8 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   };
   if (request.dryRun) return result;
 
-  if ((await chain.free(signer.address)) === 0n)
+  // A stake of the wallet's own TAO has just shown that it holds some.
+  if ((viaProxy || planned.spends === undefined) && (await chain.free(signer.address)) === 0n)
     throw new Refused(`The wallet ${signer.address} holds no TAO to pay the transaction fee: the user funds it first.`);
 
   const birth = await chain.finalizedHead();
@@ -622,6 +663,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   }
 
   const until = Date.now() + (deps.watchMs ?? 45_000);
+  const searchedBlocks = new Set<string>();
   let next = birth.number + 1;
   while (Date.now() < until) {
     const best = await chain.bestNumber().catch(() => undefined);
@@ -629,7 +671,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
     const searched =
       best === undefined
         ? undefined
-        : await chain.find(signed.bytes, next, Math.min(best, lastBlock(birth.number))).then(
+        : await chain.find(signed.bytes, next, Math.min(best, lastBlock(birth.number)), searchedBlocks).then(
             (place) => ({ place }),
             () => undefined,
           );
