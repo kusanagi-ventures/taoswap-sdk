@@ -170,15 +170,20 @@ describe("the policy", () => {
     assert.equal(node.count("author_submitExtrinsic"), 2);
   });
 
-  it("stops every trade at a cap of 0, one worth nothing by the node's word included", async () => {
-    for (const cap of ["max_tao_per_trade", "max_tao_per_day"] as const) {
-      const { node, address, trade } = setup({ [cap]: 0 });
+  it("stops every trade at a cap of 0, or one that rounds to it, a trade worth nothing by the node's word included", async () => {
+    for (const [cap, set] of [
+      ["max_tao_per_trade", 0],
+      ["max_tao_per_day", 0],
+      ["max_tao_per_trade", 1e-10],
+      ["max_tao_per_day", 1e-10],
+    ] as const) {
+      const { node, address, trade } = setup({ [cap]: set });
       node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 0, stake: 0n }]);
       for (const request of [
         { sell: "tao", buy: 64, amount: "0.5" },
         { sell: 64, buy: "tao", amount: "all" },
       ] as const)
-        assert.match(await refusal(trade(request)), new RegExp(`^The policy's ${cap} is 0, so no trade is signed`));
+        assert.match(await refusal(trade(request)), new RegExp(`^The policy's ${cap} is ${set}, so no trade is signed`));
       assert.deepEqual(node.calls, []);
     }
   });
@@ -413,7 +418,10 @@ describe("a trade too large for its pool", () => {
     assert.equal((await executeTrade({ ...deps, sleep }, stake)).status, "dry_run");
     assert.equal(node.best, 1004);
     node.unknown.add(blockHash(1004));
+    node.calls.length = 0;
     await assert.rejects(executeTrade(deps, stake), /^RpcError: node\.test does not hold the newest block it named: nothing is signed/);
+    const named = node.calls.filter(({ method, params }) => method === "chain_getBlockHash" && params.length === 0);
+    assert.equal(named.length, 3);
   });
 
   it("is not signed when the node cannot simulate it, since its own price impact is then unknown", async () => {

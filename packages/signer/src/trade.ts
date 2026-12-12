@@ -491,6 +491,9 @@ export function executeTrade(deps: TradeDeps, request: TradeRequest): Promise<Tr
   return next;
 }
 
+/** A cap of the policy, in rao. */
+const capOf = (tao: number) => BigInt(Math.round(tao * 1e9));
+
 async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult> {
   const { chain, home } = deps;
   const now = deps.now ?? (() => new Date());
@@ -498,10 +501,12 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   const network = chain.network;
   if (walletAddress(home) === undefined) throw new Refused("No wallet yet: call create_wallet first.");
   const policy = loadPolicy(home, network);
-  // What a trade counts for comes from the node and can round to nothing: a cap of 0 is the user's stop, whatever it counts.
+  // What a trade counts for comes from the node and can round to nothing: a cap under a rao is the user's stop, whatever it counts.
   for (const name of ["max_tao_per_trade", "max_tao_per_day"] as const)
-    if (policy[name] === 0)
-      throw new Refused(`The policy's ${name} is 0, so no trade is signed. Only the user raises it, in ${policyFile(home, network)}.`);
+    if (capOf(policy[name]) === 0n)
+      throw new Refused(
+        `The policy's ${name} is ${policy[name]}, so no trade is signed. Only the user raises it, in ${policyFile(home, network)}.`,
+      );
   const tolerance = request.tolerancePercent ?? policy.max_tolerance_percent;
   if (!(tolerance >= 0.01) || tolerance > policy.max_tolerance_percent)
     throw new Refused(`tolerance_percent must be from 0.01 to ${policy.max_tolerance_percent}, the policy's max_tolerance_percent.`);
@@ -524,18 +529,17 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
 
   const entries = readJournal(home, network);
   const spent = spentLastDay(entries, now());
-  const cap = (tao: number) => BigInt(Math.round(tao * 1e9));
   const caps = {
     max_tao_per_trade: policy.max_tao_per_trade,
     max_tao_per_day: policy.max_tao_per_day,
     spent_tao_24h: fromRao(spent),
     policy_file: policyFile(home, network),
   };
-  if (planned.taoValue > cap(policy.max_tao_per_trade))
+  if (planned.taoValue > capOf(policy.max_tao_per_trade))
     throw new Refused(
       `This trade is worth ${fromRao(planned.taoValue)} TAO, above the policy's max_tao_per_trade of ${policy.max_tao_per_trade}. Only the user raises it, in ${caps.policy_file}.`,
     );
-  if (spent + planned.taoValue > cap(policy.max_tao_per_day))
+  if (spent + planned.taoValue > capOf(policy.max_tao_per_day))
     throw new Refused(
       `This trade is worth ${fromRao(planned.taoValue)} TAO and the last 24 hours already hold ${fromRao(spent)}, above the policy's max_tao_per_day of ${policy.max_tao_per_day}. Only the user raises it, in ${caps.policy_file}.`,
     );
@@ -625,7 +629,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   const others = readJournal(home, network).filter((other) => other.hash !== entry.hash);
   if (
     others.some((other) => other.status === "submitted") ||
-    spentLastDay(others, now()) + planned.taoValue > cap(policy.max_tao_per_day)
+    spentLastDay(others, now()) + planned.taoValue > capOf(policy.max_tao_per_day)
   ) {
     appendJournal(home, network, {
       ...entry,
