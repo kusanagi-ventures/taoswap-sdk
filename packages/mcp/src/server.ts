@@ -216,9 +216,9 @@ async function answer(
 }
 
 /**
- * `handler` given a call's arguments and the signal that its client gave up, which stops what it asked of the API: a client that
- * left would otherwise keep its requests waiting there, beyond the number it may have at once. Each call is counted and timed
- * under `tool`, on a server that counts them.
+ * `handler` given a call's arguments and the signal that nobody waits for it any more, its client gone or its time up, which stops
+ * what it asked of the API: a client that left would otherwise keep its requests waiting there, beyond the number it may have at
+ * once. Each call is counted and timed under `tool`, on a server that counts them.
  */
 function observed<A>(metrics: Metrics | undefined, tool: string, handler: (args: A, signal: AbortSignal) => Promise<CallToolResult>) {
   metrics?.tool(tool);

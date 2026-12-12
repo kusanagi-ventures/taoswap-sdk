@@ -99,7 +99,7 @@ export class Metrics {
   );
   readonly #toolCalls = new Family(
     "taoswap_mcp_tool_calls_total",
-    "Tool calls, by tool and outcome: ok, error (an answer flagged as an error), cancelled (its client gave up) or failed (the call threw).",
+    "Tool calls, by tool and outcome: ok, error (an answer flagged as an error), cancelled (cut before its end, by its client or by the timeout) or failed (the call threw).",
     "counter",
   );
   readonly #asked = new Family(
