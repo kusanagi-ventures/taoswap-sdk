@@ -1,8 +1,11 @@
-# Changes to the workflows, the schema copy, the dependency manifests and lockfiles, and the scripts that check them need a maintainer's review.
+# Changes to the workflows, the schema copy, the dependency manifests and lockfiles, the scripts that check them, the image and the package that
+# holds a key need a maintainer's review.
 /.github/ @kusanagi-ventures/maintainers
 /openapi/ @kusanagi-ventures/maintainers
 /scripts/ @kusanagi-ventures/maintainers
 /packages/mcp/scripts/ @kusanagi-ventures/maintainers
+/packages/signer/ @kusanagi-ventures/maintainers
+/Dockerfile @kusanagi-ventures/maintainers
 /.npmrc @kusanagi-ventures/maintainers
 package.json @kusanagi-ventures/maintainers
 /package-lock.json @kusanagi-ventures/maintainers

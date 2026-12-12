@@ -1,7 +1,7 @@
 {
   "name": "taoswap-sdk",
   "private": true,
-  "description": "Public toolkit for Taoswap's free Bittensor data API: a JavaScript client, an MCP server and a Python client.",
+  "description": "Public toolkit for Taoswap's free Bittensor data API: JavaScript and Python clients, an MCP server, and a local MCP server that signs stake trades.",
   "license": "MIT",
   "type": "module",
   "workspaces": [
