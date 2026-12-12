@@ -3,7 +3,7 @@ import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { Chain, NETWORKS, type NetworkId } from "./chain.ts";
 import { RuntimeMismatch } from "./pins.ts";
-import { Rpc, RpcError, type RpcOptions } from "./rpc.ts";
+import { oneLine, Rpc, RpcError, type RpcOptions } from "./rpc.ts";
 import {
   createWallet,
   loadPolicy,
@@ -56,7 +56,7 @@ function structured(value: object, text: string): CallToolResult {
 function failed(caught: unknown, then = ""): CallToolResult {
   const known = caught instanceof Refused || caught instanceof RuntimeMismatch || caught instanceof RpcError;
   const message = caught instanceof Error ? caught.message : String(caught);
-  return { content: [{ type: "text", text: known ? message : `Failed: ${message}${then}` }], isError: true };
+  return { content: [{ type: "text", text: known ? message : `Failed: ${oneLine(message)}${then}` }], isError: true };
 }
 
 /** A server free of any transport. It is served over stdio alone: a wallet does not belong behind a network port. */

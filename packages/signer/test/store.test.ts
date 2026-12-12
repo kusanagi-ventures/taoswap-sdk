@@ -20,6 +20,7 @@ import {
   walletAddress,
   writeDefaultPolicy,
 } from "../src/store.ts";
+import { VERSION } from "../src/version.ts";
 import { DEV_ADDRESS, DEV_PHRASE, OTHER, tempHome } from "./helpers.ts";
 
 const posix = process.platform !== "win32";
@@ -111,6 +112,18 @@ describe("the wallet file", () => {
     chmodSync(policyFile(home, "finney"), 0o666);
     assert.throws(() => loadPolicy(home, "finney"), /policy-finney\.json can be written by other accounts/);
   });
+
+  it("sits in a folder no other account of the machine owns", { skip: !posix || process.getuid?.() === 0 }, (t) => {
+    const home = tempHome();
+    writeDefaultPolicy(home, "finney");
+    writeFileSync(join(home, "journal-finney.jsonl"), "", { mode: 0o600 });
+    t.mock.method(process as Required<NodeJS.Process>, "getuid", () => 12_345);
+    for (const read of [loadPolicy, readJournal])
+      assert.throws(
+        () => read(home, "finney"),
+        /belongs to another account of this machine, user \d+, and this server runs as user 12345: run chown 12345 on it/,
+      );
+  });
 });
 
 describe("the policy file", () => {
@@ -147,7 +160,7 @@ describe("the policy file", () => {
           caught instanceof Refused &&
           caught.message.includes(`policy-${network}.json is missing, and nothing is signed without it`) &&
           caught.message.includes(
-            `npx -y taoswap-signer@0.1.0 policy${network === "testnet" ? " --network testnet" : ""} in their own terminal`,
+            `npx -y taoswap-signer@${VERSION} policy${network === "testnet" ? " --network testnet" : ""} in their own terminal`,
           ),
       );
     assert.equal(existsSync(policyFile(home, "finney")), false);
