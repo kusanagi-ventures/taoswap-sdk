@@ -36,13 +36,14 @@ describe("check-manifest", () => {
     assert.equal(manifestProblems({ paths }, { operations }).length, 2, "nothing is left out without the list");
   });
 
-  it("reports an operation left out that a tool calls, or that is not stable", () => {
-    const paths = { "/things/": stable, "/loose/": { get: {} } };
-    const left_out = { "/things/": "No one asked.", "/loose/": "Not stable.", "/gone/": "Not there." };
+  it("reports an operation left out that a tool calls, that is not stable, or that has no reason", () => {
+    const paths = { "/things/": stable, "/loose/": { get: {} }, "/silent/": stable };
+    const left_out = { "/things/": "No one asked.", "/loose/": "Not stable.", "/gone/": "Not there.", "/silent/": "" };
     assert.deepEqual(manifestProblems({ paths }, { operations: { "/things/": users }, left_out }), [
       "GET /things/ is in both operations and left_out",
       "GET /loose/ is in left_out and is not a stable operation of the schema",
       "GET /gone/ is in left_out and is not a stable operation of the schema",
+      "GET /silent/ is in left_out without a reason",
     ]);
   });
 
