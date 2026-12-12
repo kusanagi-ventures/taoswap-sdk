@@ -356,6 +356,38 @@ describe("Streamable HTTP", () => {
     await http.close();
   });
 
+  it("drops what a client that hangs up still waits for at the API, whatever its protocol", async () => {
+    const metrics = new Metrics("0");
+    const http = await serve({ metrics }, { maxInFlight: 1 });
+    http.hold();
+    const running = post(http.port, subnetCall(1, 1), modern("tools/call", "get_subnet"));
+    await until(() => http.calls.length === 1);
+    const calls: [unknown, Record<string, string>][] = [
+      [subnetCall(2, 2), modern("tools/call", "get_subnet")],
+      [[legacyCall(3, 3), legacyCall(4, 4)], LEGACY],
+    ];
+    for (const [body, protocol] of calls) {
+      const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...protocol };
+      const leaving = httpRequest({ host: "127.0.0.1", port: http.port, method: "POST", path: "/mcp", headers, agent: false });
+      leaving.on("error", () => undefined);
+      leaving.end(JSON.stringify(body));
+      await until(() => http.upstream.queued === [body].flat().length);
+      leaving.destroy();
+      await until(() => http.upstream.queued === 0);
+    }
+    http.release();
+    assert.equal((await running).status, 200);
+    assert.equal(http.calls.length, 1);
+    const lines = metrics.render().split("\n");
+    for (const line of [
+      '{tool="get_subnet",outcome="cancelled"} 3',
+      '{tool="get_subnet",outcome="ok"} 1',
+      '{tool="get_subnet",outcome="error"} 0',
+    ])
+      assert.ok(lines.includes(`taoswap_mcp_tool_calls_total${line}`), line);
+    await http.close();
+  });
+
   it("gives none of its places to a request whose body has not arrived, and stops waiting for it", async () => {
     const http = await serve({ concurrent: 1, concurrentPerIp: 2, bodyTimeoutMs: 150 });
     const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", "content-length": "500" };

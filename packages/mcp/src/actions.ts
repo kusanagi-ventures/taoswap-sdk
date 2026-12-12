@@ -11,6 +11,8 @@ export class ActionRefused extends Error {
 
 export interface ActionContext {
   client: Taoswap;
+  /** Aborted once the caller gives up. */
+  signal: AbortSignal;
 }
 
 export interface Check {
@@ -102,10 +104,13 @@ async function refusingMissingSubnet<T>(netuid: number, url: string, read: () =>
   }
 }
 
-async function readSubnet(client: Taoswap, netuid: number): Promise<{ price: number | undefined; pool: Pool | undefined; check: Check }> {
+async function readSubnet(
+  { client, signal }: ActionContext,
+  netuid: number,
+): Promise<{ price: number | undefined; pool: Pool | undefined; check: Check }> {
   const url = client.url(`/v2/subnets/${netuid}/`, SUBNET_QUERY);
   const row = await refusingMissingSubnet(netuid, url, () =>
-    client.get("/v2/subnets/{netuid}/", { path: { netuid }, query: SUBNET_QUERY }),
+    client.get("/v2/subnets/{netuid}/", { path: { netuid }, query: SUBNET_QUERY, signal }),
   );
   const figures = [row.price, row.root_in_pool, row.alpha_in_pool].map((n) =>
     typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined,
@@ -115,10 +120,11 @@ async function readSubnet(client: Taoswap, netuid: number): Promise<{ price: num
   return { price, pool, check: { check: `subnet ${netuid} exists`, url } };
 }
 
-async function validates(client: Taoswap, netuid: number, hotkey: string): Promise<{ listed: boolean; url: string }> {
+async function validates({ client, signal }: ActionContext, netuid: number, hotkey: string): Promise<{ listed: boolean; url: string }> {
   const url = client.url(`/v2/subnets/${netuid}/validators/`, VALIDATOR_QUERY);
   const listed = await refusingMissingSubnet(netuid, url, async () => {
-    const rows = client.paginate("/v2/subnets/{netuid}/validators/", { path: { netuid }, query: VALIDATOR_QUERY }, { maxPages: 4 });
+    const init = { path: { netuid }, query: VALIDATOR_QUERY, signal };
+    const rows = client.paginate("/v2/subnets/{netuid}/validators/", init, { maxPages: 4 });
     for await (const row of rows) if (row.hotkey === hotkey) return true;
     return false;
   });
@@ -129,8 +135,13 @@ async function validates(client: Taoswap, netuid: number, hotkey: string): Promi
  * A stake's hotkey must be among the validators of the subnet bought. A position sold can outlive its validator's permit or
  * registration, and taoswap.org refuses a hotkey that holds none, so an unstake or a swap only reports one missing from the list.
  */
-async function checkValidator(client: Taoswap, netuid: number, hotkey: string, stake: boolean): Promise<{ check: Check; listed: boolean }> {
-  const { listed, url } = await validates(client, netuid, hotkey);
+async function checkValidator(
+  context: ActionContext,
+  netuid: number,
+  hotkey: string,
+  stake: boolean,
+): Promise<{ check: Check; listed: boolean }> {
+  const { listed, url } = await validates(context, netuid, hotkey);
   if (!listed && stake)
     throw new ActionRefused(
       `hotkey ${hotkey} is not a validator of subnet ${netuid} (GET ${url}). Ask the user for a validator listed there, or leave hotkey out to let the app pick. No link was prepared.`,
@@ -220,7 +231,7 @@ const prepareTrade: ActionTool = {
       note: z.string(),
     }),
   ),
-  async run(args, { client }) {
+  async run(args, context) {
     const { sell, buy, amount, hotkey, tolerance_percent } = args as {
       sell: "tao" | number;
       buy: "tao" | number;
@@ -236,11 +247,13 @@ const prepareTrade: ActionTool = {
     // The hotkey names the validator staked to on a stake, and the position sold otherwise.
     const hotkeyNetuid = type === "stake" ? buy : sell;
     const [subnets, validator, kept] = await Promise.all([
-      Promise.all(netuids.map((netuid) => readSubnet(client, netuid))),
-      hotkey === undefined || typeof hotkeyNetuid !== "number" ? undefined : checkValidator(client, hotkeyNetuid, hotkey, type === "stake"),
+      Promise.all(netuids.map((netuid) => readSubnet(context, netuid))),
+      hotkey === undefined || typeof hotkeyNetuid !== "number"
+        ? undefined
+        : checkValidator(context, hotkeyNetuid, hotkey, type === "stake"),
       // swap_stake_limit carries one hotkey: the call leaves the stake with it on the subnet bought, where it must validate too.
       hotkey !== undefined && typeof sell === "number" && typeof buy === "number" && sell > 0 && buy > 0
-        ? validates(client, buy, hotkey)
+        ? validates(context, buy, hotkey)
         : undefined,
     ]);
     const confirmed = [
@@ -374,7 +387,7 @@ const prepareLimitOrder: ActionTool = {
       note: z.string(),
     }),
   ),
-  async run(args, { client }) {
+  async run(args, context) {
     const { side, netuid, amount, price, expiry_days } = args as {
       side: "buy" | "sell";
       netuid: number;
@@ -388,7 +401,7 @@ const prepareLimitOrder: ActionTool = {
     const params = new URL(url).searchParams;
     const linkAmount = params.get("amount") ?? "";
     const linkPrice = params.get("price") ?? "";
-    const subnet = await readSubnet(client, netuid);
+    const subnet = await readSubnet(context, netuid);
     const current = subnet.price;
     const received = side === "buy" ? unitOf(netuid) : "TAO";
     const figures =

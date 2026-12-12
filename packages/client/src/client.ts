@@ -130,9 +130,13 @@ export class Taoswap {
   }
 
   /** Untyped GET of a concrete path such as `/v2/subnets/64/`, returning the body and the exact URL called. */
-  async request(path: string, query: Record<string, QueryValue> = {}): Promise<{ data: unknown; url: string }> {
+  async request(
+    path: string,
+    query: Record<string, QueryValue> = {},
+    { signal }: { signal?: AbortSignal | undefined } = {},
+  ): Promise<{ data: unknown; url: string }> {
     const url = this.url(path, query);
-    return { data: await this.#getJson(url), url };
+    return { data: await this.#getJson(url, signal), url };
   }
 
   /** The URL a request for a concrete path would call; a missing trailing slash is added, as every API route ends with one. */
