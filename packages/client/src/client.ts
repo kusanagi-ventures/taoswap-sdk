@@ -248,19 +248,22 @@ export class Taoswap {
 
   async #send(request: Request): Promise<Answer> {
     for (let attempt = 0; ; attempt++) {
+      request.signal.throwIfAborted();
       const heldMs = this.#pacer.pausedFor;
       // A Retry-After longer than this client waits: refuse here rather than spend the address's refusals.
       if (heldMs > this.#maxRetryWaitMs) throw held(heldMs, request.url);
       let answer: Answer;
       try {
-        answer = await this.#pacer.run(() => this.#receive(request), this.#maxRetryWaitMs);
+        answer = await this.#pacer.run(() => this.#receive(request), this.#maxRetryWaitMs, request.signal);
       } catch (error) {
+        // The caller's reason comes first, as it may be a timeout too.
+        request.signal.throwIfAborted();
         if (error instanceof PausedTooLong) throw held(error.pausedMs, request.url);
         if (isTimeout(error))
           throw new TaoswapError(0, "TIMEOUT", `no answer within ${this.#timeoutMs} ms`, null, request.url, { cause: error });
         if (!isNetworkFailure(error)) throw error;
         if (attempt >= this.#maxRetries) throw new TaoswapError(0, "NETWORK_ERROR", errorText(error), null, request.url, { cause: error });
-        await sleep(1000 * 2 ** attempt);
+        await sleep(1000 * 2 ** attempt, request.signal);
         continue;
       }
       const { response } = answer;
@@ -285,33 +288,35 @@ export class Taoswap {
       request.signal.throwIfAborted();
       const waitMs = this.#retryDelay(error, attempt);
       if (waitMs === undefined) throw error;
-      await sleep(waitMs);
+      await sleep(waitMs, request.signal);
     }
   }
 
   /** One request and the text it answers, read in the same turn: an answer still arriving counts as in flight. */
   async #receive(request: Request): Promise<Answer> {
-    const response = await this.#fetch(this.#prepare(request));
+    const timeout = AbortSignal.timeout(this.#timeoutMs);
+    const response = await this.#fetch(this.#prepare(request, timeout));
     if (!response.ok) return { response, text: "" };
     try {
       return { response, text: await response.text() };
     } catch (error) {
       // Runtimes end the body of an aborted request each with an error of their own.
       request.signal.throwIfAborted();
+      timeout.throwIfAborted();
       if (isTimeout(error) || (error as { name?: unknown } | null)?.name === "AbortError") throw error;
       // Each runtime words a connection cut here its own way: it is retried as the failure of a request.
       throw new TypeError("fetch failed", { cause: error });
     }
   }
 
-  #prepare(request: Request): Request {
+  #prepare(request: Request, timeout: AbortSignal): Request {
     const headers = new Headers(request.headers);
     if (this.#userAgent) headers.set("User-Agent", this.#userAgent);
     return new Request(request, {
       headers,
       // Following a redirect would let an answer from another host pass for the API's.
       redirect: "manual",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(this.#timeoutMs)]),
+      signal: AbortSignal.any([request.signal, timeout]),
     });
   }
 

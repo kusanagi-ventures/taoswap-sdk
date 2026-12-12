@@ -44,6 +44,30 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 
 const envelope = (code: string, message: string, detail: unknown = null) => ({ error: true, code, message, detail });
 
+/** Runs `stop` when the request aborts. Until then a timer stands for its socket: AbortSignal.timeout's own lets Node 22 exit. */
+function onAbort(request: Request, stop: () => void): void {
+  const socket = setTimeout(() => {}, 60_000);
+  request.signal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(socket);
+      stop();
+    },
+    { once: true },
+  );
+}
+
+const unanswered = (request: Request) =>
+  new Promise<Response>((_, reject) => {
+    onAbort(request, () => reject(request.signal.reason));
+  });
+
+/** An answer whose body stops arriving, and ends with `error` once the request aborts. */
+const stalled = (request: Request, error: () => unknown, status = 200) =>
+  new Response(new ReadableStream({ start: (controller) => onAbort(request, () => controller.error(error())) }), { status });
+
+const ofTheRuntime = () => new DOMException("BodyStreamBuffer was aborted", "AbortError");
+
 describe("Taoswap client", () => {
   it("builds the URL from the path template and the query, and names itself in the User-Agent", async () => {
     const { client, calls } = mock(() => json({ id: 64 }), { userAgent: "my-bot/1.0" });
@@ -225,27 +249,43 @@ describe("Taoswap client", () => {
   });
 
   it("turns a timeout into a TaoswapError, without retrying it", async () => {
-    const { client, calls } = mock(
-      (request) =>
-        new Promise((_, reject) => {
-          // A real request's socket keeps the process alive; AbortSignal.timeout's timer alone does not, and Node 22 ends the test.
-          const socket = setTimeout(() => {}, 60_000);
-          request.signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(socket);
-              reject(request.signal.reason);
-            },
-            { once: true },
-          );
-        }),
-      { timeoutMs: 50 },
-    );
-    const error = await client.request("/network-stats/").catch((e) => e);
-    assert.ok(error instanceof TaoswapError);
-    assert.equal(error.code, "TIMEOUT");
-    assert.equal((error.cause as Error).name, "TimeoutError");
-    assert.equal(calls.length, 1);
+    for (const handler of [unanswered, (request: Request) => stalled(request, ofTheRuntime)]) {
+      const { client, calls } = mock(handler, { timeoutMs: 50 });
+      const error = await client.request("/network-stats/").catch((e) => e);
+      assert.ok(error instanceof TaoswapError);
+      assert.equal(error.code, "TIMEOUT");
+      assert.equal((error.cause as Error).name, "TimeoutError");
+      assert.equal(calls.length, 1);
+    }
+  });
+
+  it("never takes a timeout of the caller's own for the client's", async () => {
+    const { client } = mock(unanswered);
+    const signal = AbortSignal.timeout(20);
+    assert.equal(await client.get("/network-stats/", { signal }).catch((e) => e), signal.reason);
+  });
+
+  it("ends the wait of an aborted request at once, and lets the next one start in its place", async () => {
+    const aborted = async (client: Taoswap, count = 1) => {
+      const leaving = new AbortController();
+      const left = Array.from({ length: count }, () => client.get("/network-stats/", { signal: leaving.signal }).catch((e) => e));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const reason = new Error("left the page");
+      leaving.abort(reason);
+      assert.deepEqual(new Set(await Promise.all(left)), new Set([reason]));
+    };
+    const started = clock.now();
+    let answering = false;
+    const { client: queued } = mock((request) => (answering ? json({}) : unanswered(request)), { requestsPerSecond: 50 });
+    await aborted(queued, 1000);
+    answering = true;
+    await queued.get("/network-stats/");
+    const { client: holding } = mock(() => json(envelope("THROTTLED", "slow down"), 429, { "retry-after": "50" }), { maxRetries: 0 });
+    await holding.get("/network-stats/").catch(() => undefined);
+    await aborted(holding);
+    const { client: retrying } = mock(() => json({}, 503));
+    await aborted(retrying);
+    assert.ok(clock.now() - started < 900, `${clock.now() - started} ms`);
   });
 
   it("rejects an answer that is not JSON", async () => {
@@ -267,14 +307,7 @@ describe("Taoswap client", () => {
   });
 
   it("gives up at once, with the caller's own reason, on a request aborted while its answer arrives", async () => {
-    const arriving = (request: Request) =>
-      new Response(
-        new ReadableStream({
-          start: (controller) => request.signal.addEventListener("abort", () => controller.error(request.signal.reason), { once: true }),
-        }),
-        { status: 200 },
-      );
-    const { client, calls } = mock(arriving);
+    const { client, calls } = mock((request) => stalled(request, () => request.signal.reason));
     const leaving = new AbortController();
     const left = client.get("/network-stats/", { signal: leaving.signal }).catch((e) => e);
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -286,28 +319,14 @@ describe("Taoswap client", () => {
 
   it("gives that reason whatever ends the body of the aborted request, an error's included", async () => {
     for (const status of [200, 429, 503]) {
-      const { client, calls } = mock(
-        (request) =>
-          new Response(
-            new ReadableStream({
-              start: (controller) =>
-                request.signal.addEventListener(
-                  "abort",
-                  () => controller.error(new DOMException("BodyStreamBuffer was aborted", "AbortError")),
-                  {
-                    once: true,
-                  },
-                ),
-            }),
-            { status },
-          ),
-      );
+      const { client, calls } = mock((request) => stalled(request, ofTheRuntime, status), { maxRetryWaitSeconds: 0.5 });
       const leaving = new AbortController();
       const left = client.get("/network-stats/", { signal: leaving.signal }).catch((e) => e);
       await new Promise((resolve) => setTimeout(resolve, 10));
       const reason = new Error("left the page");
       leaving.abort(reason);
       assert.equal(await left, reason, `HTTP ${status}`);
+      if (status === 429) assert.equal((await client.get("/network-stats/").catch((e) => e)).code, "RATE_LIMITED", "the client stays held");
       assert.equal(calls.length, 1);
     }
   });
