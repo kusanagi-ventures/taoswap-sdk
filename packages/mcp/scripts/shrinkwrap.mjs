@@ -2,7 +2,7 @@
 // root package-lock.json. --check fails when a committed file is out of step with the lockfile.
 // --pin-client records the published client's tarball and integrity once the client on npm proves to be the one the MCP tests ran on.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -86,7 +86,7 @@ export function sameTarballFiles(work, a, b) {
   return JSON.stringify(unpack(a, "local")) === JSON.stringify(unpack(b, "registry"));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (existsSync(process.argv[1] ?? "") && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const root = fileURLToPath(new URL("../../../", import.meta.url));
   const readJson = (path) => JSON.parse(readFileSync(join(root, path), "utf8"));
   const client = readJson("packages/client/package.json");
