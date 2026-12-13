@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Writes python/src/taoswap/_types.py: TypedDicts for the 200 JSON answers of the operations in manifest.json and for the component
 // schemas they reach. `npm run generate` runs it. Its lines are already as `ruff format` writes them, which CI checks.
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const WIDTH = 140; // line-length in python/pyproject.toml
@@ -264,7 +264,7 @@ export function pythonTypes(schema, manifest) {
   ].join("\n");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (existsSync(process.argv[1] ?? "") && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"));
   writeFileSync(
     new URL("../python/src/taoswap/_types.py", import.meta.url),
