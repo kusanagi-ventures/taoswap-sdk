@@ -34,7 +34,7 @@ from taoswap._types import (
     ValidatorList,
 )
 
-__version__ = "0.5.4"
+__version__ = "0.5.5"
 
 DEFAULT_BASE_URL = "https://api.taoswap.org"
 _REPOSITORY = "https://github.com/kusanagi-ventures/taoswap-sdk"
