@@ -1,6 +1,6 @@
 {
   "name": "taoswap-signer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local MCP server that keeps a Bittensor wallet on your machine and signs price-limited stake trades for an AI agent, under caps you set. It never signs a transfer.",
   "keywords": [
     "mcp",
