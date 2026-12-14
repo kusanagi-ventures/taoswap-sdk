@@ -585,7 +585,7 @@ describe("estimates", () => {
 
   it("take the fee off the input, then keep the constant product of an even pool", () => {
     const net = 100 * (1 - DEFAULT_FEE_RATE);
-    assert.equal(net.toFixed(5), "99.94965", "the fee of taoswap-app's example: 100 TAO into subnet 18 at FeeRate 33");
+    assert.equal(net.toFixed(5), "99.94965", "the fee of taoswap-web's example: 100 TAO into subnet 18 at FeeRate 33");
     const stake = estimateTrade("tao", 1, 100, pools);
     assert.ok(stake);
     assert.ok(Math.abs((pool.tao + net) * (pool.alpha - stake.receive) - pool.tao * pool.alpha) < 1e-6);

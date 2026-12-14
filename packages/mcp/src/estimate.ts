@@ -1,4 +1,4 @@
-/** Indicative trade figures from the API's price and pool reserves, by taoswap-app's swap math: a weighted pool, the fee taken off the input. */
+/** Indicative trade figures from the API's price and pool reserves, by taoswap-web's swap math: a weighted pool, the fee taken off the input. */
 
 /** One subnet's pool as the API reads it: price in TAO per alpha, reserves in TAO and in alpha. */
 export interface Pool {
@@ -100,7 +100,7 @@ export function priceMovePercent(
   return undefined;
 }
 
-/** A limit order's type and distance from the market, typed as taoswap-app's orderTypeForSide does, on prices scaled by 1e9. */
+/** A limit order's type and distance from the market, typed as taoswap-web's orderTypeForSide does, on prices scaled by 1e9. */
 export function estimateLimit(side: "buy" | "sell", limitPrice: number, currentPrice: number, amount: number | undefined): LimitEstimate {
   const limit = Math.round(limitPrice * 1e9);
   const current = Math.round(currentPrice * 1e9);
