@@ -938,6 +938,8 @@ class SubnetDelegator(_SubnetDelegatorRequired, total=False):
     net_flow_7d: float | None
     net_flow_30d: float | None
     net_flow_90d: float | None
+    unrealized_pnl_tao: float | None
+    realized_pnl_tao: float | None
 
 
 class SubnetDereg(TypedDict):
