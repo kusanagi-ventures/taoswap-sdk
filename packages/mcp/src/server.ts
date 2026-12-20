@@ -391,7 +391,7 @@ function registerCallApi(registry: Registry): void {
     "call_api",
     {
       title: "Call any GET operation",
-      description: `Calls one GET operation of ${API_ORIGIN} that the schema lists, for what the named tools do not cover (blocks, extrinsics, events, accounts, registrations, the network's history). The path is concrete, such as /v2/subnets/64/registrations/; the query goes in params. fields, sort_by and max_items shape large lists here. The answer states the URL to use in code.`,
+      description: `Calls one GET operation of ${API_ORIGIN} that the schema lists, for what the named tools do not cover (blocks, extrinsics, events, accounts, registrations, shorts and longs under /v1/lending/, the network's history and its TAO burned). The path is concrete, such as /v2/subnets/64/registrations/; the query goes in params. fields, sort_by and max_items shape large lists here. The answer states the URL to use in code.`,
       inputSchema: z.strictObject({
         path: z.string().max(PATH_LENGTH).describe(`Concrete path such as /blocks/5000000/events/, or a full ${API_ORIGIN} URL.`),
         params: z
