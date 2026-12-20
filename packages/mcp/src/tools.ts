@@ -99,7 +99,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "List subnets",
       operation: "/v2/subnets/",
       description:
-        "Every Bittensor subnet, root (netuid 0) included, from GET /v2/subnets/: alpha price in TAO per alpha, market cap in TAO, emission share in percent, 24h volume in TAO. Rows are large (about 90 fields), so this tool keeps a short field list unless `fields` asks for more; the netuid is `id`. Root is a row too, priced at 1 with its TAO stake as market cap. Sorting and cutting happen here, on the whole list the API answers.",
+        "Every Bittensor subnet, root (netuid 0) included, from GET /v2/subnets/: alpha price in TAO per alpha, market cap in TAO, emission share in percent, 24h volume in TAO. Rows are large (about 90 fields), so this tool keeps a short field list unless `fields` asks for more, such as flow_rank, flow_gate_off_percent and flow_gate_on_percent for TaoFlow v2 (the emission share without and with its Flow Gate); the netuid is `id`. Root is a row too, priced at 1 with its TAO stake as market cap. Sorting and cutting happen here, on the whole list the API answers.",
       input: z.strictObject({
         fields: fields(subnetFields),
         sort_by: z
@@ -129,7 +129,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       operation: "/v2/subnets/{netuid}/",
       narrow: "include fewer blocks, and read the neurons with get_metagraph, which takes fields and max_items",
       description:
-        "One subnet by netuid from GET /v2/subnets/{netuid}/: identity, owner, price (TAO per alpha), market cap and FDV (TAO), emission, pool reserves, burn, holders and deregistration risk. Hyperparameters and conviction locks come only when `include` names them. For its neurons use get_metagraph, which sorts, cuts and projects them; include=neurons returns every neuron whole, which the answer size cap cuts on a large subnet.",
+        "One subnet by netuid from GET /v2/subnets/{netuid}/: identity, owner, price (TAO per alpha), market cap and FDV (TAO), emission, TaoFlow v2's credited flow and rank, pool reserves, burn, holders and deregistration risk. Hyperparameters and conviction locks come only when `include` names them. For its neurons use get_metagraph, which sorts, cuts and projects them; include=neurons returns every neuron whole, which the answer size cap cuts on a large subnet.",
       input: z.strictObject({
         netuid,
         include: z.string().optional().describe("Comma-separated blocks to add: hyperparameters, conviction, neurons."),
@@ -183,7 +183,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Subnet daily history",
       operation: "/v2/subnets/{netuid}/history/",
       description:
-        "One subnet's history from GET /v2/subnets/{netuid}/history/, one row per UTC day, oldest first, from the day its current occupant registered: emissions in TAO per block, emission share in percent, pool reserves in TAO (tao_in_pool) and alpha (alpha_in_pool), moving price in TAO per alpha, market cap in TAO, holders and their concentration (top10_share and hhi_normalized, fractions from 0 to 1), burned alpha in alpha rao. Before dTAO most fields are null. The last 30 days here unless days or a date bound says otherwise. Rows are large (about 45 fields), so this tool keeps a short field list unless `fields` asks for more.",
+        "One subnet's history from GET /v2/subnets/{netuid}/history/, one row per UTC day, oldest first, from the day its current occupant registered: emissions in TAO per block, emission share in percent, pool reserves in TAO (tao_in_pool) and alpha (alpha_in_pool), moving price in TAO per alpha, market cap in TAO, holders and their concentration (top10_share and hhi_normalized, fractions from 0 to 1), burned alpha in alpha rao. Before dTAO most fields are null. The last 30 days here unless days or a date bound says otherwise. Rows are large (about 50 fields), so this tool keeps a short field list unless `fields` asks for more, such as flow_credited_tao and flow_gate_on_percent (TaoFlow v2, since 2026-12-18).",
       input: z.strictObject({
         netuid,
         days: days(
@@ -471,7 +471,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Network stats",
       operation: "/network-stats/",
       description:
-        "How the network's TAO splits on one day, from GET /network-stats/: stake on root, TAO in subnet pools and free TAO (in rao and in TAO), the sum of alpha prices, the subnets' market cap in TAO, the subnet registration cost and account counts. The latest day unless `date` is given.",
+        "How the network's TAO splits on one day, from GET /network-stats/: stake on root, TAO in subnet pools, free TAO and the TAO burned since 2026-12-16 (in rao and in TAO), the sum of alpha prices, the subnets' market cap in TAO, the subnet registration cost and account counts. The latest day unless `date` is given.",
       input: z.strictObject({ date: z.string().optional().describe("YYYY-MM-DD: the snapshot on or before that day.") }),
       call: (a) => ({ path: "/network-stats/", query: { date: a.date } }),
     }),
