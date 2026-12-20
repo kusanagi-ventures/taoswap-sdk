@@ -790,7 +790,7 @@ export interface paths {
          * Claim testnet TAO
          * @description Sends test TAO on the Bittensor testnet. A claim is either signed by a mainnet wallet holding TAO, free or staked, or made from the faucet page without a wallet: a fixed amount, one claim per IP and per address a day (per browser and per address every `open.event_window_seconds` while an event is on), within a daily budget of its own. A claim over the signer, IP, browser, address or daily cap answers 429 `FAUCET_COOLDOWN`, one over the budget for claims without a wallet 429 `FAUCET_OPEN_EXHAUSTED`, and one made while another claim is in flight 429 `FAUCET_BUSY`.
          *
-         *     **Rate limit**: 30 requests per minute per IP (scope `faucet_event`).
+         *     **Rate limit**: 3 requests per minute per IP (scope `faucet`).
          */
         post: operations["testnet_faucet_create"];
         delete?: never;
@@ -1155,6 +1155,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/lending/events/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lending events on a network, newest first
+         * @description Every event of the Lending pallet the index read, by block and event index. `payload` holds the event's attributes as the runtime names them, integers as strings; `tao_price_usd` prices its block's TAO on Finney. Page-number pagination. With `group=action`, `page`, `page_size` and `total_count` count actions as taoswap.org shows them, the answer says `group`, and each page holds the events of its actions whole, newest first: the event that starts one (an open, a close, an end, a coldkey swap, a setting, or an interest charge a block hook emitted alone) and those the pallet emitted with it, a lift, a lock or a charge. The filters then select the events that start actions.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_events_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/leaderboard/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Coldkeys ranked by what their shorts and buying longs returned, ended and open
+         * @description One row per coldkey that opened a position. `result` adds `realized`, the `pnl` of its ended shorts and buying longs, to `latent`, their `latent_pnl`: what closing the open ones would return over their collateral at their latest close quote (every 25 blocks), a buying long's alpha at its subnet's price at that block, as `positions/` gives them. An insolvent position counts its whole collateral as lost, and one not priced yet counts in `unquoted` only. On Finney both count the network fees the positions paid, which `realized_fees` and `latent_fees` give back; `buy_longs` gives the buying longs' share apart, and `open_shorts`, `ended_shorts` and `open_collateral` the shorts alone. Ranked by `result`, then by coldkey; `holder` answers that coldkey's row alone, with its rank among all. `balance` is the TAO on the coldkey itself, read with the quotes, and `held` adds the TAO collateral its shorts held at that read. `sort_by` and `sort_dir` reorder the rows without changing their `rank`, a missing figure last either way, and the answer names the order applied. Amounts are TAO in rao as decimal strings. Page-number pagination.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_leaderboard_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/markets/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every subnet that trades on a network, at its latest lending snapshot
+         * @description `LendingRuntimeApi.market(netuid)` of each subnet at its latest snapshot: the last hourly one, or a later one a lending event or an open position took. By netuid; the whole list, no pagination.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_markets_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/markets/{netuid}/history/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One subnet's lending snapshots over time
+         * @description The subnet's snapshots in the window, the last of each `resolution` bucket, oldest first, at most 2,000; only those of the netuid's current life, from its latest `NetworkAdded`. Default window: the last 7 days.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_markets_history_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/overview/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Lending pallet's switches, parameters and totals on a network
+         * @description The switches and parameters at the last indexed block, the positions open there and every position since the pallet reached the network, every side together, then `shorts` for the short side alone, its last 24 hours apart, and `buy_longs` for the buying longs. Amounts are rao as decimal strings.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_overview_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/positions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lending positions on a network, newest opened first
+         * @description Positions from their open to their end. A short's `collateral` and `refund` are TAO, a long's are alpha, its `refund` TAO once its subnet dissolved; amounts are rao as decimal strings. `pnl` and `latent_pnl` are TAO for both, a buying long's alpha at its subnet's price then. `sort_by` and `sort_dir` reorder them, a missing figure last either way, and the answer names the order applied: `pnl` and `latent_pnl` less the `fees`, as a client prints them, `proceeds` by a long's `lifted_tao`, and `collateral` by what a long's alpha is worth. Page-number pagination.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_positions_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lending/stats/daily/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A network's lending results per UTC day
+         * @description Per UTC day: positions opened and ended by how they ended, on every side, the coldkeys with a lending event, then for the shorts alone the proceeds of those opened, the interest burned, the `pnl` of those that ended, and the proceeds of those open at the end of the day. Default: the last 30 days; 366 at most.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_lending_stats_daily_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/miner-rewards/": {
         parameters: {
             query?: never;
@@ -1188,7 +1342,7 @@ export interface paths {
         };
         /**
          * Multisig operations, newest activity first
-         * @description Operations of every multisig, or of one, from their opening approval to their execution or cancellation, with the call they run once it was read: the call whose hash is the operation's when it opened from block 8,714,635 on, and maybe one no hash proved when it opened below (see `call`). Read from final blocks, a few minutes behind the head, up to `as_of`. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles. Page-number pagination without totals.
+         * @description Operations of every multisig, or of one, from their opening approval to their execution or cancellation, with the call they run once it was read: the call whose hash is the operation's when it opened from block 8,714,635 on, and maybe one no hash proved when it opened below (see `call`). Read from final blocks as they finalize, about half a minute behind the head, up to `as_of`. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles. Page-number pagination without totals.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -1210,7 +1364,7 @@ export interface paths {
         };
         /**
          * Multisig accounts, newest activity first
-         * @description Every multisig that emitted an event of the Multisig pallet, with how many operations it opened, and its members and threshold (which the chain keeps nowhere else) once a call whose signer set derives its address was read. Read from final blocks, a few minutes behind the head, up to `as_of`. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles. Page-number pagination without totals.
+         * @description Every multisig that emitted an event of the Multisig pallet, with how many operations it opened, and its members and threshold (which the chain keeps nowhere else) once a call whose signer set derives its address was read. Read from final blocks as they finalize, about half a minute behind the head, up to `as_of`. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles. Page-number pagination without totals.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -1232,7 +1386,7 @@ export interface paths {
         };
         /**
          * One multisig account
-         * @description The account, its signer set once proven, and its latest 50 operations, newest activity first. Read from final blocks, a few minutes behind the head, up to `as_of`. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles.
+         * @description The account, its signer set once proven, and its latest 50 operations, newest activity first. Read from final blocks as they finalize, about half a minute behind the head, up to `as_of`. A block still missing, not final or undecoded 600 blocks later (about two hours) is read as it is stored, and again once it settles.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -1386,7 +1540,7 @@ export interface paths {
         };
         /**
          * Every subnet
-         * @description Every registered subnet, root (netuid 0) included, ordered by netuid, in one unpaginated response. The row of `/subnets/`, except that the chain's alpha buys come as `excess_tao_emission_percent`, the subnet's unrounded share of them, with `emission_is_enabled` beside it, and that it adds the subnet's `gamma_*` fields. `gamma_context` carries the network-wide gamma state.
+         * @description Every registered subnet, root (netuid 0) included, ordered by netuid, in one unpaginated response. The row of `/subnets/`, except that the chain's alpha buys come as `excess_tao_emission_percent`, the subnet's unrounded share of them, with `emission_is_enabled` beside it, and that it adds the subnet's `gamma_*` fields and its `flow_*` fields, TaoFlow v2's credited flow, rank and shares of the emission. `gamma_context` and `flow_context` carry their network-wide state.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          *
@@ -1410,7 +1564,7 @@ export interface paths {
         };
         /**
          * One subnet, with its metagraph
-         * @description One subnet: the `/v2/subnets/` row, plus its circulating supply, its hyperparameters and its neurons for one mechanism (`mechid`, mechanism 0 when the subnet has no such mechanism, named in the response), the other subnets' shares of emission paid into its gamma (`gamma_emission_inbound`), and the network-wide `gamma_context`. `delegators=true` adds one page of delegators, each with its global `rank`, sortable and searchable, with a `delegators_pagination` envelope and an `after` cursor that reads past any depth; `omit` leaves out the blocks you do not need.
+         * @description One subnet: the `/v2/subnets/` row, plus its circulating supply, its hyperparameters and its neurons for one mechanism (`mechid`, mechanism 0 when the subnet has no such mechanism, named in the response), the other subnets' shares of emission paid into its gamma (`gamma_emission_inbound`), and the network-wide `gamma_context` and `flow_context`. `delegators=true` adds one page of delegators, each with its global `rank`, sortable and searchable, with a `delegators_pagination` envelope and an `after` cursor that reads past any depth; `omit` leaves out the blocks you do not need.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          *
@@ -1706,6 +1860,26 @@ export interface components {
             /** @description Most recently indexed first, at most `limit` rows. */
             transfers: components["schemas"]["Transfer"][];
         };
+        AllTimeTotals: {
+            /** @description Positions ever opened, every side. */
+            positions: number;
+            /** @description Coldkeys that ever opened one. */
+            holders: number;
+            /** @description Positions their holder closed. */
+            closed: number;
+            /** @description Positions the chain closed at the end of their term. */
+            expired: number;
+            /** @description Positions the chain defaulted: at a charge that left them no collateral, or, from spec 508, a short at an end it could not close in full. */
+            defaulted: number;
+            /** @description Positions settled when their subnet dissolved. */
+            settled: number;
+            /** @description TAO the interest charges the index attributed to a position burned, in rao. */
+            interest_burned: string;
+            /** @description Sum of `pnl` over the ended shorts and buying longs, in rao, the network fees they paid not taken off. */
+            realized_pnl: string;
+            /** @description Sum of `fees` over those positions, in rao, those not indexed yet left out: `realized_pnl` less it is what the leaderboard's `realized` adds up to. Null on the testnet, which counts none. */
+            realized_fees: string | null;
+        };
         /** @description How many days each window actually covers. 0, never null. */
         ApyDaysObserved: {
             /** @description The 7 days up to the day of `apy_as_of`. */
@@ -1970,7 +2144,7 @@ export interface components {
             first_purchase_block: number | null;
             /** @description The coldkey's last claim of this fund after its first purchase; null when there is none. */
             last_claim_block: number | null;
-            /** @description The newest indexed block the answer covers: a purchase or claim in a later block is not in it yet. */
+            /** @description No purchase or claim up to this block is missing. It is the newest indexed block, or the one before the first block the index could not read, which holds it back a day at most. */
             as_of_block: number | null;
         };
         /** @description One day of the fund, from its daily snapshot. */
@@ -3569,6 +3743,29 @@ export interface components {
              */
             tao_volume: number;
         };
+        /** @description The state of TaoFlow v2, the same for every subnet. Null before the first read. */
+        FlowContext: {
+            /** @description Whether the Flow Gate weighs the emission. Root turns it on once, for good; until then the ranks change nothing. */
+            flow_gate_enabled: boolean | null;
+            /** @description The block every subnet's flow counts from. */
+            flow_start_block: number | null;
+            /** @description The rank K whose weight the gate halves. */
+            flow_gate_rank: number | null;
+            /**
+             * Format: double
+             * @description In ranks. The T of the gate, which multiplies a subnet's weight by 1 / (1 + e^((rank - K) / T)).
+             */
+            flow_gate_temperature: number | null;
+            /**
+             * Format: double
+             * @description What the emission takes off a subnet's moving price, as a multiple of the fraction of its pool still maturing; 0 for nothing.
+             */
+            flow_maturity_lambda: number | null;
+            /** @description In blocks. How long a purchase takes to mature by 63% (1 - 1/e). */
+            flow_maturity_blocks: number | null;
+            /** @description In blocks. How long a flow takes to lose 63% of its weight (1 - 1/e). */
+            flow_decay_blocks: number | null;
+        };
         /** @description The network-wide gamma state, the same for every subnet. */
         GammaContext: {
             /** @description Whether gamma can be minted at all; a subnet also needs its own `gamma_enabled`. Null before the first read. */
@@ -3729,6 +3926,11 @@ export interface components {
          * @enum {string}
          */
         GranularityEnum: "exact";
+        /**
+         * @description * `action` - action
+         * @enum {string}
+         */
+        GroupEnum: "action";
         /**
          * @description The subnet's hyperparameters, as last read from the chain. Large chain integers come as decimal strings: the difficulties,
          *     `weights_version`, `weights_rate_limit`, `adjustment_alpha` and the burns.
@@ -4020,6 +4222,283 @@ export interface components {
              * @description TAO in USD at the block time: the hour holding it, else the closest hour before, and before the hourly series starts (February 2024) the day's close. Null without a price.
              */
             tao_price_usd: number | null;
+        };
+        LendingDaily: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            results: components["schemas"]["LendingDay"][];
+        };
+        LendingDay: {
+            /**
+             * Format: date
+             * @description UTC day.
+             */
+            date: string;
+            /** @description Positions opened that day, on every side, as the four endings below count them. */
+            opens: number;
+            closes: number;
+            expired: number;
+            defaulted: number;
+            settled: number;
+            /** @description Coldkeys with a lending event that day. */
+            holders: number;
+            /** @description Proceeds of the shorts opened that day. */
+            proceeds_opened: string;
+            /** @description TAO the shorts' interest burned that day. */
+            interest_burned: string;
+            /** @description `pnl` of the shorts that ended that day. */
+            realized_pnl: string;
+            /** @description Proceeds of the shorts still open at the end of the day. */
+            open_proceeds_eod: string;
+        };
+        LendingEvent: {
+            block: number;
+            /**
+             * Format: date-time
+             * @description UTC time of that block.
+             */
+            time: string;
+            /** @description Index of the event in its block. */
+            event_idx: number;
+            /** @description Null for an event of a hook (a charge, an expiry). */
+            extrinsic_idx: number | null;
+            /** @description The event's name in the Lending pallet. */
+            name: string;
+            /** @description The coldkey it concerns; null for a parameter change. */
+            holder: string | null;
+            netuid: number | null;
+            /** @description The event's attributes as the runtime names them, integers as strings. */
+            payload: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: double
+             * @description TAO in USD at the block time: the hour holding it, else the closest hour before, and before the hourly series starts (February 2024) the day's close. Null without a price. Always null on the testnet, whose TAO has no market price.
+             */
+            tao_price_usd: number | null;
+        };
+        /** @description Coldkeys ranked by what their shorts and buying longs returned, ended and open. */
+        LendingLeaderboard: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            /** @description Last block indexed; null before the pallet reached the network. */
+            as_of_block: number | null;
+            results: components["schemas"]["LendingStanding"][];
+            pagination: components["schemas"]["Pagination"];
+            /** @description The order applied: the `sort_by` asked, else `result`. */
+            sort_by: string;
+            /**
+             * @description The direction applied: the `sort_dir` asked, else `desc`.
+             *
+             *     * `asc` - asc
+             *     * `desc` - desc
+             */
+            sort_dir: components["schemas"]["SortDirEnum"];
+        };
+        /** @description `LendingRuntimeApi.market(netuid)` at the subnet's latest snapshot. */
+        LendingMarket: {
+            netuid: number;
+            /** @description `SubnetIdentitiesV3.subnet_name`; null without an identity. */
+            name: string | null;
+            /** @description Spot price, TAO per alpha. */
+            spot_price: string;
+            /** @description TAO in the subnet's pool, in rao. */
+            pool_tao: string;
+            /** @description Alpha in the subnet's pool, in rao. */
+            pool_alpha: string;
+            /** @description Largest principal (the TAO its sale brings) one more short can open with under `max_short_share_bps`, in rao; a lift-funded short also counts its lift, about as much again, which this already takes off. Read on the live pool; the open itself measures against the smaller of the start-of-block pool and the pool after it. */
+            cap_room: string;
+            /** @description Short base rate, in bps a year. */
+            base_rate_bps: number;
+            /** @description Stakers' yearly yield the base rate never falls under, in bps. */
+            staker_yield_bps: number;
+            /** @description Alpha the subnet's open shorts owe, in rao. */
+            synthetic_outstanding: string;
+            /** @description TAO the subnet's open shorts sold for, in rao. */
+            short_proceeds_total: string;
+            /** @description Shorts open on the subnet. */
+            open_shorts: number;
+            /** @description TAO the subnet's open longs and buying longs lifted from its pool, in rao. */
+            long_lift_total: string;
+            /** @description TAO one more long can lift under `max_long_share_bps`, in rao, read on the live pool. */
+            long_cap_room: string;
+            /** @description Long base rate, in bps a year. */
+            long_base_rate_bps: number;
+            /** @description Longs and buying longs open on the subnet. */
+            open_longs: number;
+            in_emission_set: boolean;
+            is_dissolving: boolean;
+            /** @description Block of the snapshot. */
+            as_of_block: number;
+        };
+        /** @description The subnet's snapshots, the last of each bucket, oldest first. */
+        LendingMarketHistory: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            netuid: number;
+            /** @description `5m`, `1h` or `1d`. */
+            resolution: string;
+            results: components["schemas"]["LendingMarketPoint"][];
+        };
+        LendingMarketPoint: {
+            /**
+             * Format: date-time
+             * @description UTC time of that block.
+             */
+            time: string;
+            block: number;
+            spot_price: string;
+            pool_tao: string;
+            pool_alpha: string;
+            synthetic_outstanding: string;
+            short_proceeds_total: string;
+            cap_room: string;
+            base_rate_bps: number;
+        };
+        /** @description Every subnet that trades on the network, at its latest snapshot, by netuid. */
+        LendingMarkets: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            /** @description Last block indexed. */
+            as_of_block: number | null;
+            results: components["schemas"]["LendingMarket"][];
+        };
+        /** @description The pallet's switches and parameters at the last indexed block, and what its positions add up to. */
+        LendingOverview: {
+            /** @description The network served: `finney` (mainnet) or `test`. */
+            network: string;
+            /** @description Last block indexed; null before the pallet reached the network. */
+            as_of_block: number | null;
+            /**
+             * Format: date-time
+             * @description UTC time of that block.
+             */
+            as_of_time: string | null;
+            switches: components["schemas"]["Switches"];
+            /** @description Null before the pallet reached the network. */
+            params: components["schemas"]["Params"] | null;
+            open: components["schemas"]["OpenTotals"];
+            all_time: components["schemas"]["AllTimeTotals"];
+            /** @description The short side's counts alone, which `open` and `all_time` add to the longs'. */
+            shorts: components["schemas"]["ShortTotals"];
+            /** @description The buying longs' counts alone (`buy_long`), the borrows (`long`) left out. */
+            buy_longs: components["schemas"]["SideTotals"];
+        };
+        /**
+         * @description One position from its open to its end. A short's `collateral`, `refund` and quote are TAO, a long's are alpha, its `refund` TAO
+         *     once its subnet dissolved, and the results of both are TAO; amounts in rao.
+         */
+        LendingPosition: {
+            /** @description `short`, `long` or `buy_long`, the pallet's names. */
+            side: string;
+            /** @description The holder's coldkey. */
+            holder: string;
+            netuid: number;
+            opened_block: number;
+            /** @description Index in that block of the event that opened it, which tells apart two positions a coldkey opened on one subnet within a block. Null on a row indexed before the field. */
+            opened_event_idx: number | null;
+            /** Format: date-time */
+            opened_time: string;
+            /** @description `lift` or `mint` for a short; null for a long. */
+            funding: string | null;
+            /** @description Alpha a short borrowed and owes back; null for a long. */
+            q: string | null;
+            /** @description TAO a short sold that alpha for; null for a long. */
+            proceeds: string | null;
+            /** @description Collateral its holder posted at the open: TAO for a short, alpha for a long, without a buying long's `alpha_bought`. */
+            collateral: string;
+            /** @description TAO the position lifted from the pool; null for a minted short. */
+            lifted_tao: string | null;
+            /** @description Alpha the position lifted from the pool with `lifted_tao`; null for a minted short. */
+            lifted_alpha: string | null;
+            /** @description Alpha a buying long's lifted TAO bought, locked with its collateral; null for the other sides. */
+            alpha_bought: string | null;
+            /** @description TAO its interest burned so far. */
+            interest_burned: string;
+            /** @description Null while open. */
+            ended_block: number | null;
+            /**
+             * Format: date-time
+             * @description Null while open.
+             */
+            ended_time: string | null;
+            /** @description `closed`, `expired`, `defaulted` or `settled`; null while open. */
+            end: string | null;
+            /** @description TAO a short's buy-back cost; null while open, for a long and at a dissolution. */
+            cost: string | null;
+            /** @description What the end returned to the holder, with the root stake it left unlocked for a short backed by root stake (`root_released`): TAO for a short, alpha for a long, TAO for either when its subnet dissolved (`settled`). Null while open. */
+            refund: string | null;
+            /** @description The hotkey whose root stake a short locked as its collateral (`open_short_with_root_stake`, from spec 508), as at its open; null when its collateral is TAO, and for a long. */
+            root_hotkey: string | null;
+            /** @description Root stake the end of such a short left with its holder, which `refund` counts and the chain's own refund leaves out. Null while open, for any other position, and after a default, which draws all of it. */
+            root_released: string | null;
+            /** @description TAO an ended position returned over its holder's collateral, burned interest and swap fees included, extrinsic fees not (`fees`): `refund - collateral` for a short; for a buying long that difference in alpha at its subnet's price at the end, or, once its subnet dissolved (`settled`), its TAO `refund` less its collateral at the price of that dissolution. Null while open, for a `long`, whose holder keeps the TAO it lifted, and when the index missed that price. */
+            pnl: string | null;
+            /** @description TAO closing an open position would have returned over its holder's collateral at its latest quote (`quote_close_short`, `quote_close_buy_long`): `quote_refund - collateral` for a short; for a buying long that difference in alpha at its subnet's price then. Null when ended, for a `long`, before its first quote, or when the pallet refused that close for another reason than insolvency. */
+            latent_pnl: string | null;
+            /** @description Block of that quote; null when ended, for a `long` or before its first quote. */
+            quoted_block: number | null;
+            /** @description What that close would return to the holder: TAO for a short, with the root stake it would leave unlocked, alpha for a buying long; 0 when insolvent. Null where `quoted_block` is, and when the pallet refused the close for another reason. */
+            quote_refund: string | null;
+            /** @description What that close would spend, the pool's slippage included and the interest due left out: a short's TAO on its buy-back, the alpha a buying long would sell to put its `lifted_tao` back. Null where `quoted_block` is, and when the pallet refused the close. */
+            quote_cost: string | null;
+            /** @description The pallet refused that close as insolvent: `latent_pnl` counts the whole collateral as lost. */
+            insolvent: boolean;
+            /** @description TAO its own extrinsics paid in network fees: the one that opened it and, once its holder closed it, the one that closed it, whoever signed them; an extrinsic carrying several positions splits its fee, and the chain's ends cost none. Null on the testnet, and while one of them is not indexed yet. */
+            fees: string | null;
+        };
+        /** @description One coldkey's place in the ranking; amounts are TAO in rao. */
+        LendingStanding: {
+            /** @description 1 for the highest `result`; equal results go by coldkey. */
+            rank: number;
+            /** @description The coldkey. */
+            holder: string;
+            /** @description `realized + latent`. */
+            result: string;
+            /** @description Sum of `pnl` over its ended shorts and buying longs, less the network fees they paid (`realized_fees`); a long whose end block has no indexed price is left out. */
+            realized: string;
+            /** @description Sum of `latent_pnl` over its open shorts and buying longs, less what opening them cost (`latent_fees`): an insolvent one counts its whole collateral as lost. */
+            latent: string;
+            /** @description Its open shorts alone. */
+            open_shorts: number;
+            /** @description Its ended shorts alone. */
+            ended_shorts: number;
+            /** @description Its open positions, every side. */
+            open_positions: number;
+            /** @description Its ended positions, every side. */
+            ended_positions: number;
+            /** @description Open shorts and buying longs `latent` leaves out: not quoted yet, refused for another reason than insolvency, or a long without its quote block's price. */
+            unquoted: number;
+            /** @description TAO collateral its open shorts posted; a long's, in its subnet's alpha, is never added. */
+            open_collateral: string;
+            /** @description TAO the interest charges the index attributed to its positions burned so far. */
+            interest_burned: string;
+            /** @description Sum of `fees` over the positions `realized` counts, those not indexed yet left out. Null on the testnet, which counts none. */
+            realized_fees: string | null;
+            /** @description Sum of `fees` over the open positions `latent` counts, what opening them cost, those not indexed yet left out. Null on the testnet, which counts none. */
+            latent_fees: string | null;
+            /** @description The buying longs' share of the figures above. */
+            buy_longs: components["schemas"]["LendingStandingLongs"];
+            /** @description `System.Account` free plus reserved at `balance_block`: TAO on the coldkey, without its stake or the collateral its open shorts hold in custody. Null before the first read. */
+            balance: string | null;
+            /** @description Block `balance` was read at, within 25 blocks of the last run's end. */
+            balance_block: number | null;
+            /** @description `balance` plus the collateral, net of the interest it paid, of the shorts open at `balance_block`: a short opened after the read still had its collateral on the account. Without its stake, which keeps a root-backed short's collateral. Null before the first read. */
+            held: string | null;
+        };
+        /**
+         * @description The buying longs' share of a coldkey's figures, in TAO: the rest of `realized` and `latent` is the shorts', and the rest of
+         *     the counts and of `interest_burned` the shorts' and the borrows'.
+         */
+        LendingStandingLongs: {
+            open: number;
+            ended: number;
+            /** @description Its part of `realized`. */
+            realized: string;
+            /** @description Its part of `latent`. */
+            latent: string;
+            /** @description Its part of `interest_burned`. */
+            interest_burned: string;
         };
         /** @description A locked amount of alpha, valued at spot and as a sale through the pool, in TAO and in USD. */
         LockedValue: {
@@ -4461,6 +4940,8 @@ export interface components {
             depositor: string;
             /** @description The members who approved, the depositor first, then in the order their approvals were read. */
             approvals: string[];
+            /** @description When each of `approvals` came, in its order and as long: the time (UTC) of the block that carried the approval, the earlier one for a member who approved, then executed. Null when not known: an approval indexed before this field, or a block whose time is not known. */
+            approved_at: (string | null)[];
             /**
              * @description `open` until executed (`executed`, or `failed` when its call returned an error) or cancelled by its depositor.
              *
@@ -4555,6 +5036,8 @@ export interface components {
             block_time: string | null;
             /** @description The runtime's spec version, from the last indexed runtime upgrade. */
             spec_version: number | null;
+            /** @description Whether TaoFlow v2's Flow Gate weighs the emission; null before the chain's parameters are read. */
+            flow_gate_enabled: boolean | null;
         };
         NetworkMetricsHistory: {
             /** @description `hour`, `4h` or `day`, as served. */
@@ -4595,14 +5078,39 @@ export interface components {
             outside_pools_tao: number | null;
             /**
              * Format: double
-             * @description In TAO: issued and not staked.
+             * @description In TAO: issued, not staked and not burned.
              */
             available_tao: number | null;
             /**
              * Format: double
-             * @description In TAO: the four pockets above added up, which is TotalIssuance.
+             * @description In TAO: the four pockets above and `burned_tao` added up, which is TotalIssuance.
              */
             total_issuance_tao: number | null;
+            /**
+             * Format: double
+             * @description In TAO: every TAO the chain has burned up to the bucket's last block, since it counts them (runtime 508, 2026-12-16 20:41 UTC): most by the pool tax, the rest by lending and transaction fees. The issuance still counts them, so none is minted again. Null before.
+             */
+            burned_tao: number | null;
+            /**
+             * Format: double
+             * @description In TAO: the pool tax's part of `burned_tao`. Since block 9,737,501 each block burns the same share of every subnet pool's TAO and alpha, which leaves the price alone: 18% a year, a rate root sets. Null before, and while a day or an hour since then is not added up.
+             */
+            pool_tax_burned_tao: number | null;
+            /**
+             * Format: double
+             * @description In TAO: every subnet's net flow at the bucket's last block, added up, what was bought into the pools less what was sold out since block 9,750,434 (2026-12-18 16:01 UTC), each flow weighing less as it ages. Null before.
+             */
+            flow_net_tao: number | null;
+            /**
+             * Format: double
+             * @description In TAO: `flow_net_tao` less the purchases still maturing, the flow TaoFlow v2 ranks the subnets by. Null before.
+             */
+            flow_credited_tao: number | null;
+            /**
+             * Format: double
+             * @description Percent of the TAO emission the Flow Gate moves from some subnets to others, or would move while root keeps it off (`flow_gate_enabled` on `/network-metrics/`). Null before.
+             */
+            flow_gate_shift_pct: number | null;
             /**
              * Format: double
              * @description In TAO: `total_issuance_tao` less TotalIssuance at dTAO's first block, 4,920,351 (8,372,055.056 TAO).
@@ -4650,7 +5158,7 @@ export interface components {
             pools_from_root_claims_tao: number | null;
             /**
              * Format: double
-             * @description In TAO: the rest of the pools' change, what moves without a wallet's trade: dissolved subnets' pools paid back to their holders (the rest burned), new subnets' seed, the swap fees paid to block authors, the basket funds' trades. Set on a bucket with a snapshot; a change around a bucket without its flows is left out.
+             * @description In TAO: the rest of the pools' change, what moves without a wallet's trade: dissolved subnets' pools paid back to their holders (the rest burned), new subnets' seed, the swap fees paid to block authors, the basket funds' trades and, since 2026-12-16, the pool tax. Set on a bucket with a snapshot; a change around a bucket without its flows is left out.
              */
             pools_from_protocol_tao: number | null;
             /**
@@ -4665,7 +5173,7 @@ export interface components {
             root_share_pct: number | null;
             /**
              * Format: double
-             * @description Percent of `total_issuance_tao` in neither: `available_tao` plus `outside_pools_tao`. The three shares add up to 100.
+             * @description Percent of `total_issuance_tao` in neither: `available_tao` plus `outside_pools_tao`. The three shares and the burned TAO's add up to 100.
              */
             wallets_share_pct: number | null;
             /** @description Subnets with emission (out of their startup mode) whose pool holds more than 1,000 alpha at the bucket's snapshot and has a candle at its last hour, root out: the set the three price figures cover. Null without a snapshot. */
@@ -4873,13 +5381,20 @@ export interface components {
              * @description Percent: `subnets_stake_rao` over `total_staked_rao`, to two decimals. Null when nothing is staked.
              */
             subnets_share_pct?: number | null;
-            /** @description In rao. Free TAO: issued and not staked. */
+            /** @description In rao. Free TAO: issued, not staked and not burned. */
             available_rao?: number;
             /**
              * Format: double
-             * @description In TAO. The same value as `available_rao`: TAO issued and not staked.
+             * @description In TAO. The same value as `available_rao`: TAO issued, not staked and not burned.
              */
             available_tao?: number;
+            /** @description In rao. Every TAO the chain has burned since it counts them, from runtime 508 (2026-12-16). The issuance still counts them, so none is minted again. Null on an earlier day. */
+            burned_rao?: number | null;
+            /**
+             * Format: double
+             * @description In TAO. The same value as `burned_rao`.
+             */
+            burned_tao?: number | null;
             /**
              * Format: double
              * @description In TAO per alpha. Every subnet's pool price added up, root and pools holding 1,000 alpha or less left out; null before dTAO.
@@ -4943,9 +5458,14 @@ export interface components {
             outside_pools_tao: number;
             /**
              * Format: double
-             * @description In TAO. Free TAO: issued and not staked. With the three stake figures it adds up to the issuance.
+             * @description In TAO. Free TAO: issued, not staked and not burned. With the three stake figures and `burned_tao` it adds up to the issuance.
              */
             available_tao: number;
+            /**
+             * Format: double
+             * @description In TAO: every TAO the chain has burned since it counts them, from runtime 508 (2026-12-16). The issuance still counts them, so none is minted again. Null before.
+             */
+            burned_tao: number | null;
             /** @description In 10^-9 US dollars per TAO, gamma units per TAO. The price a gamma mint valued TAO at, read at the day's last block; null before the chain kept it (2026-11-05), while no price was fed, or for a day read before the column. */
             tao_usd_price: number | null;
         };
@@ -4979,6 +5499,18 @@ export interface components {
              * @description In TAO. Swap volume through the subnet's pool during the bucket, buys and sells added together.
              */
             volume: number;
+        };
+        OpenTotals: {
+            /** @description Positions open, every side. */
+            positions: number;
+            /** @description Coldkeys holding one at least. */
+            holders: number;
+            /** @description Alpha the open shorts owe, in rao. */
+            synthetic_alpha: string;
+            /** @description TAO the open shorts sold their alpha for, in rao. */
+            proceeds: string;
+            /** @description TAO the open shorts posted at their open, in rao. */
+            collateral: string;
         };
         PaginatedAccount: {
             /** @description This page's coldkeys, in `rank` order. */
@@ -5018,6 +5550,34 @@ export interface components {
             results: components["schemas"]["ExtrinsicRowV2"][];
             /** @description Where this page sits in the list, and whether another follows. */
             pagination: components["schemas"]["ExtrinsicPagination"];
+        };
+        PaginatedLendingEvent: {
+            /** @description This page's rows, in the order the operation states. */
+            results: components["schemas"]["LendingEvent"][];
+            /** @description Where this page sits in the list, and whether another follows. */
+            pagination: components["schemas"]["Pagination"];
+            /**
+             * @description `action` when the page counts actions (`group=action`), absent when it counts events.
+             *
+             *     * `action` - action
+             */
+            group?: components["schemas"]["GroupEnum"];
+        };
+        /** @description One page of positions, in the order the answer names. */
+        PaginatedLendingPosition: {
+            /** @description This page's positions, in the order `sort_by` and `sort_dir` name. */
+            results: components["schemas"]["LendingPosition"][];
+            /** @description Where this page sits in the list, and whether another follows. */
+            pagination: components["schemas"]["Pagination"];
+            /** @description The order applied: the `sort_by` asked, else `opened_block`. */
+            sort_by: string;
+            /**
+             * @description The direction applied: the `sort_dir` asked, else `desc`.
+             *
+             *     * `asc` - asc
+             *     * `desc` - desc
+             */
+            sort_dir: components["schemas"]["SortDirEnum"];
         };
         PaginatedMultisigAccount: {
             /** @description This page's accounts, newest activity first. */
@@ -5081,6 +5641,24 @@ export interface components {
             has_previous: boolean;
             /** @description Where the list offers a cursor form (`/v2/subnets/{netuid}/?delegators=true`, `/v2/validators/{hotkey}/`): the `after=` that reads the page after this one, null on the last page, and valid only under the sort, direction and grouping that issued it (a 400 otherwise). Absent on lists with no cursor form. */
             next_cursor?: string | null;
+        };
+        Params: {
+            /** @description Collateral plus proceeds a short must hold, in bps of the larger of its proceeds and notional. */
+            cover_bps: number;
+            /** @description A subnet's open-interest cap, in bps of its pool TAO: the open shorts' protected principal plus their lift, and the shorts closed earlier in the block. */
+            max_short_share_bps: number;
+            /** @description Blocks after which the chain closes a short. */
+            max_short_duration_blocks: number;
+            /** @description Blocks after which the chain closes a long of either kind. */
+            max_long_duration_blocks: number | null;
+            /** @description Smallest notional a position opens with, in rao. */
+            min_notional: string;
+            /** @description Base APR the chain stores, in bps a year: the floor of the short base rate until spec 508, whose short rate no longer reads it. */
+            apr_bps: number;
+            /** @description Ceiling of the short rate, in bps a year. */
+            rate_cap_bps: number;
+            /** @description Blocks between two interest charges of a position. */
+            charge_interval_blocks: number;
         };
         ParentEntry: {
             /** @description The parent hotkey. */
@@ -5367,10 +5945,10 @@ export interface components {
             account_known: boolean;
             /**
              * Format: date-time
-             * @description When `pnl` was computed: the request instant when `pnl_source` is `live`, else the nightly run's.
+             * @description When `pnl` was computed: the request instant when `pnl_source` is `live`, else the stored replay's.
              */
             as_of: string | null;
-            /** @description `live`: `pnl` was replayed at request time and marked at spot. `snapshot`: the nightly rows, served when the coldkey is too large to replay per request, the box-wide replay budget is spent, or the replay failed. Null when `pnl` is null. */
+            /** @description `live`: `pnl` was replayed at request time and marked at spot. `snapshot`: the last stored replay, served when the coldkey is too large to replay per request, the box-wide replay budget is spent, or the replay failed. Null when `pnl` is null. */
             pnl_source: string | null;
             /** @description The returns, from the nightly snapshot, closing at `apy_as_of`. Null until the coldkey has one. */
             apy: components["schemas"]["PortfolioApy"] | null;
@@ -5379,7 +5957,7 @@ export interface components {
              * @description The instant the `apy` windows close on: yesterday 23:59:59 UTC at the nightly, the last day whose balance row is finalized, never an intraday row. Null on a snapshot written before 2026-09.
              */
             apy_as_of: string | null;
-            /** @description Profit and loss over all time, replayed live or read from the nightly rows, as `pnl_source` says. Null when the coldkey has none. */
+            /** @description Profit and loss over all time, replayed live or read from the last stored replay, as `pnl_source` says. Null when the coldkey has none. */
             pnl: components["schemas"]["PortfolioPnl"] | null;
             /** @description The unrealized move of the last 24 hours on the alpha held now, at request time. Null when the coldkey holds no stake. */
             rolling_24h: components["schemas"]["PortfolioRolling24h"] | null;
@@ -5518,7 +6096,7 @@ export interface components {
              * @description Null when the coldkey traded only this netuid's dissolved occupants.
              */
             as_of: string | null;
-            /** @description `live`: `pnl` was replayed at request time and marked at spot. `snapshot`: the nightly rows, served when the coldkey is too large to replay per request, the box-wide replay budget is spent, or the replay failed. Null when `pnl` is null. */
+            /** @description `live`: `pnl` was replayed at request time and marked at spot. `snapshot`: the last stored replay, served when the coldkey is too large to replay per request, the box-wide replay budget is spent, or the replay failed. Null when `pnl` is null. */
             pnl_source: string | null;
             /** @description This subnet's returns, from the nightly snapshot. Null when it has none. On root (netuid 0) the position is the root stake plus the fund shares at what a claim would pay (`root_rewards` of `/portfolio-balance/`): `alpha` and `tao` are one rate wherever both are set, the funds' value moves included. Stake moved in or out and share purchases are flows; a claim, which moves shares into the stake, is neither flow nor yield. */
             apy: components["schemas"]["PortfolioApy"] | null;
@@ -5978,12 +6556,60 @@ export interface components {
          * @enum {string}
          */
         SearchValidatorHitTypeEnum: "validator";
+        ShortTotals: {
+            /** @description Positions of that side open. */
+            open: number;
+            /** @description Coldkeys holding one. */
+            open_holders: number;
+            /** @description Ever opened. */
+            opened: number;
+            /** @description Closed by their holder. */
+            closed: number;
+            /** @description Closed by the chain at the end of their term. */
+            expired: number;
+            /** @description Defaulted by the chain: at a charge that left them no collateral, or, from spec 508, a short at an end it could not close in full. */
+            defaulted: number;
+            /** @description Settled when their subnet dissolved. */
+            settled: number;
+            /** @description TAO their interest burned, in rao: that side's part of `all_time.interest_burned`. */
+            interest_burned: string;
+            /** @description Shorts opened in the 24 hours before `as_of_time`. */
+            opened_24h: number;
+            /** @description Shorts that ended in those 24 hours, however they ended. */
+            ended_24h: number;
+            /** @description TAO the shorts opened in those 24 hours sold their alpha for, in rao. */
+            proceeds_24h: string;
+        };
         /**
          * @description * `buy` - buy
          *     * `sell` - sell
          * @enum {string}
          */
         SideEnum: "buy" | "sell";
+        SideTotals: {
+            /** @description Positions of that side open. */
+            open: number;
+            /** @description Coldkeys holding one. */
+            open_holders: number;
+            /** @description Ever opened. */
+            opened: number;
+            /** @description Closed by their holder. */
+            closed: number;
+            /** @description Closed by the chain at the end of their term. */
+            expired: number;
+            /** @description Defaulted by the chain: at a charge that left them no collateral, or, from spec 508, a short at an end it could not close in full. */
+            defaulted: number;
+            /** @description Settled when their subnet dissolved. */
+            settled: number;
+            /** @description TAO their interest burned, in rao: that side's part of `all_time.interest_burned`. */
+            interest_burned: string;
+        };
+        /**
+         * @description * `asc` - asc
+         *     * `desc` - desc
+         * @enum {string}
+         */
+        SortDirEnum: "asc" | "desc";
         StakeTransfer: {
             readonly block: number;
             /**
@@ -6127,6 +6753,16 @@ export interface components {
              * @description `/v2/` with `group_by=coldkey` only. In TAO. What the coldkey bought on this subnet less what it sold there over the last 90 days, up to 5 minutes old: the trades `/trades/` serves, so no move or transfer within the subnet. 0 without any, null until first computed.
              */
             net_flow_90d?: number | null;
+            /**
+             * Format: double
+             * @description `/v2/` with `group_by=coldkey` only. In TAO. What the alpha held is worth at the subnet's current price, less what it cost, at weighted-average cost: `pnl.unrealized.tao.wac` of the subnet's entry in `/portfolio-pnl-apy/`. A trade counts within minutes. Null on root, and until a new coldkey is first counted.
+             */
+            unrealized_pnl_tao?: number | null;
+            /**
+             * Format: double
+             * @description `/v2/` with `group_by=coldkey` only. In TAO. What the coldkey's sales on this subnet paid, less what the alpha sold had cost, at weighted-average cost: `pnl.realized.tao.wac` of the subnet's entry in `/portfolio-pnl-apy/`. A trade counts within minutes. Null on root, and until a new coldkey is first counted.
+             */
+            realized_pnl_tao?: number | null;
         };
         /** @description Deregistration risk. Null on root and on destroyed subnets. */
         SubnetDereg: {
@@ -6745,6 +7381,33 @@ export interface components {
             /** @description In alpha rao. Emission allotted to the gamma shares and not converted into gamma yet. Null on root and before the first read. */
             gamma_emission_unconverted: number | null;
             /**
+             * Format: double
+             * @description In TAO. What was bought into the subnet's pool less what was sold out of it since block 9,750,434 (2026-12-18) or its registration, each flow weighing less as it ages. Null on root and before the first read.
+             */
+            flow_net_tao: number | null;
+            /**
+             * Format: double
+             * @description In TAO. `flow_net_tao` less the purchases still maturing: the flow TaoFlow v2 ranks the subnets by. Null on root and before the first read.
+             */
+            flow_credited_tao: number | null;
+            /** @description The subnet's place by `flow_credited_tao` over the square root of its pool's TAO, 1 the first; 0 when the chain does not rank it. Null on root and before the first read. */
+            flow_rank: number | null;
+            /**
+             * Format: double
+             * @description A fraction from 0 to 1 of the subnet's moving price: what the chain counts of it to share the emission out, less while the pool's TAO is recent. Also null on a subnet the chain does not emit to. Null on root and before the first read.
+             */
+            flow_price_maturity: number | null;
+            /**
+             * Format: double
+             * @description Percent: the subnet's share of the TAO emission without the Flow Gate. Null on root and before the first read.
+             */
+            flow_gate_off_percent: number | null;
+            /**
+             * Format: double
+             * @description Percent: its share with the Flow Gate, which weighs each subnet by its `flow_rank`, whether the chain has it on or not. Null on root and before the first read.
+             */
+            flow_gate_on_percent: number | null;
+            /**
              * Format: date-time
              * @description When the subnet's emission was last switched on or off; null when never since it registered.
              */
@@ -6770,6 +7433,8 @@ export interface components {
             gamma_emission_inbound: components["schemas"]["GammaInboundShare"][] | null;
             /** @description Whether gamma can be minted at all, and the TAO/USD price that values a mint. The same for every subnet. */
             gamma_context: components["schemas"]["GammaContext"];
+            /** @description Whether the Flow Gate is on, and how it weighs a rank. The same for every subnet. */
+            flow_context: components["schemas"]["FlowContext"];
             /** @description Whether the chain pays root stakers their part of the validators' share, which it recycles otherwise; `root_sell_ema_sum` above 1. The same for every subnet; null before the first read. */
             root_sell: boolean | null;
             /**
@@ -7100,6 +7765,33 @@ export interface components {
             gamma_minted: number | null;
             /** @description In gamma units, 10^9 per gamma. The gamma spent from this subnet's deposits that day, which the chain destroyed; null for a day computed before the column. */
             gamma_spent: number | null;
+            /**
+             * Format: double
+             * @description In TAO. What was bought into the subnet's pool less what was sold out of it since block 9,750,434 (2026-12-18) or its registration, each flow weighing less as it ages. Null before the chain kept it (2026-12-18) and for a day read before the column.
+             */
+            flow_net_tao: number | null;
+            /**
+             * Format: double
+             * @description In TAO. `flow_net_tao` less the purchases still maturing: the flow TaoFlow v2 ranks the subnets by. Null before the chain kept it (2026-12-18) and for a day read before the column.
+             */
+            flow_credited_tao: number | null;
+            /** @description The subnet's place by `flow_credited_tao` over the square root of its pool's TAO, 1 the first; 0 when the chain does not rank it. Null before the chain kept it (2026-12-18) and for a day read before the column. */
+            flow_rank: number | null;
+            /**
+             * Format: double
+             * @description A fraction from 0 to 1 of the subnet's moving price: what the chain counts of it to share the emission out, less while the pool's TAO is recent. Also null on a subnet the chain does not emit to. Null before the chain kept it (2026-12-18) and for a day read before the column.
+             */
+            flow_price_maturity: number | null;
+            /**
+             * Format: double
+             * @description Percent: the subnet's share of the TAO emission without the Flow Gate. Null before the chain kept it (2026-12-18) and for a day read before the column.
+             */
+            flow_gate_off_percent: number | null;
+            /**
+             * Format: double
+             * @description Percent: its share with the Flow Gate, which weighs each subnet by its `flow_rank`, whether the chain has it on or not. Null before the chain kept it (2026-12-18) and for a day read before the column.
+             */
+            flow_gate_on_percent: number | null;
         };
         SubnetHistoryV2: {
             netuid: number;
@@ -7142,6 +7834,8 @@ export interface components {
             dereg_context: components["schemas"]["DeregContext"];
             /** @description Whether gamma can be minted at all, and the TAO/USD price that values a mint. The same for every subnet. */
             gamma_context: components["schemas"]["GammaContext"];
+            /** @description Whether the Flow Gate is on, and how it weighs a rank. The same for every subnet. */
+            flow_context: components["schemas"]["FlowContext"];
         };
         /** @description One neuron of the subnet, as served inside `/subnets/{netuid}/`. */
         SubnetNeuron: {
@@ -7638,8 +8332,9 @@ export interface components {
         };
         /**
          * @description One subnet, `/v2/` shape: the chain's alpha buys come as `excess_tao_emission_percent` alone, `emission_ema_percent` is
-         *     unrounded, and `emission_is_enabled` and the gamma fields are added. Gamma is the subnet's service credit, minted by burning
-         *     its alpha, one gamma per US dollar it is worth.
+         *     unrounded, and `emission_is_enabled`, the gamma and the flow fields are added. Gamma is the subnet's service credit, minted by
+         *     burning its alpha, one gamma per US dollar it is worth. The flows are TaoFlow v2's, which ranks the subnets by the TAO they
+         *     attract and keep.
          */
         SubnetRowV2: {
             /** @description Netuid. */
@@ -7941,6 +8636,33 @@ export interface components {
             gamma_emission_pending: number | null;
             /** @description In alpha rao. Emission allotted to the gamma shares and not converted into gamma yet. Null on root and before the first read. */
             gamma_emission_unconverted: number | null;
+            /**
+             * Format: double
+             * @description In TAO. What was bought into the subnet's pool less what was sold out of it since block 9,750,434 (2026-12-18) or its registration, each flow weighing less as it ages. Null on root and before the first read.
+             */
+            flow_net_tao: number | null;
+            /**
+             * Format: double
+             * @description In TAO. `flow_net_tao` less the purchases still maturing: the flow TaoFlow v2 ranks the subnets by. Null on root and before the first read.
+             */
+            flow_credited_tao: number | null;
+            /** @description The subnet's place by `flow_credited_tao` over the square root of its pool's TAO, 1 the first; 0 when the chain does not rank it. Null on root and before the first read. */
+            flow_rank: number | null;
+            /**
+             * Format: double
+             * @description A fraction from 0 to 1 of the subnet's moving price: what the chain counts of it to share the emission out, less while the pool's TAO is recent. Also null on a subnet the chain does not emit to. Null on root and before the first read.
+             */
+            flow_price_maturity: number | null;
+            /**
+             * Format: double
+             * @description Percent: the subnet's share of the TAO emission without the Flow Gate. Null on root and before the first read.
+             */
+            flow_gate_off_percent: number | null;
+            /**
+             * Format: double
+             * @description Percent: its share with the Flow Gate, which weighs each subnet by its `flow_rank`, whether the chain has it on or not. Null on root and before the first read.
+             */
+            flow_gate_on_percent: number | null;
         };
         /**
          * @description One validator hotkey of the subnet. On root (netuid 0) the yields are those of root stake, `apy_*` equals `apr_*`, and
@@ -8103,6 +8825,14 @@ export interface components {
             count: number;
             /** @description Every neuron of the mechanism with a stored vector, by uid; `?uid=` keeps that one alone. */
             voters: components["schemas"]["WeightVoter"][];
+        };
+        Switches: {
+            /** @description `IsShortingEnabled`. */
+            shorts: boolean;
+            /** @description `IsLongingEnabled`: the pallet's `long`, which lends TAO against staked alpha. */
+            longs: boolean;
+            /** @description `IsBuyLongingEnabled`: the pallet's `buy_long`, which lends TAO that buys alpha. */
+            buy_longs: boolean;
         };
         /**
          * @description The filters the page applied, echoed back; `coldkey`, `hotkey`, `success` and `before` are not. The five optional keys are
@@ -9616,7 +10346,7 @@ export interface operations {
                 action?: string;
                 /** @description Only this block. 400 when not an integer. */
                 block?: number;
-                /** @description Call name. An unknown call returns an empty page, not a 404. A call too frequent to page from its index alone needs a scope (`account`, `signer`, `target`, `netuid` or `block`) and answers 400 without one. */
+                /** @description Call name. An unknown call returns an empty page, not a 404. A call too frequent to page from its index alone needs a scope (`account`, `signer`, `target`, `netuid` or `block`) and answers 400 without one. On a `netuid` without `account`, such a call also needs `block`, or a `from_block` and `to_block` range of 30 days at most, unless it is a `Utility.batch*` or a call the `action` filter groups. */
                 call?: string;
                 /** @description Extrinsic family. An unknown value is ignored, never a 400. */
                 category?: "evm" | "other" | "staking" | "transfers";
@@ -9626,7 +10356,7 @@ export interface operations {
                 from_block?: number;
                 /** @description Upper bound on the extrinsic's rao value. Same validation. */
                 max_value_rao?: number;
-                /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of 90 days at most. */
+                /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of a day (7,200 blocks) at most. */
                 min_value_rao?: number;
                 /** @description Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`) and answers 400 without one. */
                 module?: string;
@@ -9745,7 +10475,7 @@ export interface operations {
                 action?: string;
                 /** @description Upper bound on the extrinsic's rao value. Same validation. */
                 max_value_rao?: number;
-                /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of 90 days at most. */
+                /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of a day (7,200 blocks) at most. */
                 min_value_rao?: number;
                 /** @description Filter to one subnet. 0 is root, a real subnet. 400 when not an integer. */
                 netuid?: number;
@@ -10610,7 +11340,7 @@ export interface operations {
             query?: {
                 /** @description Filter delegators to one coldkey. `/v2/` only. */
                 account?: string;
-                /** @description Cursor form of the delegator list, `/v2/` only: the `next_cursor` of a previous page reads the page after it in the same sort, search and grouping, with no depth limit; `page` is ignored. 400 on a cursor this endpoint did not issue. */
+                /** @description Cursor form of the delegator list, `/v2/` only: the `next_cursor` of a previous page reads the page after it in the same sort, search and grouping, with no depth limit; `page` is ignored. A row whose sort value moves between two pages can be skipped or repeated: `sort_by=account` walks each one once. 400 on a cursor this endpoint did not issue. */
                 after?: string;
                 /** @description Add the delegator table. Only the literal `true` enables it. */
                 delegators?: boolean;
@@ -10626,8 +11356,8 @@ export interface operations {
                 parents?: boolean;
                 /** @description Filter delegators on account or validator hotkey. `/v2/` only. */
                 search?: string;
-                /** @description Delegator sort column. `/v2/` only; an unknown value falls back to the default. With `group_by=coldkey`, `net_flow_*` lists every coldkey whose net flow over that window is not zero, those that sold everything included. Default `alpha_root_tao`. */
-                sort_by?: "account" | "alpha_raw_tao" | "alpha_root_tao" | "net_flow_24h" | "net_flow_30d" | "net_flow_7d" | "net_flow_90d" | "stake_percent" | "validator_hotkey";
+                /** @description Delegator sort column. `/v2/` only; an unknown value falls back to the default. With `group_by=coldkey`, `net_flow_*` lists every coldkey whose net flow over that window is not zero, those that sold everything included, and `unrealized_pnl_tao` and `realized_pnl_tao` the coldkeys that hold and have one. Default `alpha_root_tao`. */
+                sort_by?: "account" | "alpha_raw_tao" | "alpha_root_tao" | "net_flow_24h" | "net_flow_30d" | "net_flow_7d" | "net_flow_90d" | "realized_pnl_tao" | "stake_percent" | "unrealized_pnl_tao" | "validator_hotkey";
                 /** @description Sort direction. Default `desc`. `/v2/` only. */
                 sort_dir?: "asc" | "desc";
             };
@@ -11051,7 +11781,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Rate limit exceeded (30/minute, per IP). `Retry-After` carries the seconds to wait. */
+            /** @description Rate limit exceeded (3/minute, per IP). `Retry-After` carries the seconds to wait. */
             429: {
                 headers: {
                     /** @description Seconds before the next request is accepted. */
@@ -12004,6 +12734,364 @@ export interface operations {
             };
         };
     };
+    v1_lending_events_retrieve: {
+        parameters: {
+            query?: {
+                /** @description With `group=action`, `false` leaves out the actions that are an interest charge a block hook emitted alone (default `true`). */
+                charges?: boolean;
+                /** @description Events at this block or later only. 400 when not an integer. */
+                from_block?: number;
+                /** @description What a page counts, events or actions with all their events, 400 otherwise. Default `event`. */
+                group?: "action" | "event";
+                /** @description A coldkey SS58 address: its rows only. 400 when malformed. */
+                holder?: string;
+                /** @description One event name only, as the pallet spells it (`PositionOpened`). */
+                name?: string;
+                /** @description One subnet's rows only. 400 when not an integer. */
+                netuid?: number;
+                /** @description The network: `finney` (mainnet), or `test`, which is not indexed and answers empty. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description 1-based page number. Defaults to 1; an unparseable value falls back to it. */
+                page?: number;
+                /** @description Rows per page. Default 25, clamped to [1, 100]. */
+                page_size?: number;
+                /** @description Events at this block or earlier only. 400 when not an integer. */
+                to_block?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedLendingEvent"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_leaderboard_retrieve: {
+        parameters: {
+            query?: {
+                /** @description A coldkey SS58 address: its rows only. 400 when malformed. */
+                holder?: string;
+                /** @description The network: `finney` (mainnet), or `test`, which is not indexed and answers empty. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description 1-based page number. Defaults to 1; an unparseable value falls back to it. */
+                page?: number;
+                /** @description Rows per page. Default 25, clamped to [1, 100]. */
+                page_size?: number;
+                /** @description The order: a field of the rows. 400 otherwise. Default `result`. */
+                sort_by?: "balance" | "ended_positions" | "ended_shorts" | "held" | "holder" | "interest_burned" | "latent" | "open_collateral" | "open_positions" | "open_shorts" | "realized" | "result";
+                /** @description Sort direction. Default `desc`. 400 otherwise. */
+                sort_dir?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the ranking. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingLeaderboard"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_markets_retrieve: {
+        parameters: {
+            query?: {
+                /** @description The network: `finney` (mainnet), or `test`, which is not indexed and answers empty. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The markets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingMarkets"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_markets_history_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Inclusive lower bound, `YYYY-MM-DD` or an ISO 8601 time. 400 otherwise. */
+                from?: string;
+                /** @description The network: `finney` (mainnet), or `test`, which is not indexed and answers empty. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description Bucket size. 400 otherwise. Default `1h`. */
+                resolution?: "1d" | "1h" | "5m";
+                /** @description Inclusive upper bound, `YYYY-MM-DD` or an ISO 8601 time. Default: now. 400 otherwise. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The subnet. */
+                netuid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subnet's points. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingMarketHistory"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_overview_retrieve: {
+        parameters: {
+            query?: {
+                /** @description The network: `finney` (mainnet), or `test`, which is not indexed and answers empty. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pallet on that network. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingOverview"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_positions_retrieve: {
+        parameters: {
+            query?: {
+                /** @description A coldkey SS58 address: its rows only. 400 when malformed. */
+                holder?: string;
+                /** @description One subnet's rows only. 400 when not an integer. */
+                netuid?: number;
+                /** @description The network: `finney` (mainnet), or `test`, which is not indexed and answers empty. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description 1-based page number. Defaults to 1; an unparseable value falls back to it. */
+                page?: number;
+                /** @description Rows per page. Default 25, clamped to [1, 100]. */
+                page_size?: number;
+                /** @description One side only: the pallet's names. 400 otherwise. */
+                side?: "buy_long" | "long" | "short";
+                /** @description The order: a field of the rows, `duration` the blocks an ended position lasted. 400 otherwise. Default `opened_block`. */
+                sort_by?: "collateral" | "cost" | "duration" | "ended_block" | "holder" | "interest_burned" | "latent_pnl" | "netuid" | "opened_block" | "pnl" | "proceeds" | "q";
+                /** @description Sort direction. Default `desc`. 400 otherwise. */
+                sort_dir?: "asc" | "desc";
+                /** @description `open` or `ended` only. 400 otherwise. */
+                status?: "ended" | "open";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of positions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedLendingPosition"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_lending_stats_daily_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Inclusive lower bound, `YYYY-MM-DD` or an ISO 8601 time. 400 otherwise. */
+                from?: string;
+                /** @description The network: `finney` (mainnet), or `test`, which is not indexed and answers empty. 400 otherwise. Default `finney`. */
+                network?: "finney" | "test";
+                /** @description Inclusive upper bound, `YYYY-MM-DD` or an ISO 8601 time. Default: now. 400 otherwise. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per day, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LendingDaily"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     v1_miner_rewards_list: {
         parameters: {
             query?: {
@@ -12357,7 +13445,7 @@ export interface operations {
                 action?: string;
                 /** @description Only this block. 400 when not an integer. */
                 block?: number;
-                /** @description Call name. An unknown call returns an empty page, not a 404. A call too frequent to page from its index alone needs a scope (`account`, `signer`, `target`, `netuid` or `block`) and answers 400 without one. */
+                /** @description Call name. An unknown call returns an empty page, not a 404. A call too frequent to page from its index alone needs a scope (`account`, `signer`, `target`, `netuid` or `block`) and answers 400 without one. On a `netuid` without `account`, such a call also needs `block`, or a `from_block` and `to_block` range of 30 days at most, unless it is a `Utility.batch*` or a call the `action` filter groups. */
                 call?: string;
                 /** @description Extrinsic family. An unknown value is ignored, never a 400. */
                 category?: "evm" | "other" | "staking" | "transfers";
@@ -12367,7 +13455,7 @@ export interface operations {
                 from_block?: number;
                 /** @description Upper bound on the extrinsic's rao value. Same validation. */
                 max_value_rao?: number;
-                /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of 90 days at most. */
+                /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of a day (7,200 blocks) at most. */
                 min_value_rao?: number;
                 /** @description Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`) and answers 400 without one. */
                 module?: string;
@@ -12486,7 +13574,7 @@ export interface operations {
                 action?: string;
                 /** @description Upper bound on the extrinsic's rao value. Same validation. */
                 max_value_rao?: number;
-                /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of 90 days at most. */
+                /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of a day (7,200 blocks) at most. */
                 min_value_rao?: number;
                 /** @description Filter to one subnet. 0 is root, a real subnet. 400 when not an integer. */
                 netuid?: number;
@@ -12548,7 +13636,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every subnet by netuid, with the deregistration and gamma contexts the rows share. */
+            /** @description Every subnet by netuid, with the deregistration, gamma and flow contexts the rows share. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12584,7 +13672,7 @@ export interface operations {
             query?: {
                 /** @description Filter delegators to one coldkey. `/v2/` only. */
                 account?: string;
-                /** @description Cursor form of the delegator list, `/v2/` only: the `next_cursor` of a previous page reads the page after it in the same sort, search and grouping, with no depth limit; `page` is ignored. 400 on a cursor this endpoint did not issue. */
+                /** @description Cursor form of the delegator list, `/v2/` only: the `next_cursor` of a previous page reads the page after it in the same sort, search and grouping, with no depth limit; `page` is ignored. A row whose sort value moves between two pages can be skipped or repeated: `sort_by=account` walks each one once. 400 on a cursor this endpoint did not issue. */
                 after?: string;
                 /** @description Add the delegator table. Only the literal `true` enables it. */
                 delegators?: boolean;
@@ -12602,8 +13690,8 @@ export interface operations {
                 parents?: boolean;
                 /** @description Filter delegators on account or validator hotkey. `/v2/` only. */
                 search?: string;
-                /** @description Delegator sort column. `/v2/` only; an unknown value falls back to the default. With `group_by=coldkey`, `net_flow_*` lists every coldkey whose net flow over that window is not zero, those that sold everything included. Default `alpha_root_tao`. */
-                sort_by?: "account" | "alpha_raw_tao" | "alpha_root_tao" | "net_flow_24h" | "net_flow_30d" | "net_flow_7d" | "net_flow_90d" | "stake_percent" | "validator_hotkey";
+                /** @description Delegator sort column. `/v2/` only; an unknown value falls back to the default. With `group_by=coldkey`, `net_flow_*` lists every coldkey whose net flow over that window is not zero, those that sold everything included, and `unrealized_pnl_tao` and `realized_pnl_tao` the coldkeys that hold and have one. Default `alpha_root_tao`. */
+                sort_by?: "account" | "alpha_raw_tao" | "alpha_root_tao" | "net_flow_24h" | "net_flow_30d" | "net_flow_7d" | "net_flow_90d" | "realized_pnl_tao" | "stake_percent" | "unrealized_pnl_tao" | "validator_hotkey";
                 /** @description Sort direction. Default `desc`. `/v2/` only. */
                 sort_dir?: "asc" | "desc";
             };
