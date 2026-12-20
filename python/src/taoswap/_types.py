@@ -27,6 +27,7 @@ __all__ = [
     "ConvictionLockersOther",
     "DeregContext",
     "EmissionWeights",
+    "FlowContext",
     "GammaContext",
     "GammaInboundShare",
     "GammaService",
@@ -356,6 +357,16 @@ class EmissionWeights(TypedDict):
     miner: float
 
 
+class FlowContext(TypedDict):
+    flow_gate_enabled: bool | None
+    flow_start_block: int | None
+    flow_gate_rank: int | None
+    flow_gate_temperature: float | None
+    flow_maturity_lambda: float | None
+    flow_maturity_blocks: int | None
+    flow_decay_blocks: int | None
+
+
 class GammaContext(TypedDict):
     gamma_enabled: bool | None
     tao_usd_oracle: str | None
@@ -555,6 +566,8 @@ class NetworkStats(_NetworkStatsRequired, total=False):
     subnets_share_pct: float | None
     available_rao: int
     available_tao: float
+    burned_rao: int | None
+    burned_tao: float | None
     sum_alpha_price: float | None
     subnets_market_cap_tao: float | None
     subnet_reg_cost_tao: float
@@ -938,6 +951,8 @@ class SubnetDelegator(_SubnetDelegatorRequired, total=False):
     net_flow_7d: float | None
     net_flow_30d: float | None
     net_flow_90d: float | None
+    unrealized_pnl_tao: float | None
+    realized_pnl_tao: float | None
 
 
 class SubnetDereg(TypedDict):
@@ -1031,12 +1046,19 @@ class _SubnetDetailV2Required(TypedDict):
     gamma_emission_shares: list[GammaShare] | None
     gamma_emission_pending: int | None
     gamma_emission_unconverted: int | None
+    flow_net_tao: float | None
+    flow_credited_tao: float | None
+    flow_rank: int | None
+    flow_price_maturity: float | None
+    flow_gate_off_percent: float | None
+    flow_gate_on_percent: float | None
     emission_enabled_set_at: str | None
     circulating_supply: float | None
     mechid: int
     gamma_services: list[GammaService] | None
     gamma_emission_inbound: list[GammaInboundShare] | None
     gamma_context: GammaContext
+    flow_context: FlowContext
     root_sell: bool | None
     root_sell_ema_sum: float | None
 
@@ -1094,6 +1116,12 @@ class SubnetHistoryRowV2(TypedDict):
     gamma_emission_unconverted: int | None
     gamma_minted: int | None
     gamma_spent: int | None
+    flow_net_tao: float | None
+    flow_credited_tao: float | None
+    flow_rank: int | None
+    flow_price_maturity: float | None
+    flow_gate_off_percent: float | None
+    flow_gate_on_percent: float | None
 
 
 class SubnetHistoryV2(TypedDict):
@@ -1117,6 +1145,7 @@ class SubnetListV2(TypedDict):
     results: list[SubnetRowV2]
     dereg_context: DeregContext
     gamma_context: GammaContext
+    flow_context: FlowContext
 
 
 class _SubnetNeuronRequired(TypedDict):
@@ -1258,6 +1287,12 @@ class SubnetRowV2(TypedDict):
     gamma_emission_shares: list[GammaShare] | None
     gamma_emission_pending: int | None
     gamma_emission_unconverted: int | None
+    flow_net_tao: float | None
+    flow_credited_tao: float | None
+    flow_rank: int | None
+    flow_price_maturity: float | None
+    flow_gate_off_percent: float | None
+    flow_gate_on_percent: float | None
 
 
 class _SubnetValidatorRowRequired(TypedDict):
