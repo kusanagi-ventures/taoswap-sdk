@@ -1,4 +1,4 @@
-// Bundles the schema copy, without its response examples, and the manifest next to the built server, which reads them at start.
+// Bundles the schema copy, without its response examples, the manifest and the glossary next to the built server, which reads them at start.
 import { readFileSync, writeFileSync } from "node:fs";
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../../../openapi/${name}`, import.meta.url), "utf8"));
@@ -18,3 +18,4 @@ function stripExamples(node, inProperties = false) {
 
 write("taoswap-api.json", stripExamples(read("taoswap-api.json")));
 write("manifest.json", read("manifest.json"));
+write("glossary.json", JSON.parse(readFileSync(new URL("../data/glossary.json", import.meta.url), "utf8")));
