@@ -81,7 +81,7 @@ export const prepareIndicator: ComputedTool = {
     formula: z
       .string()
       .describe(
-        `Parts separated by semicolons, each "name = formula", ${FORMULA_LENGTH} characters at most in all. A named part is a line, ${MAX_LINES} at most, which later parts can use, its name one word of ${NAME_LENGTH} characters at most; entry and exit are the two rules, conditions both, and a test needs both. Values: open, high, low, close, volume, hl2, hlc3, ohlc4, numbers. Functions: sma, ema, rma, wma, stdev, highest, lowest and rsi take (value, bars); atr(bars); crossover(a, b), crossunder(a, b); abs, max, min. Bars are whole numbers up to ${MAX_BARS}, ${MAX_WINDOWS.toLocaleString("en-US")} in all. Also + - * /, > < >= <=, and, or, not, parentheses, and x[1] for x one bar earlier. Example: ${EXAMPLE}`,
+        `Parts separated by semicolons, each "name = formula", ${FORMULA_LENGTH} characters at most in all. A named part, ${MAX_LINES} at most, is a line or a condition that later parts can use, its name one word of ${NAME_LENGTH} characters at most; entry and exit are the two rules, conditions both, and a test needs both. Values: open, high, low, close, volume, hl2, hlc3, ohlc4, numbers. Functions: sma, ema, rma, wma, stdev, highest, lowest and rsi take (value, bars); atr(bars); crossover(a, b), crossunder(a, b); abs, max, min. Bars are whole numbers up to ${MAX_BARS}, ${MAX_WINDOWS.toLocaleString("en-US")} in all. Also + - * /, > < >= <=, and, or, not, parentheses, and x[1] for x one bar earlier. Example: ${EXAMPLE}`,
       ),
     resolution: z
       .enum(RESOLUTIONS)

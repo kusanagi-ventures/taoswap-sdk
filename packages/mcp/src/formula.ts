@@ -19,6 +19,7 @@ export class FormulaError extends Error {
 }
 
 export const FORMULA_LENGTH = 500;
+/** Named parts of a formula, a condition counted too: a chart draws no more lines, and shows every name. */
 export const MAX_LINES = 8;
 /** A name labels a line and stays too short for a sentence: a link shows it on a page that holds a wallet. */
 export const NAME_LENGTH = 16;
@@ -435,7 +436,7 @@ function build(statements: Statement[], bars: Bar[]) {
     if (built.measure.fixed && !uses.has(built)) uses.set(built, new Set());
     lines.push({ ...statement, built: built as Num });
   }
-  return { steps, lines, rules, uses };
+  return { steps, lines, rules, uses, names: known.size };
 }
 
 /** What `a` and `b` give, added, taken away, multiplied or divided. */
@@ -443,10 +444,11 @@ function combine(call: string, a: Measure, b: Measure, compute: (a: number, b: n
   if (a.fixed && b.fixed) return fixed(compute(a.weight, b.weight));
   if (call === "*") return measured(a.price + b.price, a.volume + b.volume, a.weight * b.weight);
   if (call === "/") return measured(a.price - b.price, a.volume - b.volume, a.weight / b.weight);
-  // A plain number shifts a value and leaves what it measures.
+  if (a.price === b.price && a.volume === b.volume) return measured(a.price, a.volume, compute(a.weight, b.weight));
+  // Beside a price or a volume, a plain number shifts the value and leaves what it measures.
   if (b.fixed) return a;
   if (a.fixed) return call === "-" ? { ...b, weight: -b.weight } : b;
-  return a.price === b.price && a.volume === b.volume ? { ...a, weight: compute(a.weight, b.weight) } : OTHER;
+  return OTHER;
 }
 
 /** What the largest or the smallest of several values measures: theirs when they share it, plain numbers aside. */
@@ -495,16 +497,17 @@ export function parseFormula(source: string): Formula {
   // The tidy text is what a link carries, and it can be longer than the source, whose spaces are free.
   const text = statements.map((statement) => `${statement.name} = ${statement.text}`).join("; ");
   if (text.length > FORMULA_LENGTH) throw tooLong(text.length);
-  const { lines, rules, uses } = build(statements, []);
+  const { lines, rules, uses, names } = build(statements, []);
   if (rules.exit && !rules.entry) throw new FormulaError("an exit needs an entry");
   if (lines.length === 0 && !rules.entry) throw new FormulaError("it draws nothing: name a line or an entry");
-  if (lines.length > MAX_LINES) throw new FormulaError(`it takes ${MAX_LINES} lines at most, got ${lines.length}`);
+  if (names > MAX_LINES) throw new FormulaError(`it takes ${MAX_LINES} names at most, got ${names}`);
   const overlay = lines.some(({ built }) => isPrice(built.measure)) || lines.every(({ built }) => built.measure.fixed);
-  /** A named number is drawn where it is a level: held against what is drawn there, or against nothing. */
+  const besideIndex = lines.some(({ built }) => !built.measure.fixed && !isPrice(built.measure));
+  /** A named number is drawn as a level: held against what is drawn there or, when no rule holds it against anything, beside prices alone. */
   const drawn = (built: Num): boolean => {
     if (!built.measure.fixed) return !overlay || isPrice(built.measure);
     const seen = uses.get(built);
-    return !seen?.size || seen.has(overlay ? "price" : "other");
+    return seen?.size ? seen.has(overlay ? "price" : "other") : !(overlay && besideIndex);
   };
   const settles = Math.max(rules.entry?.settles ?? 0, rules.exit?.settles ?? 0);
   return {

@@ -135,12 +135,12 @@ Links carry `utm_source=taoswap-mcp&utm_medium=mcp` and always open `https://tao
 fast = ema(close, 21); slow = ema(close, 55); entry = crossover(fast, slow) and rsi(close, 14) > 50; exit = crossunder(fast, slow)
 ```
 
-- Each part reads `name = formula`, 500 characters at most in all, spaces included. A named part is a line, 8 at most, its name one word of 16 characters at most, which the parts after it can use; `entry` and `exit` are the rules, two conditions.
+- Each part reads `name = formula`, 500 characters at most in all, spaces included. A named part, 8 at most, is a line or a condition that the parts after it can use, its name one word of 16 characters at most; `entry` and `exit` are the rules, two conditions.
 - Values: `open`, `high`, `low`, `close`, `volume`, `hl2`, `hlc3`, `ohlc4` and numbers.
 - Functions of a value and a number of bars (up to 500, and 1,000 in all): `sma`, `ema`, `rma`, `wma`, `stdev`, `highest`, `lowest`, `rsi`. Then `atr(bars)`, `crossover(a, b)`, `crossunder(a, b)`, `abs`, `max` and `min`.
 - Operators: `+ - * /`, `> < >= <=`, `and`, `or`, `not`, parentheses, and `x[1]` for the value one bar earlier.
 
-A line that measures a price goes on the candles; when none does, the indicator gets a pane of its own. The others are computed and not drawn, and so is a named number that no rule compares with what is drawn, such as `oversold = 30` for an RSI. A rule never fires on a value that is missing, before an average has its bars or after a division by zero. The text is parsed against that list, here and in the app, and never runs as code; anything else in it is refused.
+A line that measures a price goes on the candles; when none does, the indicator gets a pane of its own. The others are computed and not drawn. A named number is drawn as a level when a rule compares it with a price, or when nothing uses it beside prices alone, as in `support = 0.045`; `oversold = 30` for an RSI is not. A rule never fires on a value that is missing, before an average has its bars or after a division by zero. The text is parsed against that list, here and in the app, and never runs as code; anything else in it is refused.
 
 A test decides on a candle's close and fills at the next open, pays the pool's default fee each way, and starts once every average has settled. It reads the subnet's own candles alone: earlier ones can price another token, that of the subnet which held the number before. It leaves out price impact, slippage and staking rewards, and says nothing of what the rules will do next.
 
