@@ -12,7 +12,10 @@ import {
   type OpenApiDocument,
   operationLine,
 } from "./catalog.ts";
+import { type ComputedTool, Refused } from "./computed.ts";
 import { documentSource, fetchInput, fetchOutput, hitsOf, searchDocuments, searchInput, searchKind, searchOutput } from "./documents.ts";
+import { explainMetric, explainPriceMove, type GlossaryEntry } from "./explain.ts";
+import { prepareIndicator } from "./indicator.ts";
 import type { Metrics } from "./metrics.ts";
 import { registerPrompts, type SubnetName } from "./prompts.ts";
 import { error, failure, structured, text } from "./results.ts";
@@ -29,6 +32,10 @@ Answer with these tools, then write the user's code against the API URL each res
 Search and fetch: search takes words, a netuid, a name, an address or a hash, and returns ids with titles and taoswap.org pages; fetch reads one of them whole, its text stating the API URL it came from. Cite the page to the user, and use the API URL in code.
 
 Units: an integer amount is usually in rao (1 TAO = 1e9 rao) or alpha rao (1e-9 alpha); a floating-point amount is whole TAO or alpha; prices are TAO per alpha; _usd fields are US dollars; a few exact figures are decimal strings. Every field's unit is in list_api_operations. Datetimes are UTC ISO 8601, candles use UNIX seconds.
+
+Meaning: explain_metric says what a figure is and how it is computed, explain_price_move which trades moved a price. Call them rather than explain from memory.
+
+Indicators: prepare_indicator tests an indicator written as text and links to the chart with it drawn. Give the test's limits with its result, never as advice.
 
 Identifiers: a subnet is its netuid (0 is root, and /v2/subnets/ rows call it id); accounts are SS58 coldkeys; validators are hotkeys, and a coldkey resolves too.
 
@@ -53,6 +60,8 @@ export interface CreateServerOptions {
   client?: Taoswap;
   schema?: OpenApiDocument;
   manifest?: Manifest;
+  /** What each figure means, for explain_metric: the copy of docs.taoswap.org's glossary by default. */
+  glossary?: GlossaryEntry[];
   /** Longest text a tool answer may carry, its URL and notes included: 40,000 characters by default, MIN_MAX_CHARS at least. */
   maxChars?: number;
   /** Counts each tool call, for a server shared by many users. */
@@ -128,6 +137,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
   const client = options.client ?? defaultClient();
   const schema = options.schema ?? readBundled<OpenApiDocument>("./taoswap-api.json");
   const manifest = options.manifest ?? readBundled<Manifest>("./manifest.json");
+  const glossary = () => options.glossary ?? readBundled<GlossaryEntry[]>("./glossary.json");
   const maxChars = options.maxChars ?? 40_000;
   if (!Number.isInteger(maxChars) || maxChars < MIN_MAX_CHARS)
     throw new RangeError(`maxChars must be a whole number of characters, ${MIN_MAX_CHARS} or more: got ${maxChars}`);
@@ -154,11 +164,11 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     },
   );
 
-  const registry: Registry = { server, client, schema, operations, maxChars, metrics: options.metrics };
+  const registry: Registry = { server, client, schema, operations, glossary, maxChars, metrics: options.metrics };
   registerNamedTools(registry);
   registerSearch(registry);
   registerFetch(registry);
-  registerActionTools(registry);
+  registerComputedTools(registry);
   registerListOperations(registry);
   registerCallApi(registry);
   registerResources(registry);
@@ -173,6 +183,8 @@ interface Registry {
   client: Taoswap;
   schema: OpenApiDocument;
   operations: ApiOperation[];
+  /** Read at the first figure explained, not at each server an HTTP request builds. */
+  glossary: () => GlossaryEntry[];
   /** Longest text a tool answer may carry. */
   maxChars: number;
   metrics: Metrics | undefined;
@@ -325,8 +337,11 @@ function registerFetch({ server, client, maxChars, metrics }: Registry): void {
   );
 }
 
-function registerActionTools({ server, client, metrics }: Registry): void {
-  for (const tool of actionTools) {
+/** The tools that work their answer out here: what a figure means, why a price moved, an indicator, and the links the user signs. */
+export const computedTools: ComputedTool[] = [explainMetric, explainPriceMove, prepareIndicator, ...actionTools];
+
+function registerComputedTools({ server, client, schema, operations, glossary, metrics }: Registry): void {
+  for (const tool of computedTools) {
     server.registerTool(
       tool.name,
       {
@@ -338,13 +353,13 @@ function registerActionTools({ server, client, metrics }: Registry): void {
       },
       observed(metrics, tool.name, async (args: unknown, signal) => {
         try {
-          const prepared = await tool.run(args as Record<string, unknown>, { client, signal });
+          const answered = await tool.run(args as Record<string, unknown>, { client, signal, schema, operations, glossary });
           return {
-            content: [{ type: "text", text: prepared.text }],
-            structuredContent: { ...prepared.structured },
+            content: [{ type: "text", text: answered.text }],
+            structuredContent: { ...answered.structured },
           } satisfies CallToolResult;
         } catch (caught) {
-          if (caught instanceof ActionRefused) return error(caught.message);
+          if (caught instanceof ActionRefused || caught instanceof Refused) return error(caught.message);
           if (caught instanceof TaoswapError) return failure(caught, caught.url);
           throw caught;
         }

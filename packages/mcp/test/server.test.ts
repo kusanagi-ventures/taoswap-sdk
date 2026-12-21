@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { actionTools } from "../src/actions.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
 import { DOCUMENT_OPERATIONS } from "../src/documents.ts";
-import { CLIENT_OPTIONS, createServer, ICONS, MIN_MAX_CHARS, VERSION } from "../src/server.ts";
+import { CLIENT_OPTIONS, computedTools, createServer, ICONS, MIN_MAX_CHARS, VERSION } from "../src/server.ts";
 import { curatedTools } from "../src/tools.ts";
 import { example, json, manifest, mockServer, schema, textOf } from "./helpers.ts";
 
@@ -30,7 +29,7 @@ describe("tool catalog", () => {
   it("maps every named tool to its manifest operations, and back", () => {
     const fromTools: Record<string, string[]> = Object.fromEntries([
       ...curated.map((tool) => [tool.name, [tool.operation]]),
-      ...actionTools.filter((tool) => tool.operations.length > 0).map((tool) => [tool.name, [...tool.operations].sort()]),
+      ...computedTools.filter((tool) => tool.operations.length > 0).map((tool) => [tool.name, [...tool.operations].sort()]),
       ...Object.entries(DOCUMENT_OPERATIONS).map(([name, paths]) => [name, [...paths].sort()]),
     ]);
     const pairs = Object.entries(manifest.operations).flatMap(([path, users]) => users.mcp.map((name) => [name, path] as const));
@@ -48,7 +47,7 @@ describe("tool catalog", () => {
 
   it("calls only stable operations from the named tools", () => {
     for (const tool of curated) assert.ok(operations.find((o) => o.path === tool.operation)?.stable, tool.name);
-    for (const tool of actionTools)
+    for (const tool of computedTools)
       for (const path of tool.operations) assert.ok(operations.find((o) => o.path === path)?.stable, `${tool.name} ${path}`);
     for (const [name, paths] of Object.entries(DOCUMENT_OPERATIONS))
       for (const path of paths) assert.ok(operations.find((o) => o.path === path)?.stable, `${name} ${path}`);
@@ -90,12 +89,12 @@ describe("tool catalog", () => {
 });
 
 describe("MCP server", () => {
-  it("lists the curated tools, the action tools, search and fetch and the two generic ones, with instructions", async () => {
+  it("lists the curated tools, the computed ones, search and fetch and the two generic ones, with instructions", async () => {
     const session = await mockServer(() => json({}));
     const names = (await session.listTools()).map((tool) => tool.name).sort();
     const expected = [
       ...curated.map((tool) => tool.name),
-      ...actionTools.map((tool) => tool.name),
+      ...computedTools.map((tool) => tool.name),
       ...Object.keys(DOCUMENT_OPERATIONS),
       "call_api",
       "list_api_operations",

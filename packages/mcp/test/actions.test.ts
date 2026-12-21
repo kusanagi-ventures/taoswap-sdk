@@ -500,7 +500,7 @@ describe("prepare_transfer and prepare_new_wallet", () => {
 describe("action tools", () => {
   it("are read-only and never destructive, and advertise their structured output", async () => {
     const session = await mockServer(api);
-    const listed = (await session.listTools()).filter((tool) => tool.name.startsWith("prepare_"));
+    const listed = (await session.listTools()).filter((tool) => tool.name.startsWith("prepare_") && tool.name !== "prepare_indicator");
     assert.deepEqual(
       listed.map((tool) => tool.name),
       ["prepare_trade", "prepare_limit_order", "prepare_transfer", "prepare_new_wallet"],

@@ -2,11 +2,14 @@ import { readFileSync } from "node:fs";
 import { InMemoryTransport, type McpServer } from "@modelcontextprotocol/server";
 import { Taoswap } from "taoswap";
 import type { Manifest, OpenApiDocument } from "../src/catalog.ts";
+import type { GlossaryEntry } from "../src/explain.ts";
 import type { Metrics } from "../src/metrics.ts";
 import { CLIENT_OPTIONS, createServer } from "../src/server.ts";
 
 export const schema = JSON.parse(readFileSync(new URL("../../../openapi/taoswap-api.json", import.meta.url), "utf8")) as OpenApiDocument;
 export const manifest = JSON.parse(readFileSync(new URL("../../../openapi/manifest.json", import.meta.url), "utf8")) as Manifest;
+
+export const glossary = JSON.parse(readFileSync(new URL("../data/glossary.json", import.meta.url), "utf8")) as GlossaryEntry[];
 
 export interface ToolResult {
   content: { type: string; text: string }[];
@@ -88,7 +91,7 @@ export async function mockServer(
     },
   });
   const session = await connect(
-    createServer({ client, schema: schemaCopy, manifest, ...(maxChars ? { maxChars } : {}), ...(metrics ? { metrics } : {}) }),
+    createServer({ client, schema: schemaCopy, manifest, glossary, ...(maxChars ? { maxChars } : {}), ...(metrics ? { metrics } : {}) }),
   );
   return { ...session, requests };
 }
