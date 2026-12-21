@@ -43,6 +43,7 @@ const LISTS = /^(?:neurons|delegators)(?:$|_|\[)/;
 
 /** What the pages of taoswap.org, or people, call a figure that the glossary and the API write otherwise, or write of several. */
 const ALIASES: Record<string, string> = {
+  "% tao on root": "% TAO in subnets / on root / in wallets",
   "alpha in pool": "In Pool (τ) / (α)",
   "alpha price": "Price (τ)",
   "alpha staked": "Stake (α)",
@@ -66,32 +67,41 @@ const ALIASES: Record<string, string> = {
   "tao price usd": "TAO price change (1D / 7D / 30D / 1Y)",
   "tao supply": "TAO issuance",
   "total burned": "Burned",
+  "total issuance": "TAO issuance",
   "total supply": "Supply",
   volume: "Volume 24H",
 };
 
 const FILLER = new Set("a an and current currently does for in is its mean now of on one s sn subnet the this to today what".split(" "));
-/** What figures are about: alone, such a word names none of them. */
-const SUBJECTS = new Set(["alpha", "basket", "root", "tao", "validator", "wallet", "wallets"]);
+/** What figures are about, or words that many share: such words alone name a figure only when they are all of its name. */
+const COMMON = new Set(
+  "active alpha basket chain claim cost miner move net paid performance rate received root share shares staking tao total trades validator value wallet wallets weight".split(
+    " ",
+  ),
+);
 
 /**
  * The words of a name, its windows and percents with them, whoever writes it: "Depth up 5%" and `depth_up_5pct`, "24H" and `h_24`.
- * A price in TAO is no price of TAO, so the unit of `Price (τ)` is no word of it.
+ * A price in TAO is no price of TAO, so `(τ)` and "in TAO" are one word of their own. The number of a subnet is none.
  */
 const words = (name: string): string[] =>
   (
     name
       .toLowerCase()
-      .replace(/\(τ\)/g, " ")
+      .replace(/[_.]/g, " ")
+      .replace(/\b(?:sn|subnet|netuid) ?#?\d+/g, " ")
+      .replace(/\(τ\)|\bin (?:τ|tao\b)/g, " intao ")
       .replace(/τ/g, " tao ")
       .replace(/α/g, " alpha ")
       .replace(/\$|\bdollars?\b/g, " usd ")
-      .replace(/%/g, "pct ")
-      .replace(/_([hd])_(\d+)/g, " $2$1 ")
+      .replace(/%|pct/g, " pct ")
+      .replace(/\b([hd]) (\d+)\b/g, "$2$1")
       .match(/\d+[a-z]*|[a-z]+/g) ?? []
   ).filter((word) => !FILLER.has(word));
 
 const plain = (name: string): string => name.trim().toLowerCase();
+/** A name as the API writes its fields: "staked TAO" is `staked_tao`. */
+const asField = (name: string): string => plain(name).replace(/[\s-]+/g, "_");
 const last = (path: string): string => path.split(".").at(-1) as string;
 /** A field by its path, and by its last word unless that is a unit or a window, such as `tao` or `7d`. */
 const namesOf = (path: string): string[] => (/(?:^|\.)(?:tao|alpha|usd|\d+[a-z])$/.test(path) ? [path] : [path, last(path)]);
@@ -106,7 +116,7 @@ const sameWords = (a: string[], b: string[]): boolean => a.length > 0 && a.toSor
 /** A figure's name without its parentheses, which hold what sets it apart, such as (basket). */
 const shortName = (name: string): string => name.replace(/ *\([^)]*\)/g, "");
 
-const UNITS = new Set(["alpha", "pct", "rao", "tao", "usd"]);
+const UNITS = new Set(["alpha", "intao", "pct", "rao", "tao", "usd"]);
 /** Whether a figure called `name` is the field itself, unit aside: Credited flow is `flow_credited_tao`. */
 const isNamedBy = (name: string, field: string): boolean => {
   const all = words(last(field));
@@ -136,7 +146,7 @@ interface Figure {
 
 const catalogs = new WeakMap<GlossaryEntry[], WeakMap<ApiOperation[], Figure[]>>();
 
-/** The glossary's figures, then the fields of a subnet, then those of the other stable operations. */
+/** The glossary's figures, then the fields of a subnet, then those of its lists and of the other stable operations. */
 function figuresOf(glossary: GlossaryEntry[], { schema, operations }: Pick<ToolContext, "schema" | "operations">): Figure[] {
   const byOperations = catalogs.get(glossary) ?? new WeakMap<ApiOperation[], Figure[]>();
   catalogs.set(glossary, byOperations);
@@ -147,7 +157,8 @@ function figuresOf(glossary: GlossaryEntry[], { schema, operations }: Pick<ToolC
     const name = shortName(entry.name);
     // A whole block, such as `hyperparameters`, names no figure of its own.
     const fields = (entry.fields ?? []).filter((field) => !OPTIONAL.includes(field));
-    const names = [entry.name, ...name.split(" / ")];
+    const parts = name.split("/").map((part) => part.trim());
+    const names = [entry.name, ...parts.filter(Boolean)];
     const paths = (fields.length === 1 ? fields : fields.filter((field) => isNamedBy(name, field))).flatMap(namesOf);
     return {
       title: entry.name,
@@ -171,7 +182,7 @@ function figuresOf(glossary: GlossaryEntry[], { schema, operations }: Pick<ToolC
   const known = new Set(ofSubnet.flatMap((figure) => figure.paths));
   const elsewhere = new Map<string, Figure>();
   for (const operation of operations) {
-    if (!operation.stable || operation.path === SUBNET) continue;
+    if (!operation.stable) continue;
     for (const field of responseFields(schema, operation)) {
       const paths = namesOf(bare(field.path));
       const title = paths.at(-1) as string;
@@ -210,20 +221,22 @@ const subnetFields = (schema: OpenApiDocument, operations: ApiOperation[]): Resp
 };
 
 const WHOLE = 5;
+const FIELD = 2;
 
 /** The figures called `asked`, best first: by a whole name, an alias, a part of a name, a field, then the most words in common. */
 function find(asked: string, figures: Figure[]): { figure: Figure; score: number }[] {
   const wanted = words(asked);
   const isAsked = (name: string) => plain(name) === plain(asked);
+  const isField = (path: string) => plain(path) === asField(asked);
   const alias = ALIASES[plain(asked)];
   const worded = Object.keys(ALIASES).find((name) => sameWords(words(name), wanted));
   const scoreOf = ({ title, names, paths, reads, spoken }: Figure): number => {
     if (names.slice(0, 1).some(isAsked)) return WHOLE;
     if (title === alias) return 4;
     if (names.some(isAsked)) return 3;
-    if (paths.some(isAsked)) return 2;
+    if (paths.some(isField)) return FIELD;
     if (worded !== undefined && title === ALIASES[worded]) return 1.5;
-    if (reads.some(isAsked)) return 1;
+    if (reads.some(isField)) return 1;
     // One figure of the glossary covers every window of a family: asked for one of them, it comes before the field.
     const known = /\d/.test(asked) ? [...spoken, ...reads] : spoken;
     return Math.max(0, ...known.map((name) => likeness(wanted, words(name))));
@@ -241,7 +254,11 @@ function find(asked: string, figures: Figure[]): { figure: Figure; score: number
 function sure(asked: string, found: { figure: Figure; score: number }[]): Figure | undefined {
   const [best] = found;
   const wanted = words(asked);
-  if (!best || (best.score < WHOLE && wanted.length > 0 && wanted.every((word) => SUBJECTS.has(word)))) return undefined;
+  if (!best) return undefined;
+  if (wanted.length > 0 && wanted.every((word) => COMMON.has(word))) {
+    const least = asked.includes("_") ? FIELD : wanted.length > 1 ? 1 : WHOLE;
+    return best.score >= least ? best.figure : undefined;
+  }
   if (best.score >= (best.figure.entry ? 0.8 : 1)) return best.figure;
   const holds = best.figure.names.some((name) => wanted.every((word) => words(name).includes(word)));
   return best.score >= 0.6 && holds && besides(best.figure, found)[0]?.score !== best.score ? best.figure : undefined;
@@ -296,27 +313,33 @@ export const explainMetric: ComputedTool = {
       throw new Refused(`${start}${ellipsis(known, context.maxChars - start.length - end.length)}${end}`);
     }
     const { entry, uses } = figure;
-    const isAsked = (field: ResponseField) => namesOf(bare(field.path)).some((name) => plain(name) === plain(metric));
+    const isAsked = (field: ResponseField) => namesOf(bare(field.path)).some((name) => plain(name) === asField(metric));
     // The glossary reads some figures elsewhere, for the whole network, that a subnet's own answer holds too.
-    const held = (field: ResponseField) => isAsked(field) || isNamedBy(figure.title, field.path);
+    const held = (field: ResponseField) => isNamedBy(figure.title, field.path);
     const own =
       entry && entry.request !== SUBNETS_URL
         ? subnetFields(schema, operations)
             .filter(held)
             .map((field) => ({ operation: SUBNET, field }))
-        : uses.filter((use) => use.operation === SUBNET);
+        : uses.filter((use) => use.operation === SUBNET && !use.field.path.includes("[]"));
     // The field asked comes first: a short answer keeps it.
     const first = ({ field }: Use) => Number(isAsked(field) || sameWords(words(last(field.path)), words(metric)));
     const all = (netuid !== undefined && own.length ? own : uses).toSorted((a, b) => first(b) - first(a));
     const described = all.slice(0, rowsWithin(context.maxChars, SHOWN.fields));
-    const leftOut = all.slice(described.length).map(({ field }) => bare(field.path));
     // A field of that very name can measure something else than the glossary's figure.
     const homonym =
-      entry && found.find((one) => !one.figure.entry && one.figure.paths.some((path) => plain(path) === plain(metric)))?.figure;
-    const others = (homonym?.uses ?? [])
-      .filter((use) => !uses.some((one) => one.operation === use.operation && one.field.path === use.field.path))
-      .filter((use) => !own.some((one) => one.field.path === use.field.path))
-      .slice(0, rowsWithin(context.maxChars, SHOWN.homonyms));
+      entry && found.find((one) => !one.figure.entry && one.figure.paths.some((path) => plain(path) === asField(metric)))?.figure;
+    const isListed = (use: Use) =>
+      uses.some((one) => one.operation === use.operation && one.field.path === use.field.path) ||
+      own.some((one) => one.field.path === use.field.path);
+    const homonyms = (homonym?.uses ?? []).filter((use) => !isListed(use));
+    const others = homonyms.slice(0, rowsWithin(context.maxChars, SHOWN.homonyms));
+    // A subnet's figure needs no operation beside it, unless its name is shared.
+    const several = !entry && uses.length > 1;
+    const from = (operation: string, before: string) => (operation === SUBNET && !several ? "" : `${before}${operation}`);
+    const leftOut = [...all.slice(described.length), ...homonyms.slice(others.length)].map(
+      ({ operation, field }) => `${bare(field.path)}${from(operation, " in ")}`,
+    );
 
     let url: string | undefined;
     let row: unknown;
@@ -345,24 +368,22 @@ export const explainMetric: ComputedTool = {
     const similar = names(besides(figure, found).filter((one) => one.score >= 0.6)).slice(0, 5);
     const name = figure.title;
     const [use] = uses;
-    const several = !entry && uses.length > 1;
     const definition =
       entry?.definition ??
       (several
-        ? `A name the API gives to ${uses.length} figures, each described below with its operation.`
+        ? `A name the API gives to ${uses.length} figures, ${described.length < uses.length ? `${described.length} of them` : "each"} described below with its operation.`
         : (use?.field.description ?? ""));
     const source = entry?.source ?? (use && !several ? `\`GET ${API}${use.operation}\`, response field \`${use.field.path}\`.` : undefined);
     const head = [`${name}: ${definition}`, ...(entry ? [`Formula: ${entry.formula}`] : [])];
     const tail = [
       ...(source ? [`Source: ${source}`] : []),
       ...(url ? [`Subnet ${netuid}, GET ${url}:`, ...(untrusted ? [UNTRUSTED] : [])] : []),
-      ...valued.map(({ field: { name: of, operation, description }, shown }) => {
-        const from = operation === SUBNET ? "" : `, in ${operation}`;
-        return url ? `- ${of}: ${shown} (${description})` : `- ${of}${from}: ${description}`;
-      }),
-      ...(leftOut.length ? [`Left out, to stay under ${context.maxChars} characters: ${leftOut.join(", ")}.`] : []),
+      ...valued.map(({ field: { name: of, operation, description }, shown }) =>
+        url ? `- ${of}: ${shown} (${description})` : `- ${of}${from(operation, ", in ")}: ${description}`,
+      ),
       ...(others.length ? ["The API also gives that name to:"] : []),
       ...others.map(({ operation, field }) => `- ${bare(field.path)}, in ${operation}: ${field.description}`),
+      ...(leftOut.length ? [`Left out, to stay under ${context.maxChars} characters: ${leftOut.join(", ")}.`] : []),
       ...(netuid !== undefined && !url ? ["No value here for one subnet: read it from the request above."] : []),
       ...(entry ? [`Page to cite: ${entry.page}`] : []),
       ...(similar.length ? [`See also: ${similar.join("; ")}.`] : []),
