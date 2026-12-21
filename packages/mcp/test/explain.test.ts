@@ -139,6 +139,23 @@ describe("explain_metric", () => {
       "price in dollars": "Price ($)",
       "market cap in dollars": "Market Cap",
       "active miners": "Miners",
+      "APR 30D": "apr_30d",
+      "alpha stake": "Root stake / Alpha stake (validator)",
+      "root weight": "Root weight (validator)",
+      "% TAO on root": "% TAO in subnets / on root / in wallets",
+      // A price in TAO is alpha's, a price of TAO is TAO's.
+      "price in TAO": "Price (τ)",
+      "alpha price in TAO": "Price (τ)",
+      "subnet price in TAO": "Price (τ)",
+      "Value (τ)": "Value (τ) / Share",
+      "staked alpha in TAO": "staked_alpha_in_tao",
+      "Total issuance": "TAO issuance",
+      "Top 10%": "Top 10 %",
+      "24H%": "1H / 24H / 7D / 30D / 90D %",
+      "Emission%": "Emission %",
+      "Move price -5 %": "Depth ±2% / ±5%",
+      "SN64 price": "Price (τ)",
+      "FDV of subnet 64": "FDV",
     };
     for (const [metric, name] of Object.entries(wanted)) {
       const { answer, said } = await ask({ metric });
@@ -171,6 +188,30 @@ describe("explain_metric", () => {
     await session.close();
   });
 
+  // Hundreds of names a word apart: each must reach its own field, or no figure at all, never a sibling as if certain.
+  it("answers every field of the stable operations with that field, written as the API does or in words", async () => {
+    const names = new Set(
+      operations
+        .filter((operation) => operation.stable)
+        .flatMap((operation) => responseFields(schema, operation).map((field) => field.path.replace(/\[\]/g, "").split(".").at(-1) ?? "")),
+    );
+    assert.ok(names.size > 500);
+    const session = await mockServer(() => json({}));
+    const missed: string[] = [];
+    for (const name of names)
+      for (const metric of [name, name.replaceAll("_", " ")]) {
+        const { isError, structuredContent } = await session.call("explain_metric", { metric });
+        const { fields = [], same_name = [] } = (structuredContent ?? {}) as {
+          fields?: { name: string }[];
+          same_name?: { name: string }[];
+        };
+        if (!isError && ![...fields, ...same_name].some((field) => field.name.split(".").at(-1) === name)) missed.push(metric);
+      }
+    // A window alone names the family of price changes.
+    assert.deepEqual([...new Set(missed)].sort(), ["24h", "30d", "7d"]);
+    await session.close();
+  });
+
   it("gives each meaning of a name that the API uses twice, with its operation and its unit", async () => {
     const { answer, said, requests } = await ask({ metric: "apy_7d", netuid: 64 });
     assert.equal(requests.length, 0);
@@ -193,6 +234,7 @@ describe("explain_metric", () => {
       ["stake", "/metagraph/{netuid}/", /In alpha\. Its stake weight, not a balance/],
       ["emission", "/metagraph/{netuid}/", /In alpha/],
       ["root_stake_tao", "/v2/validators/{hotkey}/", /The root stake delegated to the validator's hotkeys/],
+      ["alpha stake", "/v2/subnets/{netuid}/", /In alpha/],
     ] as const) {
       const { answer, said } = await ask({ metric });
       const other = answer?.same_name?.find((one) => one.operation === operation);
@@ -257,7 +299,18 @@ describe("explain_metric", () => {
     assert.match(said, /list_api_operations, given a path, describes every field/);
     assert.match((await ask({ metric: "zzz" })).said, /The glossary covers: .*FDV; Market Cap; /);
     // A subject alone, a price of TAO that is not alpha's price in TAO, and a field that is one word away.
-    for (const metric of ["root", "alpha", "validator", "TAO price in euros", "alpha burned yesterday"])
+    for (const metric of [
+      "root",
+      "alpha",
+      "validator",
+      "TAO price in euros",
+      "alpha burned yesterday",
+      "volume in TAO",
+      "Stake (τ)",
+      "cost",
+      "total",
+      "root staking",
+    ])
       assert.match((await ask({ metric })).said, /^No figure is surely the one called/);
   });
 
@@ -306,6 +359,12 @@ describe("explain_metric", () => {
     );
     assert.deepEqual(short.answer?.fields_left_out, ["root_in_pool"]);
     assert.match(short.said, /Left out, to stay under 2000 characters: root_in_pool\./);
+    const shared = await ask({ metric: "apr_30d" }, {}, MIN_MAX_CHARS);
+    assert.match(shared.said, /^apr_30d: A name the API gives to \d figures, 1 of them described below with its operation\./);
+    assert.match(shared.said, /Left out, to stay under 2000 characters: .*results\.apr_30d in \/v2\/validators\//);
+    const stake = await ask({ metric: "stake" }, {}, MIN_MAX_CHARS);
+    assert.equal(stake.answer?.same_name?.length, 1);
+    assert.deepEqual(stake.answer?.fields_left_out, ["stakes.stake in /v2/validators/{hotkey}/"]);
     const refused = await ask({ metric: "zzz" }, {}, MIN_MAX_CHARS);
     assert.ok(refused.said.length <= MIN_MAX_CHARS, `${refused.said.length} characters`);
     assert.match(refused.said, /describes every field of the API\.$/);
