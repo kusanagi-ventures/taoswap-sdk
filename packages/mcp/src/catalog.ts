@@ -150,14 +150,22 @@ export function operationLine(operation: ApiOperation): string {
 
 const FIELD_DEPTH = 3;
 
-/** Every response field to FIELD_DEPTH levels, through arrays and each oneOf or anyOf member, within `budget` characters. */
-function responseFields(schema: OpenApiDocument, operation: ApiOperation, budget: number): string[] {
+export interface ResponseField {
+  /** Its place in the answer, `[]` standing for each row of an array: `results[].market_cap`. */
+  path: string;
+  /** The schema of the union's member it belongs to, when members describe one field differently. */
+  label: string;
+  type: string;
+  /** Its unit first, as the API documents it. */
+  description: string;
+}
+
+/** Every response field to FIELD_DEPTH levels, through arrays and each oneOf or anyOf member. */
+export function responseFields(schema: OpenApiDocument, operation: ApiOperation): ResponseField[] {
   const content = resolve(schema, operation.response).content as Node | undefined;
   const body = resolve(schema, (content?.["application/json"] as Node | undefined)?.schema);
-  const lines: string[] = [];
+  const fields: ResponseField[] = [];
   const seen = new Set<string>();
-  let used = 0;
-  let left = 0;
   // Each member of a union, with its schema name when several members describe the same field differently.
   const shapes = (node: Node): { node: Node; label: string }[] => {
     const members = rawMembers(node);
@@ -176,12 +184,7 @@ function responseFields(schema: OpenApiDocument, operation: ApiOperation, budget
       if (seen.has(key)) continue;
       seen.add(key);
       const property = resolve(schema, raw);
-      const line = `- ${path}${label ? ` [${label}]` : ""} (${typeName(schema, raw)}): ${oneLine(property.description, 160)}`;
-      if (used + line.length + 1 > budget) left++;
-      else {
-        lines.push(line);
-        used += line.length + 1;
-      }
+      fields.push({ path, label, type: typeName(schema, raw), description: oneLine(property.description, 400) });
       if (depth >= FIELD_DEPTH) continue;
       for (const member of shapes(property)) {
         const array = member.node.type === "array";
@@ -193,6 +196,22 @@ function responseFields(schema: OpenApiDocument, operation: ApiOperation, budget
   };
   for (const root of body.type === "array" ? shapes(resolve(schema, body.items)) : shapes(body))
     walk(root.node, body.type === "array" ? "[]." : "", 1, root.label);
+  return fields;
+}
+
+/** An operation's fields, one a line, within `budget` characters. */
+function fieldLines(schema: OpenApiDocument, operation: ApiOperation, budget: number): string[] {
+  const lines: string[] = [];
+  let used = 0;
+  let left = 0;
+  for (const { path, label, type, description } of responseFields(schema, operation)) {
+    const line = `- ${path}${label ? ` [${label}]` : ""} (${type}): ${ellipsis(description, 160)}`;
+    if (used + line.length + 1 > budget) left++;
+    else {
+      lines.push(line);
+      used += line.length + 1;
+    }
+  }
   if (left > 0) lines.push(`- and ${left} more fields, left out to stay under the answer size cap: the OpenAPI schema lists them all.`);
   return lines;
 }
@@ -213,5 +232,5 @@ export function describeOperation(schema: OpenApiDocument, operation: ApiOperati
   ];
   const tail = `Call it in code with a plain GET on ${baseUrl}${operation.path}, filling the {braces} and adding the query.`;
   const budget = maxChars - head.join("\n").length - tail.length - 200;
-  return [...head, "", "Response fields:", ...responseFields(schema, operation, budget), "", tail].join("\n");
+  return [...head, "", "Response fields:", ...fieldLines(schema, operation, budget), "", tail].join("\n");
 }

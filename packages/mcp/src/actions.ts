@@ -43,7 +43,8 @@ export interface ActionTool {
   run(args: Record<string, unknown>, context: ActionContext): Promise<Prepared>;
 }
 
-const UTM = { source: "taoswap-mcp", medium: "mcp" };
+/** Marks the links this server hands out, so the app can count the visits they bring. */
+export const UTM = { source: "taoswap-mcp", medium: "mcp" };
 const SUBNET_QUERY = { omit: "neurons,conviction,hyperparameters" };
 const VALIDATOR_QUERY = { page_size: 500 };
 const APP_SHOWS = "The app shows the live quote, slippage and fees before the user signs.";

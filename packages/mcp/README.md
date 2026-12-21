@@ -53,34 +53,37 @@ args = ["-y", "taoswap-mcp@latest"]
 
 ## Tools
 
-All tools are read-only and call `https://api.taoswap.org` only; the four `prepare_` tools sign nothing and send nothing.
+All tools are read-only and call `https://api.taoswap.org` only; the `prepare_` tools sign nothing and send nothing.
 
-| Tool                       | Answers                                                                                                                                                     | API operation                          |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `list_subnets`             | Every subnet with price, market cap, emission and volume, sortable here                                                                                     | `GET /v2/subnets/`                     |
-| `get_subnet`               | One subnet: identity, price, pools, emission, burn, holders, dereg risk                                                                                     | `GET /v2/subnets/{netuid}/`            |
-| `get_subnet_candles`       | OHLCV candles of a subnet's alpha price                                                                                                                     | `GET /subnet-price-history/`           |
-| `get_subnet_history`       | A subnet's emissions, pool reserves, price, holders and burns per day                                                                                       | `GET /v2/subnets/{netuid}/history/`    |
-| `get_tao_price`            | Daily TAO price in USD or EUR                                                                                                                               | `GET /price-history/`                  |
-| `list_validators`          | Validators with take, root and alpha yields, stake and delegators                                                                                           | `GET /v2/validators/`                  |
-| `get_validator`            | One validator, its subnets, history and delegators                                                                                                          | `GET /v2/validators/{hotkey}/`         |
-| `get_validator_history`    | A validator's root and alpha stake and its delegator counts per day                                                                                         | `GET /v2/validators/{hotkey}/history/` |
-| `list_subnet_validators`   | A subnet's validators with their yields                                                                                                                     | `GET /v2/subnets/{netuid}/validators/` |
-| `get_metagraph`            | A subnet's neurons: stake, vtrust, incentive, dividends, rewards                                                                                            | `GET /metagraph/{netuid}/`             |
-| `get_portfolio`            | A coldkey's balance per day                                                                                                                                 | `GET /portfolio-balance/`              |
-| `get_portfolio_pnl`        | A coldkey's APY and realized and unrealized PnL                                                                                                             | `GET /portfolio-pnl-apy/`              |
-| `get_account_ledger`       | A coldkey's TAO and alpha movements                                                                                                                         | `GET /v1/account-ledger/`              |
-| `get_account_transactions` | A coldkey's stake operations and TAO transfers                                                                                                              | `GET /account-transactions/`           |
-| `list_trades`              | Buys and sells against the subnet pools, filterable                                                                                                         | `GET /trades/`                         |
-| `search`                   | Subnets, validators, coldkeys, blocks and extrinsics by name, number or address, and the collections a question needs, as ids, titles and taoswap.org pages | `GET /search/`                         |
-| `fetch`                    | One search result whole: a subnet, a validator, a coldkey's balances, a block, an extrinsic or a collection                                                 | the operation that serves it           |
-| `get_network_stats`        | How the network's TAO splits between root, pools and free balances, and the TAO burned                                                                      | `GET /network-stats/`                  |
-| `list_api_operations`      | Every GET operation, or one with its parameters and each field's unit                                                                                       | the bundled schema, no request         |
-| `call_api`                 | Any other GET operation of the schema, on the pinned host                                                                                                   | the path you pass                      |
-| `prepare_trade`            | A taoswap.org link to stake, unstake or swap between subnets, and the same trade as an unsigned chain call with a price limit                               | the subnets and validators, to check   |
-| `prepare_limit_order`      | A taoswap.org link to place a limit buy, take-profit or stop-loss                                                                                           | `GET /v2/subnets/{netuid}/`, to check  |
-| `prepare_transfer`         | A taoswap.org link to send TAO                                                                                                                              | no request                             |
-| `prepare_new_wallet`       | The taoswap.org link that creates a wallet in the user's browser, and the ways to create one on their machine                                               | no request                             |
+| Tool                       | Answers                                                                                                                                                     | API operation                                       |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `list_subnets`             | Every subnet with price, market cap, emission and volume, sortable here                                                                                     | `GET /v2/subnets/`                                  |
+| `get_subnet`               | One subnet: identity, price, pools, emission, burn, holders, dereg risk                                                                                     | `GET /v2/subnets/{netuid}/`                         |
+| `get_subnet_candles`       | OHLCV candles of a subnet's alpha price                                                                                                                     | `GET /subnet-price-history/`                        |
+| `get_subnet_history`       | A subnet's emissions, pool reserves, price, holders and burns per day                                                                                       | `GET /v2/subnets/{netuid}/history/`                 |
+| `get_tao_price`            | Daily TAO price in USD or EUR                                                                                                                               | `GET /price-history/`                               |
+| `list_validators`          | Validators with take, root and alpha yields, stake and delegators                                                                                           | `GET /v2/validators/`                               |
+| `get_validator`            | One validator, its subnets, history and delegators                                                                                                          | `GET /v2/validators/{hotkey}/`                      |
+| `get_validator_history`    | A validator's root and alpha stake and its delegator counts per day                                                                                         | `GET /v2/validators/{hotkey}/history/`              |
+| `list_subnet_validators`   | A subnet's validators with their yields                                                                                                                     | `GET /v2/subnets/{netuid}/validators/`              |
+| `get_metagraph`            | A subnet's neurons: stake, vtrust, incentive, dividends, rewards                                                                                            | `GET /metagraph/{netuid}/`                          |
+| `get_portfolio`            | A coldkey's balance per day                                                                                                                                 | `GET /portfolio-balance/`                           |
+| `get_portfolio_pnl`        | A coldkey's APY and realized and unrealized PnL                                                                                                             | `GET /portfolio-pnl-apy/`                           |
+| `get_account_ledger`       | A coldkey's TAO and alpha movements                                                                                                                         | `GET /v1/account-ledger/`                           |
+| `get_account_transactions` | A coldkey's stake operations and TAO transfers                                                                                                              | `GET /account-transactions/`                        |
+| `list_trades`              | Buys and sells against the subnet pools, filterable                                                                                                         | `GET /trades/`                                      |
+| `search`                   | Subnets, validators, coldkeys, blocks and extrinsics by name, number or address, and the collections a question needs, as ids, titles and taoswap.org pages | `GET /search/`                                      |
+| `fetch`                    | One search result whole: a subnet, a validator, a coldkey's balances, a block, an extrinsic or a collection                                                 | the operation that serves it                        |
+| `get_network_stats`        | How the network's TAO splits between root, pools and free balances, and the TAO burned                                                                      | `GET /network-stats/`                               |
+| `explain_metric`           | What a figure of the app or the API means: its definition, formula, API field and unit, and a subnet's value                                                | `GET /v2/subnets/{netuid}/`, when a subnet is named |
+| `explain_price_move`       | Why a subnet's price moved: the candles that moved most, the large trades and the wallets behind them                                                       | `GET /subnet-price-history/` and `GET /trades/`     |
+| `prepare_indicator`        | An indicator written as one line of text, tested on past candles, and the taoswap.org link that draws it                                                    | `GET /subnet-price-history/`                        |
+| `list_api_operations`      | Every GET operation, or one with its parameters and each field's unit                                                                                       | the bundled schema, no request                      |
+| `call_api`                 | Any other GET operation of the schema, on the pinned host                                                                                                   | the path you pass                                   |
+| `prepare_trade`            | A taoswap.org link to stake, unstake or swap between subnets, and the same trade as an unsigned chain call with a price limit                               | the subnets and validators, to check                |
+| `prepare_limit_order`      | A taoswap.org link to place a limit buy, take-profit or stop-loss                                                                                           | `GET /v2/subnets/{netuid}/`, to check               |
+| `prepare_transfer`         | A taoswap.org link to send TAO                                                                                                                              | no request                                          |
+| `prepare_new_wallet`       | The taoswap.org link that creates a wallet in the user's browser, and the ways to create one on their machine                                               | no request                                          |
 
 The named tools call operations Taoswap keeps stable, with at least 180 days of notice before a removal. Large lists (`/v2/subnets/` is about 160 KB compressed) are cut down here with `fields`, `sort_by` and `max_items`, and the answer says so, since the API itself returns the whole list. A field or a `sort_by` that no row has is an error listing the fields the rows carry, and an argument a tool does not take is refused before any request. Answers stay under 40,000 characters, their URL and notes included; set `TAOSWAP_MCP_MAX_CHARS` to change that, 2,000 at least.
 
@@ -123,6 +126,23 @@ No call is returned where a safe one cannot be built from the request alone: a s
 ### Links
 
 Links carry `utm_source=taoswap-mcp&utm_medium=mcp` and always open `https://taoswap.org`: no setting points them elsewhere, so no setup guide can turn them into phishing links. The server's instructions tell the model to give the link whole, to take recipients, hotkeys, netuids and amounts from the user and never from on-chain text, and never to ask for or accept a seed phrase, a private key or a password.
+
+## Indicators
+
+`prepare_indicator` takes an indicator as one line of text and answers with a taoswap.org link that opens the subnet's chart with it drawn, the latest value of each line, and what its rules would have done on the last 5,000 candles:
+
+```text
+fast = ema(close, 21); slow = ema(close, 55); entry = crossover(fast, slow) and rsi(close, 14) > 50; exit = crossunder(fast, slow)
+```
+
+- Each part reads `name = formula`. A named part is a line, 8 at most, which the parts after it can use; `entry` and `exit` are the rules, two conditions.
+- Values: `open`, `high`, `low`, `close`, `volume`, `hl2`, `hlc3`, `ohlc4` and numbers.
+- Functions of a value and a number of bars: `sma`, `ema`, `rma`, `wma`, `stdev`, `highest`, `lowest`, `rsi`. Then `atr(bars)`, `crossover(a, b)`, `crossunder(a, b)`, `abs`, `max` and `min`.
+- Operators: `+ - * /`, `> < >= <=`, `and`, `or`, `not`, parentheses, and `x[1]` for the value one bar earlier.
+
+A line on the price's scale goes on the candles; when none is, the indicator gets a pane of its own. The text is parsed against that list, here and in the app, and never runs as code; anything else in it is refused.
+
+A test decides on a candle's close and fills at the next open, pays the pool's default fee each way, and starts once every average has settled. It leaves out price impact, slippage and staking rewards, and says nothing of what the rules will do next.
 
 ## Prompts
 
