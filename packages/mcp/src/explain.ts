@@ -46,6 +46,8 @@ const ALIASES: Record<string, string> = {
   "% tao on root": "% TAO in subnets / on root / in wallets",
   "alpha in pool": "In Pool (τ) / (α)",
   "alpha price": "Price (τ)",
+  "alpha price in tao": "Price (τ)",
+  "alpha price usd": "Price ($)",
   "alpha staked": "Stake (α)",
   depth: "Depth ±2% / ±5%",
   "ema price": "Moving Price",
@@ -69,6 +71,7 @@ const ALIASES: Record<string, string> = {
   "total burned": "Burned",
   "total issuance": "TAO issuance",
   "total supply": "Supply",
+  "value (τ)": "Value (τ) / Share",
   volume: "Volume 24H",
 };
 
@@ -84,20 +87,21 @@ const COMMON = new Set(
  * The words of a name, its windows and percents with them, whoever writes it: "Depth up 5%" and `depth_up_5pct`, "24H" and `h_24`.
  * A price in TAO is no price of TAO, so `(τ)` and "in TAO" are one word of their own. The number of a subnet is none.
  */
-const words = (name: string): string[] =>
-  (
+const words = (name: string): string[] => {
+  const all =
     name
       .toLowerCase()
       .replace(/[_.]/g, " ")
-      .replace(/\b(?:sn|subnet|netuid) ?#?\d+/g, " ")
-      .replace(/\(τ\)|\bin (?:τ|tao\b)/g, " intao ")
+      .replace(/\b(?:sn|subnet|netuid) ?#?\d+\b/g, " ")
+      .replace(/\((?:τ|tao)\)|\bin (?:τ|tao\b)/g, " intao ")
       .replace(/τ/g, " tao ")
       .replace(/α/g, " alpha ")
       .replace(/\$|\bdollars?\b/g, " usd ")
       .replace(/%|pct/g, " pct ")
       .replace(/\b([hd]) (\d+)\b/g, "$2$1")
-      .match(/\d+[a-z]*|[a-z]+/g) ?? []
-  ).filter((word) => !FILLER.has(word));
+      .match(/\d+[a-z]*|[a-z]+/g) ?? [];
+  return [...new Set(all.filter((word) => !FILLER.has(word)))];
+};
 
 const plain = (name: string): string => name.trim().toLowerCase();
 /** A name as the API writes its fields: "staked TAO" is `staked_tao`. */
@@ -108,9 +112,11 @@ const namesOf = (path: string): string[] => (/(?:^|\.)(?:tao|alpha|usd|\d+[a-z])
 /** A field's path as a person writes it, the marks of its arrays left out. */
 const bare = (path: string): string => path.replace(/\[\]/g, "");
 
-/** How much of two names is the same words, from 0 to 1. */
-const likeness = (a: string[], b: string[]): number =>
+const shared = (a: string[], b: string[]): number =>
   a.length === 0 || b.length === 0 ? 0 : (2 * a.filter((word) => b.includes(word)).length) / (a.length + b.length);
+const unitless = (all: string[]): string[] => all.filter((word) => word !== "intao" && word !== "usd");
+/** How much of two names is the same words, from 0 to 1. A unit in common brings no two figures closer. */
+const likeness = (a: string[], b: string[]): number => Math.min(shared(a, b), shared(unitless(a), unitless(b)));
 const sameWords = (a: string[], b: string[]): boolean => a.length > 0 && a.toSorted().join() === b.toSorted().join();
 
 /** A figure's name without its parentheses, which hold what sets it apart, such as (basket). */
@@ -234,11 +240,12 @@ function find(asked: string, figures: Figure[]): { figure: Figure; score: number
     if (names.slice(0, 1).some(isAsked)) return WHOLE;
     if (title === alias) return 4;
     if (names.some(isAsked)) return 3;
-    if (paths.some(isField)) return FIELD;
+    if (paths.some(isAsked)) return FIELD;
     if (worded !== undefined && title === ALIASES[worded]) return 1.5;
-    if (reads.some(isField)) return 1;
+    if (spoken.some(isField)) return 1.2;
+    if (reads.some(isAsked)) return 1;
     // One figure of the glossary covers every window of a family: asked for one of them, it comes before the field.
-    const known = /\d/.test(asked) ? [...spoken, ...reads] : spoken;
+    const known = wanted.some((word) => /^\d/.test(word)) ? [...spoken, ...reads] : spoken;
     return Math.max(0, ...known.map((name) => likeness(wanted, words(name))));
   };
   return figures
@@ -333,13 +340,9 @@ export const explainMetric: ComputedTool = {
       uses.some((one) => one.operation === use.operation && one.field.path === use.field.path) ||
       own.some((one) => one.field.path === use.field.path);
     const homonyms = (homonym?.uses ?? []).filter((use) => !isListed(use));
-    const others = homonyms.slice(0, rowsWithin(context.maxChars, SHOWN.homonyms));
     // A subnet's figure needs no operation beside it, unless its name is shared.
     const several = !entry && uses.length > 1;
     const from = (operation: string, before: string) => (operation === SUBNET && !several ? "" : `${before}${operation}`);
-    const leftOut = [...all.slice(described.length), ...homonyms.slice(others.length)].map(
-      ({ operation, field }) => `${bare(field.path)}${from(operation, " in ")}`,
-    );
 
     let url: string | undefined;
     let row: unknown;
@@ -375,21 +378,29 @@ export const explainMetric: ComputedTool = {
         : (use?.field.description ?? ""));
     const source = entry?.source ?? (use && !several ? `\`GET ${API}${use.operation}\`, response field \`${use.field.path}\`.` : undefined);
     const head = [`${name}: ${definition}`, ...(entry ? [`Formula: ${entry.formula}`] : [])];
-    const tail = [
-      ...(source ? [`Source: ${source}`] : []),
-      ...(url ? [`Subnet ${netuid}, GET ${url}:`, ...(untrusted ? [UNTRUSTED] : [])] : []),
-      ...valued.map(({ field: { name: of, operation, description }, shown }) =>
-        url ? `- ${of}: ${shown} (${description})` : `- ${of}${from(operation, ", in ")}: ${description}`,
-      ),
-      ...(others.length ? ["The API also gives that name to:"] : []),
-      ...others.map(({ operation, field }) => `- ${bare(field.path)}, in ${operation}: ${field.description}`),
-      ...(leftOut.length ? [`Left out, to stay under ${context.maxChars} characters: ${leftOut.join(", ")}.`] : []),
-      ...(netuid !== undefined && !url ? ["No value here for one subnet: read it from the request above."] : []),
-      ...(entry ? [`Page to cite: ${entry.page}`] : []),
-      ...(similar.length ? [`See also: ${similar.join("; ")}.`] : []),
-    ];
+    /** All that follows the notes, with `others` under the figure and the rest of its fields and homonyms named as left out. */
+    const after = (others: Use[]) => {
+      const leftOut = [...all.slice(described.length), ...homonyms.slice(others.length)].map(
+        ({ operation, field }) => `${bare(field.path)}${from(operation, " in ")}`,
+      );
+      const lines = [
+        ...(source ? [`Source: ${source}`] : []),
+        ...(url ? [`Subnet ${netuid}, GET ${url}:`, ...(untrusted ? [UNTRUSTED] : [])] : []),
+        ...valued.map(({ field: { name: of, operation, description }, shown }) =>
+          url ? `- ${of}: ${shown} (${description})` : `- ${of}${from(operation, ", in ")}: ${description}`,
+        ),
+        ...(others.length ? ["The API also gives that name to:"] : []),
+        ...others.map(({ operation, field }) => `- ${bare(field.path)}, in ${operation}: ${field.description}`),
+        ...(leftOut.length ? [`Left out, to stay under ${context.maxChars} characters: ${leftOut.join(", ")}.`] : []),
+        ...(netuid !== undefined && !url ? ["No value here for one subnet: read it from the request above."] : []),
+        ...(entry ? [`Page to cite: ${entry.page}`] : []),
+        ...(similar.length ? [`See also: ${similar.join("; ")}.`] : []),
+      ];
+      return { others, leftOut, lines, room: context.maxChars - [...head, ...lines].join("\n").length - 1 };
+    };
+    const whole = after(homonyms.slice(0, rowsWithin(context.maxChars, SHOWN.homonyms)));
+    const { others, leftOut, lines, room: left } = whole.room >= 0 ? whole : after([]);
     // The notes, the longest part and the least needed, take the room that the rest leaves.
-    const left = context.maxChars - [...head, ...tail].join("\n").length - 1;
     const notes = entry?.notes && left > 0 ? ellipsis(entry.notes, left) : undefined;
     return {
       structured: {
@@ -407,7 +418,7 @@ export const explainMetric: ComputedTool = {
         ...(untrusted ? { note: UNTRUSTED } : {}),
         similar,
       },
-      text: [...head, ...(notes ? [notes] : []), ...tail].join("\n"),
+      text: [...head, ...(notes ? [notes] : []), ...lines].join("\n"),
     };
   },
 };
