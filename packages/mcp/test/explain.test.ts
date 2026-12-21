@@ -46,6 +46,8 @@ describe("explain_metric", () => {
           netuid?: number;
           values_url?: string;
           note?: string;
+          fields_left_out?: string[];
+          same_name?: { name: string; operation: string; description: string }[];
           fields: { name: string; operation: string; value?: unknown }[];
         }
       | undefined;
@@ -124,6 +126,19 @@ describe("explain_metric", () => {
       apy_7d: "apy_7d",
       apy_30d: "apy_30d",
       apr_7d: "apr_7d",
+      // A window is a word of the name: one family of the glossary covers them all.
+      "Alpha APY 30D": "Alpha APY / APR (validator)",
+      "Alpha APR 30D": "Alpha APY / APR (validator)",
+      "APY 30D": "apy_30d",
+      "Price evolution 24H": "1H / 24H / 7D / 30D / 90D %",
+      "Depth up 5%": "Depth ±2% / ±5%",
+      "24h volume": "Volume 24H",
+      "TAO's price": "TAO price change (1D / 7D / 30D / 1Y)",
+      "current TAO price": "TAO price change (1D / 7D / 30D / 1Y)",
+      "TAO price today": "TAO price change (1D / 7D / 30D / 1Y)",
+      "price in dollars": "Price ($)",
+      "market cap in dollars": "Market Cap",
+      "active miners": "Miners",
     };
     for (const [metric, name] of Object.entries(wanted)) {
       const { answer, said } = await ask({ metric });
@@ -173,6 +188,36 @@ describe("explain_metric", () => {
     );
   });
 
+  it("adds what the API means by that very name elsewhere, under the glossary's figure", async () => {
+    for (const [metric, operation, meaning] of [
+      ["stake", "/metagraph/{netuid}/", /In alpha\. Its stake weight, not a balance/],
+      ["emission", "/metagraph/{netuid}/", /In alpha/],
+      ["root_stake_tao", "/v2/validators/{hotkey}/", /The root stake delegated to the validator's hotkeys/],
+    ] as const) {
+      const { answer, said } = await ask({ metric });
+      const other = answer?.same_name?.find((one) => one.operation === operation);
+      assert.match(other?.description ?? "", meaning, metric);
+      assert.match(said, /\nThe API also gives that name to:\n- /);
+    }
+    assert.equal((await ask({ metric: "FDV" })).answer?.same_name, undefined);
+  });
+
+  it("describes the fields of every figure the glossary reads on the API", async () => {
+    for (const entry of glossary.filter((one) => one.request && one.fields?.length)) {
+      const { answer } = await ask({ metric: entry.name });
+      assert.ok(answer?.fields.length, `${entry.name}, on ${entry.request}`);
+    }
+  });
+
+  it("gives a subnet's value only for a figure that is the subnet's", async () => {
+    const row = { alpha_stake: 5, conviction: { holders: [] }, hyperparameters: { tempo: 360 }, flow_credited_tao: -2 };
+    for (const metric of ["alpha stake", "Holders (basket)", "Root registration", "Dominance"]) {
+      const { answer, requests } = await ask({ metric, netuid: 64 }, row);
+      assert.deepEqual([requests.length, answer?.values_url], [0, undefined], metric);
+    }
+    assert.equal((await ask({ metric: "Credited flow", netuid: 64 }, row)).answer?.fields[0]?.value, -2);
+  });
+
   it("gives lists and blocks as they are, null where the API says null, and no value where it says nothing", async () => {
     const row = { sparkline_7d: [0.05, 0.051], price: null, conviction: { total_locked: 9.5 } };
     assert.deepEqual((await ask({ metric: "sparkline_7d", netuid: 64 }, row)).answer?.fields[0]?.value, [0.05, 0.051]);
@@ -211,7 +256,9 @@ describe("explain_metric", () => {
     assert.match(said, /^No figure is surely the one called "liquidity ratio definition"\. The closest: /);
     assert.match(said, /list_api_operations, given a path, describes every field/);
     assert.match((await ask({ metric: "zzz" })).said, /The glossary covers: .*FDV; Market Cap; /);
-    for (const metric of ["root", "alpha", "validator"]) assert.match((await ask({ metric })).said, /^No figure is surely the one called/);
+    // A subject alone, a price of TAO that is not alpha's price in TAO, and a field that is one word away.
+    for (const metric of ["root", "alpha", "validator", "TAO price in euros", "alpha burned yesterday"])
+      assert.match((await ask({ metric })).said, /^No figure is surely the one called/);
   });
 
   it("says where to read a figure that is not a subnet's", async () => {
@@ -251,6 +298,14 @@ describe("explain_metric", () => {
       assert.ok(answer);
       assert.ok(said.length <= MIN_MAX_CHARS, `${metric}: ${said.length} characters`);
     }
+    const short = await ask({ metric: "alpha_in_pool", netuid: 64 }, { root_in_pool: 1, alpha_in_pool: 2 }, MIN_MAX_CHARS);
+    assert.deepEqual(
+      short.answer?.fields.map(({ name, value }) => [name, value]),
+      [["alpha_in_pool", 2]],
+      "the one asked",
+    );
+    assert.deepEqual(short.answer?.fields_left_out, ["root_in_pool"]);
+    assert.match(short.said, /Left out, to stay under 2000 characters: root_in_pool\./);
     const refused = await ask({ metric: "zzz" }, {}, MIN_MAX_CHARS);
     assert.ok(refused.said.length <= MIN_MAX_CHARS, `${refused.said.length} characters`);
     assert.match(refused.said, /describes every field of the API\.$/);
