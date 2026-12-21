@@ -3,7 +3,7 @@
   "operations": {
     "/v2/subnets/": { "mcp": ["list_subnets", "fetch"], "python": ["subnets"] },
     "/v2/subnets/{netuid}/": {
-      "mcp": ["get_subnet", "prepare_trade", "prepare_limit_order", "fetch", "explain_metric"],
+      "mcp": ["get_subnet", "prepare_trade", "prepare_limit_order", "fetch", "explain_metric", "explain_price_move", "prepare_indicator"],
       "python": ["subnet"]
     },
     "/v2/subnets/{netuid}/history/": { "mcp": ["get_subnet_history"], "python": ["subnet_history"] },

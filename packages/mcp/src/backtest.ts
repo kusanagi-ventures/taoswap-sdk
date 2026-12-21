@@ -1,11 +1,7 @@
-/** What an indicator's rules would have done on past candles, each decision taken on a candle's close and filled at the next one's open. */
+/** An indicator read over past candles, and what its rules would have done: decided on a candle's close, filled at the next one's open. */
 
-import type { Bar, Formula } from "./formula.ts";
-
-export interface Candle extends Bar {
-  /** Its start, in UNIX seconds. */
-  time: number;
-}
+import type { Candle } from "./computed.ts";
+import type { Formula } from "./formula.ts";
 
 export interface TestedTrade {
   entry: number;
@@ -35,26 +31,33 @@ export interface Backtest {
   withoutBestPercent: number | undefined;
 }
 
+export interface Replay {
+  /** Each line on the last whole candle, NaN without a value. */
+  latest: number[];
+  /** Undefined where the history is too short for the rules to settle, or the formula has no entry and exit to follow. */
+  test: Backtest | undefined;
+}
+
 const percent = (ratio: number) => (ratio - 1) * 100;
 
-/** Undefined where the history is too short for the rules to settle, or the formula has no entry and exit to follow. */
-export function backtest(formula: Formula, candles: Candle[], feeRate: number): Backtest | undefined {
+/** One pass, since a shared server answers everyone on one thread. The last candle only fills an order: it may still be open. */
+export function replay(formula: Formula, candles: Candle[], feeRate: number): Replay {
   const first = candles[formula.settles];
   const last = candles.at(-2);
-  if (!formula.entry || !formula.exit || !first || !last || last.time <= first.time) return undefined;
   const run = formula.start();
   const trades: TestedTrade[] = [];
+  let latest: number[] = [];
   let held: { time: number; price: number; paid: number } | undefined;
   let worth = 1;
   let marked = 1;
   let peak = 1;
   let drop = 0;
   let inside = 0;
-  // The last candle only fills an order: it may still be open, so nothing is decided on it.
   for (let i = 0; i < candles.length - 1; i++) {
     const candle = candles[i] as Candle;
     const next = candles[i + 1] as Candle;
-    const { entry, exit } = run.at(i, candle);
+    const { values, entry, exit } = run.at(i, candle);
+    latest = values;
     if (i < formula.settles) continue;
     if (held) inside++;
     marked = held ? (worth * candle.close) / held.paid : worth;
@@ -68,19 +71,24 @@ export function backtest(formula: Formula, candles: Candle[], feeRate: number): 
       held = undefined;
     }
   }
+  if (!formula.entry || !formula.exit || !first || !last || last.time <= first.time) return { latest, test: undefined };
   const best = trades.length > 1 ? Math.max(...trades.map((trade) => trade.resultPercent)) : undefined;
   const count = candles.length - 1 - formula.settles;
+  const result = held ? (worth * last.close) / held.paid : worth;
   return {
-    from: first.time,
-    to: last.time,
-    candles: count,
-    trades,
-    won: trades.filter((trade) => trade.resultPercent > 0).length,
-    open: held !== undefined,
-    resultPercent: percent(held ? (worth * last.close) / held.paid : worth),
-    holdPercent: percent(last.close / first.open),
-    worstDropPercent: drop * 100,
-    exposurePercent: (inside / count) * 100,
-    withoutBestPercent: best === undefined ? undefined : percent((held ? (worth * last.close) / held.paid : worth) / (1 + best / 100)),
+    latest,
+    test: {
+      from: first.time,
+      to: last.time,
+      candles: count,
+      trades,
+      won: trades.filter((trade) => trade.resultPercent > 0).length,
+      open: held !== undefined,
+      resultPercent: percent(result),
+      holdPercent: percent(last.close / first.open),
+      worstDropPercent: drop * 100,
+      exposurePercent: (inside / count) * 100,
+      withoutBestPercent: best === undefined ? undefined : percent(result / (1 + best / 100)),
+    },
   };
 }

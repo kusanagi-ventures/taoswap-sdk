@@ -1,27 +1,28 @@
 import { DEFAULT_APP_URL } from "taoswap";
 import { z } from "zod";
 import { UTM } from "./actions.ts";
-import { type Backtest, backtest, type Candle } from "./backtest.ts";
-import { type ComputedTool, Refused, round, signed, stamp } from "./computed.ts";
+import { type Backtest, replay } from "./backtest.ts";
+import {
+  type ComputedTool,
+  cutAt,
+  RESOLUTIONS,
+  Refused,
+  type Resolution,
+  readCandles,
+  round,
+  rowsWithin,
+  signed,
+  stamp,
+  WIDTHS,
+} from "./computed.ts";
 import { DEFAULT_FEE_RATE } from "./estimate.ts";
-import { FORMULA_LENGTH, type Formula, FormulaError, MAX_BARS, MAX_LINES, parseFormula } from "./formula.ts";
+import { FORMULA_LENGTH, type Formula, FormulaError, MAX_BARS, MAX_LINES, MAX_WINDOWS, NAME_LENGTH, parseFormula } from "./formula.ts";
 
 /** The history a test reads: every 4-hour candle since alpha trades, and what keeps an answer of the API under a second. */
 const TEST_CANDLES = 5000;
 /** Fewer closed trades than this prove nothing, whatever they gained. */
 const FEW_TRADES = 10;
 const RECENT_TRADES = 10;
-
-const WIDTHS: Record<string, string> = {
-  "1": "1-minute",
-  "5": "5-minute",
-  "15": "15-minute",
-  "30": "30-minute",
-  "60": "1-hour",
-  "240": "4-hour",
-  D: "daily",
-  W: "weekly",
-};
 
 const EXAMPLE =
   "fast = ema(close, 21); slow = ema(close, 55); entry = crossover(fast, slow) and rsi(close, 14) > 50; exit = crossunder(fast, slow)";
@@ -31,7 +32,7 @@ const CAVEAT =
   "What a rule did on past candles says nothing of what it will do: tell the user so, and give this as information, never as advice.";
 
 /** The chart's page with the indicator drawn, in the only form the app reads: the formula as the parser wrote it back. */
-export function indicatorLink(netuid: number, formula: Formula, resolution: string): string {
+export function indicatorLink(netuid: number, formula: Formula, resolution: Resolution): string {
   const url = new URL(`/subnets/${netuid}`, DEFAULT_APP_URL);
   url.searchParams.set("indicator", formula.text);
   url.searchParams.set("interval", /^\d+$/.test(resolution) ? resolution : `1${resolution}`);
@@ -73,17 +74,17 @@ const figures = z.record(z.string(), z.number().nullable());
 export const prepareIndicator: ComputedTool = {
   name: "prepare_indicator",
   title: "Prepare a chart indicator",
-  operations: ["/subnet-price-history/"],
+  operations: ["/subnet-price-history/", "/v2/subnets/{netuid}/"],
   description: `Draws an indicator of your own on a subnet's price chart and tests its rules: returns a taoswap.org link that opens the chart with its lines, entries and exits on it, the latest value of each line, and what the rules would have done on the last ${TEST_CANDLES.toLocaleString("en-US")} candles, holding included. The indicator is one line of text, which the app parses and never runs as code. It signs and sends nothing, and places no order. Give the user the link whole, with the test's limits.`,
   input: z.strictObject({
     netuid: z.number().int().min(1).max(65535).describe("The subnet whose chart to draw on, 1 or more: root has no price to chart."),
     formula: z
       .string()
       .describe(
-        `Parts separated by semicolons, each "name = formula", ${FORMULA_LENGTH} characters at most. A named part is a line, ${MAX_LINES} at most, which later parts can use; entry and exit are the two rules, conditions both, and a test needs both. Values: open, high, low, close, volume, hl2, hlc3, ohlc4, numbers. Functions: sma, ema, rma, wma, stdev, highest, lowest and rsi take (value, bars); atr(bars); crossover(a, b), crossunder(a, b); abs, max, min. Bars are whole numbers up to ${MAX_BARS}. Also + - * /, > < >= <=, and, or, not, parentheses, and x[1] for x one bar earlier. Example: ${EXAMPLE}`,
+        `Parts separated by semicolons, each "name = formula", ${FORMULA_LENGTH} characters at most in all. A named part is a line, ${MAX_LINES} at most, which later parts can use, its name one word of ${NAME_LENGTH} characters at most; entry and exit are the two rules, conditions both, and a test needs both. Values: open, high, low, close, volume, hl2, hlc3, ohlc4, numbers. Functions: sma, ema, rma, wma, stdev, highest, lowest and rsi take (value, bars); atr(bars); crossover(a, b), crossunder(a, b); abs, max, min. Bars are whole numbers up to ${MAX_BARS}, ${MAX_WINDOWS.toLocaleString("en-US")} in all. Also + - * /, > < >= <=, and, or, not, parentheses, and x[1] for x one bar earlier. Example: ${EXAMPLE}`,
       ),
     resolution: z
-      .enum(["1", "5", "15", "30", "60", "240", "D", "W"])
+      .enum(RESOLUTIONS)
       .optional()
       .describe("Candle width in minutes, or D, W: the chart opens on it and the test reads it. 240 by default."),
   }),
@@ -127,30 +128,25 @@ export const prepareIndicator: ComputedTool = {
     candles_url: z.string(),
     note: z.string(),
   }),
-  async run(args, { client, signal }) {
-    const { netuid, formula: source, resolution = "240" } = args as { netuid: number; formula: string; resolution?: string };
+  async run(args, context) {
+    const { netuid, formula: source, resolution = "240" } = args as { netuid: number; formula: string; resolution?: Resolution };
     const formula = read(source);
-    const query = { netuid, resolution, limit: TEST_CANDLES } as const;
-    const candlesUrl = client.url("/subnet-price-history/", query);
-    const { data } = await client.request("/subnet-price-history/", query, { signal });
-    const candles = ((data as { results?: Candle[] } | null)?.results ?? []).filter((candle) => Number.isFinite(candle?.close));
+    const width = WIDTHS[resolution].name;
+    const { url: candlesUrl, candles, registered } = await readCandles(context, { netuid, resolution, limit: TEST_CANDLES });
+    const cut = registered === undefined ? [] : [cutAt(netuid, registered)];
     // The last candle may still be open: the one before it is the last whole one.
     const last = candles.at(-2);
     if (!last)
       throw new Refused(
-        `Subnet ${netuid} has no ${WIDTHS[resolution]} candles to draw on: GET ${candlesUrl} answered ${candles.length}. No link was prepared.`,
+        [`Subnet ${netuid} has no whole ${width} candle to draw on: GET ${candlesUrl}.`, ...cut, "No link was prepared."].join(" "),
       );
-    const run = formula.start();
-    let values: number[] = [];
-    for (const [i, candle] of candles.slice(0, -1).entries()) values = run.at(i, candle).values;
+    const { latest: values, test } = replay(formula, candles, DEFAULT_FEE_RATE);
     const latest = Object.fromEntries(
       formula.lines.map((line, i) => [line.name, Number.isFinite(values[i]) ? round(values[i] as number) : null]),
     );
-    const test = backtest(formula, candles, DEFAULT_FEE_RATE);
     const url = indicatorLink(netuid, formula, resolution);
     const drawn = formula.lines.filter((line) => line.drawn);
     const hidden = formula.lines.filter((line) => !line.drawn);
-    const width = WIDTHS[resolution] ?? resolution;
     const where = formula.overlay ? "On the candles" : "In a pane under the candles";
     const text = [
       `Link that opens subnet ${netuid}'s ${width} chart with this indicator on it: ${url}`,
@@ -162,15 +158,16 @@ export const prepareIndicator: ComputedTool = {
       ...(formula.lines.length
         ? [
             `On the last whole candle, ${stamp(last.time)}: ${Object.entries(latest)
-              .map(([name, value]) => `${name} ${value ?? "not known yet"}`)
+              .map(([name, value]) => `${name} ${value ?? "has no value"}`)
               .join(", ")}.`,
           ]
         : []),
+      ...cut,
       ...(test
         ? verdict(test, width, candlesUrl)
         : [
             formula.entry && formula.exit
-              ? `No test: these rules need ${formula.settles} candles before they count, and GET ${candlesUrl} answered ${candles.length}.`
+              ? `No test: these rules need ${formula.settles} candles before they count, and this chart has ${candles.length} (GET ${candlesUrl}).`
               : "No test: it takes both an entry and an exit.",
           ]),
     ].join("\n");
@@ -201,7 +198,7 @@ export const prepareIndicator: ComputedTool = {
                 worst_drop_percent: round(test.worstDropPercent),
                 exposure_percent: round(test.exposurePercent),
                 ...(test.withoutBestPercent === undefined ? {} : { without_best_percent: round(test.withoutBestPercent) }),
-                recent_trades: test.trades.slice(-RECENT_TRADES).map((trade) => ({
+                recent_trades: test.trades.slice(-rowsWithin(context.maxChars, RECENT_TRADES)).map((trade) => ({
                   entry: new Date(trade.entry * 1000).toISOString(),
                   entry_price: trade.entryPrice,
                   exit: new Date(trade.exit * 1000).toISOString(),

@@ -14,6 +14,8 @@ describe("stdio", () => {
     assert.ok(names.includes("call_api") && names.includes("list_api_operations") && names.includes("list_subnets"));
     const described = await server.request("tools/call", { name: "list_api_operations", arguments: { search: "metagraph" } });
     assert.match(JSON.stringify(described.result), /GET \/metagraph\/\{netuid\}\/ \(stable/);
+    const explained = await server.request("tools/call", { name: "explain_metric", arguments: { metric: "FDV" } });
+    assert.match(JSON.stringify(explained.result), /glossary\/price\/#fdv/, "from the glossary the build copies");
     assert.equal(await server.close(), 0);
     assert.equal(server.stderr(), "");
   });

@@ -1,19 +1,9 @@
-import { limitOrderLink, type Taoswap, TaoswapError, tradeLink, transferLink, walletCreationLink } from "taoswap";
+import { limitOrderLink, tradeLink, transferLink, walletCreationLink } from "taoswap";
 import { z } from "zod";
 import { callLine, DEFAULT_TOLERANCE_PERCENT, type TradeCall, tradeCall } from "./call.ts";
+import { type ComputedTool, type Reads, Refused, refusingMissingSubnet, round, SUBNET_QUERY } from "./computed.ts";
 import { estimateLimit, estimateTrade, type Pool, priceMovePercent } from "./estimate.ts";
 import { addressProblem } from "./ss58.ts";
-
-/** A check an action failed: the tool answers with the reason as an error, and prepares no link. */
-export class ActionRefused extends Error {
-  override readonly name = "ActionRefused";
-}
-
-export interface ActionContext {
-  client: Taoswap;
-  /** Aborted once the caller gives up. */
-  signal: AbortSignal;
-}
 
 export interface Check {
   check: string;
@@ -32,21 +22,10 @@ export interface Prepared {
   text: string;
 }
 
-export interface ActionTool {
-  name: string;
-  title: string;
-  description: string;
-  /** The operations of openapi/manifest.json that the tool reads. */
-  operations: string[];
-  input: z.ZodObject;
-  output: z.ZodObject;
-  run(args: Record<string, unknown>, context: ActionContext): Promise<Prepared>;
-}
-
 /** Marks the links this server hands out, so the app can count the visits they bring. */
 export const UTM = { source: "taoswap-mcp", medium: "mcp" };
-const SUBNET_QUERY = { omit: "neurons,conviction,hyperparameters" };
 const VALIDATOR_QUERY = { page_size: 500 };
+const NO_LINK = " No link was prepared.";
 const APP_SHOWS = "The app shows the live quote, slippage and fees before the user signs.";
 const OPEN = "Link for the user to open, review and sign in their own wallet";
 const SIGNERS =
@@ -75,7 +54,6 @@ const output = (action: z.ZodObject, estimate?: z.ZodObject, call?: z.ZodObject)
   });
 
 const unitOf = (side: "tao" | number) => (side === "tao" ? "TAO" : side === 0 ? "TAO staked on root" : `alpha of subnet ${side}`);
-const round = (value: number) => Number(value.toPrecision(6));
 const percent = (value: number) => `${Number(value.toPrecision(3))}%`;
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 
@@ -84,35 +62,24 @@ function linkOrRefuse(build: () => string): string {
   try {
     return build();
   } catch (caught) {
-    if (caught instanceof TypeError) throw new ActionRefused(`${caught.message}. No link was prepared.`);
+    if (caught instanceof TypeError) throw new Refused(`${caught.message}. No link was prepared.`);
     throw caught;
   }
 }
 
 function checkAddress(name: string, address: string): Check {
   const problem = addressProblem(address);
-  if (problem) throw new ActionRefused(`${name} ${address} ${problem}. No link was prepared.`);
+  if (problem) throw new Refused(`${name} ${address} ${problem}. No link was prepared.`);
   return { check: `${name} ${address} is a Bittensor address: SS58 prefix 42, checksum valid` };
 }
 
-async function refusingMissingSubnet<T>(netuid: number, url: string, read: () => Promise<T>): Promise<T> {
-  try {
-    return await read();
-  } catch (caught) {
-    if (caught instanceof TaoswapError && caught.status === 404)
-      throw new ActionRefused(`Subnet ${netuid} does not exist: GET ${url} answered 404. No link was prepared.`);
-    throw caught;
-  }
-}
-
 async function readSubnet(
-  { client, signal }: ActionContext,
+  { client, signal }: Reads,
   netuid: number,
 ): Promise<{ price: number | undefined; pool: Pool | undefined; check: Check }> {
   const url = client.url(`/v2/subnets/${netuid}/`, SUBNET_QUERY);
-  const row = await refusingMissingSubnet(netuid, url, () =>
-    client.get("/v2/subnets/{netuid}/", { path: { netuid }, query: SUBNET_QUERY, signal }),
-  );
+  const read = () => client.get("/v2/subnets/{netuid}/", { path: { netuid }, query: SUBNET_QUERY, signal });
+  const row = await refusingMissingSubnet(netuid, url, read, NO_LINK);
   const figures = [row.price, row.root_in_pool, row.alpha_in_pool].map((n) =>
     typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined,
   );
@@ -121,14 +88,15 @@ async function readSubnet(
   return { price, pool, check: { check: `subnet ${netuid} exists`, url } };
 }
 
-async function validates({ client, signal }: ActionContext, netuid: number, hotkey: string): Promise<{ listed: boolean; url: string }> {
+async function validates({ client, signal }: Reads, netuid: number, hotkey: string): Promise<{ listed: boolean; url: string }> {
   const url = client.url(`/v2/subnets/${netuid}/validators/`, VALIDATOR_QUERY);
-  const listed = await refusingMissingSubnet(netuid, url, async () => {
+  const read = async () => {
     const init = { path: { netuid }, query: VALIDATOR_QUERY, signal };
     const rows = client.paginate("/v2/subnets/{netuid}/validators/", init, { maxPages: 4 });
     for await (const row of rows) if (row.hotkey === hotkey) return true;
     return false;
-  });
+  };
+  const listed = await refusingMissingSubnet(netuid, url, read, NO_LINK);
   return { listed, url };
 }
 
@@ -136,15 +104,10 @@ async function validates({ client, signal }: ActionContext, netuid: number, hotk
  * A stake's hotkey must be among the validators of the subnet bought. A position sold can outlive its validator's permit or
  * registration, and taoswap.org refuses a hotkey that holds none, so an unstake or a swap only reports one missing from the list.
  */
-async function checkValidator(
-  context: ActionContext,
-  netuid: number,
-  hotkey: string,
-  stake: boolean,
-): Promise<{ check: Check; listed: boolean }> {
+async function checkValidator(context: Reads, netuid: number, hotkey: string, stake: boolean): Promise<{ check: Check; listed: boolean }> {
   const { listed, url } = await validates(context, netuid, hotkey);
   if (!listed && stake)
-    throw new ActionRefused(
+    throw new Refused(
       `hotkey ${hotkey} is not a validator of subnet ${netuid} (GET ${url}). Ask the user for a validator listed there, or leave hotkey out to let the app pick. No link was prepared.`,
     );
   const check = listed
@@ -179,7 +142,7 @@ function limitSentence(type: TradeType, signable: TradeCall, tolerance: number, 
   return `Amounts are in rao, limit_price in rao per alpha: ${percent(tolerance)} ${type === "stake" ? "above" : "below"} the API's last price of ${signable.referencePrice} TAO per alpha. The call fails rather than fill once the pool's price passes it, the trade's own impact included.`;
 }
 
-const prepareTrade: ActionTool = {
+const prepareTrade: ComputedTool = {
   name: "prepare_trade",
   title: "Prepare a trade",
   operations: ["/v2/subnets/{netuid}/", "/v2/subnets/{netuid}/validators/"],
@@ -232,7 +195,7 @@ const prepareTrade: ActionTool = {
       note: z.string(),
     }),
   ),
-  async run(args, context) {
+  async run(args, context): Promise<Prepared> {
     const { sell, buy, amount, hotkey, tolerance_percent } = args as {
       sell: "tao" | number;
       buy: "tao" | number;
@@ -349,7 +312,7 @@ const prepareTrade: ActionTool = {
   },
 };
 
-const prepareLimitOrder: ActionTool = {
+const prepareLimitOrder: ComputedTool = {
   name: "prepare_limit_order",
   title: "Prepare a limit order",
   operations: ["/v2/subnets/{netuid}/"],
@@ -388,7 +351,7 @@ const prepareLimitOrder: ActionTool = {
       note: z.string(),
     }),
   ),
-  async run(args, context) {
+  async run(args, context): Promise<Prepared> {
     const { side, netuid, amount, price, expiry_days } = args as {
       side: "buy" | "sell";
       netuid: number;
@@ -456,7 +419,7 @@ const prepareLimitOrder: ActionTool = {
   },
 };
 
-const prepareTransfer: ActionTool = {
+const prepareTransfer: ComputedTool = {
   name: "prepare_transfer",
   title: "Prepare a TAO transfer",
   operations: [],
@@ -469,7 +432,7 @@ const prepareTransfer: ActionTool = {
     ),
   }),
   output: output(z.object({ type: z.literal("transfer"), to: z.string(), amount: z.string(), amount_unit: z.literal("TAO") })),
-  async run(args) {
+  async run(args): Promise<Prepared> {
     const { to, amount } = args as { to: string; amount: number | string };
     const check = checkAddress("to", to);
     const url = linkOrRefuse(() => transferLink({ to, amount }, { utm: UTM }));
@@ -485,7 +448,7 @@ const prepareTransfer: ActionTool = {
   },
 };
 
-const prepareNewWallet: ActionTool = {
+const prepareNewWallet: ComputedTool = {
   name: "prepare_new_wallet",
   title: "Prepare a new wallet",
   operations: [],
@@ -493,7 +456,7 @@ const prepareNewWallet: ActionTool = {
     "Returns the taoswap.org link where the user creates a wallet in their own browser. The app shows its recovery phrase to the user alone: never ask for it, nor accept it. Also names the ways to create one on the user's own machine instead, where the phrase stays.",
   input: z.strictObject({}),
   output: output(z.object({ type: z.literal("create_wallet"), local: z.array(z.object({ with: z.string(), how: z.string() })) })),
-  async run() {
+  async run(): Promise<Prepared> {
     const url = walletCreationLink({ utm: UTM });
     return {
       structured: { url, action: { type: "create_wallet", local: LOCAL_WALLETS }, checks: [] },
@@ -506,4 +469,4 @@ const prepareNewWallet: ActionTool = {
   },
 };
 
-export const actionTools: ActionTool[] = [prepareTrade, prepareLimitOrder, prepareTransfer, prepareNewWallet];
+export const actionTools: ComputedTool[] = [prepareTrade, prepareLimitOrder, prepareTransfer, prepareNewWallet];
