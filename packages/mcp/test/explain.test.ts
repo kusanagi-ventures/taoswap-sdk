@@ -154,6 +154,17 @@ describe("explain_metric", () => {
       "24H%": "1H / 24H / 7D / 30D / 90D %",
       "Emission%": "Emission %",
       "Move price -5 %": "Depth ±2% / ±5%",
+      "Price (TAO)": "Price (τ)",
+      "alpha price in dollars": "Price ($)",
+      "EMA price in TAO": "Price EMA (deregistration)",
+      "price impact in TAO": "Price impact",
+      // A name with its unit is the subnet's figure, whatever field of another operation those words spell.
+      "market cap USD": "Market Cap",
+      "TAO USD price": "TAO price change (1D / 7D / 30D / 1Y)",
+      "staked alpha": "Stake (α)",
+      "subnet 24h volume": "Volume 24H",
+      "subnet 7D APY": "APY / APR 7D (subnet)",
+      "Total stake of subnet 64": "Total Stake (validator)",
       "SN64 price": "Price (τ)",
       "FDV of subnet 64": "FDV",
     };
@@ -209,6 +220,29 @@ describe("explain_metric", () => {
       }
     // A window alone names the family of price changes.
     assert.deepEqual([...new Set(missed)].sort(), ["24h", "30d", "7d"]);
+    await session.close();
+  });
+
+  it("hears the same figure in the usual turns of phrase, and never another one for a unit", async () => {
+    const session = await mockServer(() => json({}));
+    const hear = async (metric: string) =>
+      ((await session.call("explain_metric", { metric })).structuredContent as { metric: string } | undefined)?.metric;
+    const parts = new Set(glossary.flatMap(({ name }) => name.replace(/ *\([^)]*\)/g, "").split("/")).map((part) => part.trim()));
+    // Said of a subnet, these two name its own figure: alone, they name a validator's column and the deregistration's price.
+    for (const twofold of ["", "Alpha stake", "Price EMA"]) parts.delete(twofold);
+    let heard = 0;
+    for (const part of parts) {
+      const alone = await hear(part);
+      if (alone === undefined) continue;
+      heard++;
+      for (const phrase of [`current ${part}`, `what does ${part} mean?`, `SN64 ${part}`, `the ${part} of subnet 12`])
+        assert.equal(await hear(phrase), alone, phrase);
+      for (const phrase of [`${part} in TAO`, `${part} in dollars`]) {
+        const got = await hear(phrase);
+        assert.ok(got === undefined || got === alone || /usd|\$|tao|τ/i.test(got), `${phrase}: ${got}`);
+      }
+    }
+    assert.ok(heard > 90, `${heard} names`);
     await session.close();
   });
 
@@ -310,6 +344,8 @@ describe("explain_metric", () => {
       "cost",
       "total",
       "root staking",
+      "entry price in TAO",
+      "price change in dollars",
     ])
       assert.match((await ask({ metric })).said, /^No figure is surely the one called/);
   });
@@ -365,6 +401,9 @@ describe("explain_metric", () => {
     const stake = await ask({ metric: "stake" }, {}, MIN_MAX_CHARS);
     assert.equal(stake.answer?.same_name?.length, 1);
     assert.deepEqual(stake.answer?.fields_left_out, ["stakes.stake in /v2/validators/{hotkey}/"]);
+    const crowded = await ask({ metric: "root rewards" }, {}, MIN_MAX_CHARS);
+    assert.ok(crowded.said.length <= MIN_MAX_CHARS, `${crowded.said.length} characters`);
+    assert.match(crowded.said, /Left out, to stay under 2000 characters: .*root_rewards in /);
     const refused = await ask({ metric: "zzz" }, {}, MIN_MAX_CHARS);
     assert.ok(refused.said.length <= MIN_MAX_CHARS, `${refused.said.length} characters`);
     assert.match(refused.said, /describes every field of the API\.$/);
