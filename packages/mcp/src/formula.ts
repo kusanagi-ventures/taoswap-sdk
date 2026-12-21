@@ -464,6 +464,8 @@ export interface Line {
   name: string;
   text: string;
   drawn: boolean;
+  /** A plain number, the same on every bar. */
+  fixed: boolean;
 }
 
 export interface Moment {
@@ -512,7 +514,7 @@ export function parseFormula(source: string): Formula {
   const settles = Math.max(rules.entry?.settles ?? 0, rules.exit?.settles ?? 0);
   return {
     text,
-    lines: lines.map((line) => ({ name: line.name, text: line.text, drawn: drawn(line.built) })),
+    lines: lines.map((line) => ({ name: line.name, text: line.text, drawn: drawn(line.built), fixed: line.built.measure.fixed })),
     entry: rules.entry?.text,
     exit: rules.exit?.text,
     overlay,

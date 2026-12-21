@@ -146,14 +146,17 @@ export const prepareIndicator: ComputedTool = {
     );
     const url = indicatorLink(netuid, formula, resolution);
     const drawn = formula.lines.filter((line) => line.drawn);
-    const hidden = formula.lines.filter((line) => !line.drawn);
+    const hidden = (fixed: boolean) => {
+      const lines = formula.lines.filter((line) => !line.drawn && line.fixed === fixed);
+      return lines.length ? lines.map((line) => `${line.name} = ${line.text}`).join("; ") : undefined;
+    };
+    const [offScale, idle] = [hidden(false), hidden(true)];
     const where = formula.overlay ? "On the candles" : "In a pane under the candles";
     const text = [
       `Link that opens subnet ${netuid}'s ${width} chart with this indicator on it: ${url}`,
       ...(drawn.length ? [`${where}: ${drawn.map((line) => `${line.name} = ${line.text}`).join("; ")}.`] : []),
-      ...(hidden.length
-        ? [`Computed and not drawn, being off the price's scale: ${hidden.map((line) => `${line.name} = ${line.text}`).join("; ")}.`]
-        : []),
+      ...(offScale ? [`Computed and not drawn, being off the price's scale: ${offScale}.`] : []),
+      ...(idle ? [`Not drawn, since no rule compares it with ${formula.overlay ? "a price" : "a line of that pane"}: ${idle}.`] : []),
       ...(formula.entry ? [`Entry: ${formula.entry}. ${formula.exit ? `Exit: ${formula.exit}.` : "No exit."}`] : []),
       ...(formula.lines.length
         ? [
