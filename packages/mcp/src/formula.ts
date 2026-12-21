@@ -20,9 +20,11 @@ export class FormulaError extends Error {
 
 export const FORMULA_LENGTH = 500;
 export const MAX_LINES = 8;
+/** A name labels a line and stays too short for a sentence: a link shows it on a page that holds a wallet. */
+export const NAME_LENGTH = 16;
 export const MAX_BARS = 500;
 /** All the windows of a formula together, since each one is read again on each bar. */
-const MAX_WINDOWS = 3000;
+export const MAX_WINDOWS = 1000;
 
 /** A table's own entry, never one its prototype lends, such as `constructor`. */
 const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
@@ -38,10 +40,30 @@ const SOURCES: Record<string, (bar: Bar) => number> = {
   ohlc4: (b) => (b.open + b.high + b.low + b.close) / 4,
 };
 
-/** What a value measures, which decides where it can be drawn: only a price sits on the candles' scale. */
-type Scale = "price" | "gap" | "constant" | "other" | "signal";
+/**
+ * What a value measures, which decides where it can be drawn. `price` and `volume` are the powers of each it holds, and `weight` how
+ * many times it counts them: `2 * ema - ema(ema)` is still one price, `close - open` none, and a plain number is its own weight.
+ */
+interface Measure {
+  price: number;
+  volume: number;
+  weight: number;
+  /** A number written in the formula, the same on every bar. */
+  fixed: boolean;
+}
 
-/** One value per bar, NaN where there is none yet; a signal is 1 or 0. */
+const measured = (price: number, volume: number, weight: number): Measure => ({ price, volume, weight, fixed: false });
+const PRICE = measured(1, 0, 1);
+const GAP = measured(1, 0, 0);
+const VOLUME = measured(0, 1, 1);
+/** An index or a ratio, such as an RSI: no number of prices. */
+const OTHER = measured(0, 0, Number.NaN);
+const fixed = (weight: number): Measure => ({ price: 0, volume: 0, weight, fixed: true });
+
+/** Whether it reads on the candles' scale: about one price, a band 2% over it included. */
+const isPrice = ({ price, volume, weight }: Measure): boolean => price === 1 && volume === 0 && weight > 0.5 && weight < 2;
+
+/** One value per bar, NaN where there is none; a condition is 1 or 0, and NaN where it has no answer. */
 type Series = number[];
 
 const at = (series: Series, i: number): number => series[i] ?? Number.NaN;
@@ -69,7 +91,8 @@ interface Averaging {
   value(x: Series, n: number, i: number, out: Series): number;
   /** Bars before the value stands: a recursive average carries its seed for several times its length. */
   settles(n: number): number;
-  scale?: Scale;
+  /** A spread around an average keeps its unit and holds none of it. */
+  spread?: true;
 }
 
 /** Functions of a value and a number of bars. */
@@ -93,7 +116,7 @@ const AVERAGES: Record<string, Averaging> = {
       return Math.sqrt(sum / n);
     },
     settles: (n) => n - 1,
-    scale: "gap",
+    spread: true,
   },
   highest: { value: extreme(Math.max), settles: (n) => n - 1 },
   lowest: { value: extreme(Math.min), settles: (n) => n - 1 },
@@ -110,7 +133,7 @@ const ARITHMETIC: Record<string, (a: number, b: number) => number> = {
   "+": (a, b) => a + b,
   "-": (a, b) => a - b,
   "*": (a, b) => a * b,
-  "/": (a, b) => a / b,
+  "/": (a, b) => (b === 0 ? Number.NaN : a / b),
 };
 
 export const FUNCTIONS = [...Object.keys(AVERAGES), "rsi", "atr", "crossover", "crossunder", "abs", "max", "min"];
@@ -152,9 +175,11 @@ function tidy(tokens: string[]): string {
   return text;
 }
 
+const tooLong = (length: number) => new FormulaError(`the text takes ${FORMULA_LENGTH} characters at most, spaces included, got ${length}`);
+
 /** Splits the text into statements and reads each one, by precedence: or, and, not, comparison, sum, product, sign, [bars ago]. */
 function parse(source: string): Statement[] {
-  if (source.length > FORMULA_LENGTH) throw new FormulaError(`the text takes ${FORMULA_LENGTH} characters at most, got ${source.length}`);
+  if (source.length > FORMULA_LENGTH) throw tooLong(source.length);
   const all = tokenize(source);
   const statements: Statement[] = [];
   let tokens: string[] = [];
@@ -218,6 +243,7 @@ function parse(source: string): Statement[] {
     next = 0;
     const name = tokens[next++] ?? "";
     if (!/^[a-z_]/.test(name) || !take("=")) throw new FormulaError(`each part reads "name = formula", unlike "${tidy(tokens)}"`);
+    if (name.length > NAME_LENGTH) throw new FormulaError(`a name takes ${NAME_LENGTH} characters at most, unlike ${name.slice(0, 24)}`);
     const node = anything();
     if (peek() !== undefined) throw new FormulaError(`${JSON.stringify(peek())} is out of place in "${tidy(tokens)}"`);
     statements.push({ name, text: tidy(tokens.slice(2)), node });
@@ -228,36 +254,46 @@ function parse(source: string): Statement[] {
 /** One node ready to run: `step(i)` writes its value on bar `i`, from the bars up to it alone, so a live bar can be written again. */
 interface Built {
   out: Series;
-  scale: Scale;
+  /** Undefined for a condition. */
+  measure: Measure | undefined;
   settles: number;
 }
 
-const measured = (scale: Scale) => scale === "price" || scale === "gap";
+type Num = Built & { measure: Measure };
+
+/** What a named number is compared with, which says what it is: a price level, a threshold of an index, or a mere factor. */
+type Use = "price" | "other" | "factor";
 
 function build(statements: Statement[], bars: Bar[]) {
   const steps: ((i: number) => void)[] = [];
   const known = new Map<string, Built>();
+  const uses = new Map<Built, Set<Use>>();
   let windows = 0;
 
-  const add = (scale: Scale, settles: number, value: (i: number, out: Series) => number): Built => {
+  const add = <M extends Measure | undefined>(measure: M, settles: number, value: (i: number, out: Series) => number) => {
     const out: Series = [];
     steps.push((i) => {
       out[i] = value(i, out);
     });
-    return { out, scale, settles };
+    return { out, measure, settles };
   };
-  const signal = (settles: number, holds: (i: number) => boolean) => add("signal", settles, (i) => (holds(i) ? 1 : 0));
+  /** A condition on values: no answer where one of them is missing. */
+  const compare = (settles: number, of: Series[], back: number, holds: (i: number) => boolean) =>
+    add(undefined, settles, (i) => {
+      for (const x of of) for (let k = i - back; k <= i; k++) if (Number.isNaN(at(x, k))) return Number.NaN;
+      return holds(i) ? 1 : 0;
+    });
   /** Wilder's average of a value of its own. */
   const wilder = (n: number, value: (i: number) => number): Series => {
-    const raw = add("other", 0, value).out;
-    return add("other", 0, (i, out) => smooth(raw, out, n, 1 / n, i)).out;
+    const raw = add(OTHER, 0, value).out;
+    return add(OTHER, 0, (i, out) => smooth(raw, out, n, 1 / n, i)).out;
   };
-  const number = (what: string, built: Built): Built => {
-    if (built.scale === "signal") throw new FormulaError(`${what} takes numbers, not a condition`);
-    return built;
+  const number = (what: string, built: Built): Num => {
+    if (!built.measure) throw new FormulaError(`${what} takes numbers, not a condition`);
+    return built as Num;
   };
   const condition = (what: string, built: Built): Built => {
-    if (built.scale !== "signal") throw new FormulaError(`${what} takes a condition, such as close > open`);
+    if (built.measure) throw new FormulaError(`${what} takes a condition, such as close > open`);
     return built;
   };
   const length = (what: string, node: Node | undefined, least = 1): number => {
@@ -271,18 +307,29 @@ function build(statements: Statement[], bars: Bar[]) {
   const arity = (what: string, args: Node[], form: string, count: number) => {
     if (args.length !== count) throw new FormulaError(`${what} is written ${form}`);
   };
+  /** Notes what each named number of a comparison is held against. */
+  const against = (a: Num, b: Num) => {
+    for (const [one, other] of [
+      [a, b],
+      [b, a],
+    ] as const)
+      if (!other.measure.fixed) uses.get(one)?.add(isPrice(other.measure) ? "price" : "other");
+  };
 
   const make = (node: Node): Built => {
-    if ("number" in node) return add("constant", 0, () => node.number);
+    if ("number" in node) return add(fixed(node.number), 0, () => node.number);
     if ("name" in node) {
       const read = own(SOURCES, node.name);
       if (read)
-        return add(node.name === "volume" ? "other" : "price", 0, (i) => {
+        return add(node.name === "volume" ? VOLUME : PRICE, 0, (i) => {
           const bar = bars[i];
           return bar ? read(bar) : Number.NaN;
         });
       const line = known.get(node.name);
-      if (line) return line;
+      if (line) {
+        uses.get(line)?.add("factor");
+        return line;
+      }
       if (FUNCTIONS.includes(node.name)) throw new FormulaError(`${node.name} is a function: write ${node.name}(...)`);
       throw new FormulaError(`${node.name} is not known: use ${Object.keys(SOURCES).join(", ")}, or a line named before it`);
     }
@@ -292,8 +339,8 @@ function build(statements: Statement[], bars: Bar[]) {
       arity(call, args, `${call}(close, 21)`, 2);
       const x = number(call, make(args[0] as Node));
       const n = length(call, args[1]);
-      const scale = x.scale === "price" && averaging.scale ? averaging.scale : x.scale;
-      return add(scale, x.settles + averaging.settles(n), (i, out) => averaging.value(x.out, n, i, out));
+      const measure = averaging.spread ? { ...x.measure, weight: 0 } : x.measure;
+      return add(measure, x.settles + averaging.settles(n), (i, out) => averaging.value(x.out, n, i, out));
     }
     if (call === "rsi") {
       arity(call, args, "rsi(close, 14)", 2);
@@ -302,7 +349,7 @@ function build(statements: Statement[], bars: Bar[]) {
       const move = (i: number) => at(x.out, i) - at(x.out, i - 1);
       const gains = wilder(n, (i) => Math.max(move(i), 0));
       const losses = wilder(n, (i) => Math.max(-move(i), 0));
-      return add("other", x.settles + 1 + 6 * n, (i) => (at(losses, i) === 0 ? 100 : 100 - 100 / (1 + at(gains, i) / at(losses, i))));
+      return add(OTHER, x.settles + 1 + 6 * n, (i) => (at(losses, i) === 0 ? 100 : 100 - 100 / (1 + at(gains, i) / at(losses, i))));
     }
     if (call === "atr") {
       arity(call, args, "atr(14)", 1);
@@ -312,51 +359,66 @@ function build(statements: Statement[], bars: Bar[]) {
         const before = bars[i - 1]?.close ?? bar?.close ?? Number.NaN;
         return bar ? Math.max(bar.high, before) - Math.min(bar.low, before) : Number.NaN;
       });
-      return { out: range, scale: "gap", settles: 1 + 6 * n };
+      return { out: range, measure: GAP, settles: 1 + 6 * n };
     }
     if (call === "[]") {
       const x = make(args[0] as Node);
       const n = length("[...]", args[1], 0);
-      return add(x.scale, x.settles + n, (i) => at(x.out, i - n));
+      return add(x.measure, x.settles + n, (i) => at(x.out, i - n));
     }
     if (call === "not") {
       const x = condition(call, make(args[0] as Node));
-      return signal(x.settles, (i) => at(x.out, i) === 0);
+      return add(undefined, x.settles, (i) => 1 - at(x.out, i));
     }
     if (call === "abs") {
       arity(call, args, "abs(close - open)", 1);
       const x = number(call, make(args[0] as Node));
-      return add(x.scale, x.settles, (i) => Math.abs(at(x.out, i)));
+      return add({ ...x.measure, weight: Math.abs(x.measure.weight) }, x.settles, (i) => Math.abs(at(x.out, i)));
     }
     if (call === "max" || call === "min") {
       if (args.length < 2) throw new FormulaError(`${call} takes two values or more`);
       const xs = args.map((arg) => number(call, make(arg)));
-      const scale = xs.find((x) => measured(x.scale))?.scale ?? (xs.every((x) => x.scale === "constant") ? "constant" : "other");
       const pick = call === "max" ? Math.max : Math.min;
-      return add(scale, Math.max(...xs.map((x) => x.settles)), (i) => pick(...xs.map((x) => at(x.out, i))));
+      return add(
+        extremeOf(
+          xs.map((x) => x.measure),
+          pick,
+        ),
+        Math.max(...xs.map((x) => x.settles)),
+        (i) => pick(...xs.map((x) => at(x.out, i))),
+      );
     }
+    if (call === "crossover" || call === "crossunder") arity(call, args, `${call}(fast, slow)`, 2);
     if (args.length !== 2) throw new FormulaError(`${call} is not a function: use ${FUNCTIONS.join(", ")}`);
     const [a, b] = args.map(make) as [Built, Built];
     const settles = Math.max(a.settles, b.settles);
     if (call === "and" || call === "or") {
       condition(call, a);
       condition(call, b);
-      return signal(settles, call === "and" ? (i) => at(a.out, i) + at(b.out, i) === 2 : (i) => at(a.out, i) + at(b.out, i) > 0);
+      // One side alone can settle it: false for `and`, true for `or`.
+      const decides = call === "and" ? 0 : 1;
+      return add(undefined, settles, (i) => {
+        const [x, y] = [at(a.out, i), at(b.out, i)];
+        return x === decides || y === decides ? decides : x * y;
+      });
     }
-    number(call, a);
-    number(call, b);
+    const [x, y] = [number(call, a), number(call, b)];
     if (call === "crossover" || call === "crossunder") {
-      const [x, y] = call === "crossover" ? [a.out, b.out] : [b.out, a.out];
-      return signal(settles + 1, (i) => at(x, i - 1) <= at(y, i - 1) && at(x, i) > at(y, i));
+      against(x, y);
+      const [up, down] = call === "crossover" ? [x.out, y.out] : [y.out, x.out];
+      return compare(settles + 1, [up, down], 1, (i) => at(up, i - 1) <= at(down, i - 1) && at(up, i) > at(down, i));
     }
-    const compare = own(COMPARISONS, call);
-    if (compare) return signal(settles, (i) => compare(at(a.out, i), at(b.out, i)));
+    const holds = own(COMPARISONS, call);
+    if (holds) {
+      against(x, y);
+      return compare(settles, [x.out, y.out], 0, (i) => holds(at(x.out, i), at(y.out, i)));
+    }
     const compute = own(ARITHMETIC, call);
-    if (compute) return add(resultScale(call, a.scale, b.scale), settles, (i) => compute(at(a.out, i), at(b.out, i)));
+    if (compute) return add(combine(call, x.measure, y.measure, compute), settles, (i) => compute(at(x.out, i), at(y.out, i)));
     throw new FormulaError(`${call} is not a function: use ${FUNCTIONS.join(", ")}`);
   };
 
-  const lines: (Statement & Built)[] = [];
+  const lines: (Statement & { built: Num })[] = [];
   const rules: { entry?: Statement & Built; exit?: Statement & Built } = {};
   for (const statement of statements) {
     const { name, node } = statement;
@@ -369,17 +431,30 @@ function build(statements: Statement[], bars: Bar[]) {
     if (known.has(name)) throw new FormulaError(`${name} is written twice`);
     const built = make(node);
     known.set(name, built);
-    if (built.scale !== "signal") lines.push({ ...statement, ...built });
+    if (!built.measure) continue;
+    if (built.measure.fixed && !uses.has(built)) uses.set(built, new Set());
+    lines.push({ ...statement, built: built as Num });
   }
-  return { steps, lines, rules };
+  return { steps, lines, rules, uses };
 }
 
-function resultScale(call: string, a: Scale, b: Scale): Scale {
-  if (call === "*") return a === "constant" ? b : b === "constant" ? a : "other";
-  if (call === "/") return b === "constant" ? a : "other";
-  if (a === "other" || b === "other") return "other";
-  if (a === "price" && b === "price") return call === "-" ? "gap" : "price";
-  return a === "price" || b === "price" ? "price" : a === "constant" ? b : a;
+/** What `a` and `b` give, added, taken away, multiplied or divided. */
+function combine(call: string, a: Measure, b: Measure, compute: (a: number, b: number) => number): Measure {
+  if (a.fixed && b.fixed) return fixed(compute(a.weight, b.weight));
+  if (call === "*") return measured(a.price + b.price, a.volume + b.volume, a.weight * b.weight);
+  if (call === "/") return measured(a.price - b.price, a.volume - b.volume, a.weight / b.weight);
+  // A plain number shifts a value and leaves what it measures.
+  if (b.fixed) return a;
+  if (a.fixed) return call === "-" ? { ...b, weight: -b.weight } : b;
+  return a.price === b.price && a.volume === b.volume ? { ...a, weight: compute(a.weight, b.weight) } : OTHER;
+}
+
+/** What the largest or the smallest of several values measures: theirs when they share it, plain numbers aside. */
+function extremeOf(all: Measure[], pick: (...weights: number[]) => number): Measure {
+  const [first, ...rest] = all.filter((one) => !one.fixed);
+  if (!first) return fixed(pick(...all.map((one) => one.weight)));
+  if (rest.some((one) => one.price !== first.price || one.volume !== first.volume)) return OTHER;
+  return { ...first, weight: pick(first.weight, ...rest.map((one) => one.weight)) };
 }
 
 /** A line as the indicator names it, and whether it can be drawn where the indicator goes. */
@@ -392,7 +467,8 @@ export interface Line {
 export interface Moment {
   /** One value per line, in their order, NaN before it has one. */
   values: number[];
-  /** Whether the rule enters or leaves on this bar: an entry counts while out, an exit while in, both once every average has settled. */
+  /** Whether the rule acts on this bar, once every average has settled: an entry counts while out and an exit while in, and an entry
+   *  that no exit follows counts each time it comes true. */
   entry: boolean;
   exit: boolean;
 }
@@ -407,6 +483,8 @@ export interface Formula {
   overlay: boolean;
   /** Bars before its signals count. */
   settles: number;
+  /** Bars before its lines and its signals all stand: the history to read ahead of the first bar shown. */
+  depth: number;
   /** A fresh run. `at(i, bar)` reads bars in order, and the last one again as it changes live. */
   start(): { at(i: number, bar: Bar): Moment };
 }
@@ -414,33 +492,44 @@ export interface Formula {
 export function parseFormula(source: string): Formula {
   const statements = parse(source);
   if (statements.length === 0) throw new FormulaError("the formula is empty");
-  const { lines, rules } = build(statements, []);
+  // The tidy text is what a link carries, and it can be longer than the source, whose spaces are free.
+  const text = statements.map((statement) => `${statement.name} = ${statement.text}`).join("; ");
+  if (text.length > FORMULA_LENGTH) throw tooLong(text.length);
+  const { lines, rules, uses } = build(statements, []);
   if (rules.exit && !rules.entry) throw new FormulaError("an exit needs an entry");
   if (lines.length === 0 && !rules.entry) throw new FormulaError("it draws nothing: name a line or an entry");
   if (lines.length > MAX_LINES) throw new FormulaError(`it takes ${MAX_LINES} lines at most, got ${lines.length}`);
-  const overlay = lines.some((line) => line.scale === "price") || lines.every((line) => line.scale === "constant");
+  const overlay = lines.some(({ built }) => isPrice(built.measure)) || lines.every(({ built }) => built.measure.fixed);
+  /** A named number is drawn where it is a level: held against what is drawn there, or against nothing. */
+  const drawn = (built: Num): boolean => {
+    if (!built.measure.fixed) return !overlay || isPrice(built.measure);
+    const seen = uses.get(built);
+    return !seen?.size || seen.has(overlay ? "price" : "other");
+  };
   const settles = Math.max(rules.entry?.settles ?? 0, rules.exit?.settles ?? 0);
   return {
-    text: statements.map(({ name, text }) => `${name} = ${text}`).join("; "),
-    lines: lines.map(({ name, text, scale }) => ({ name, text, drawn: !overlay || scale === "price" || scale === "constant" })),
+    text,
+    lines: lines.map((line) => ({ name: line.name, text: line.text, drawn: drawn(line.built) })),
     entry: rules.entry?.text,
     exit: rules.exit?.text,
     overlay,
     settles,
+    depth: Math.max(settles, ...lines.map(({ built }) => built.settles)),
     start() {
       const bars: Bar[] = [];
       const run = build(statements, bars);
       const inside: boolean[] = [];
+      const { entry, exit } = run.rules;
       return {
         at(i, bar) {
           bars[i] = bar;
           for (const step of run.steps) step(i);
           const was = inside[i - 1] ?? false;
           const fires = (rule: Built | undefined) => i >= settles && rule !== undefined && at(rule.out, i) === 1;
-          const entry = !was && fires(run.rules.entry);
-          const exit = was && fires(run.rules.exit);
-          inside[i] = entry || (was && !exit);
-          return { values: run.lines.map((line) => at(line.out, i)), entry, exit };
+          const enters = exit ? !was && fires(entry) : i > 0 && fires(entry) && at(entry?.out ?? [], i - 1) !== 1;
+          const leaves = was && fires(exit);
+          inside[i] = enters || (was && !leaves);
+          return { values: run.lines.map((line) => at(line.built.out, i)), entry: enters, exit: leaves };
         },
       };
     },

@@ -10,6 +10,7 @@ interface Fixture {
     text: string;
     overlay: boolean;
     settles: number;
+    depth: number;
     drawn: string[];
     lines: Record<string, (number | null)[]>;
     entries: number[];
@@ -33,7 +34,7 @@ describe("the indicator language", () => {
       assert.equal(formula.text, wanted.text);
       assert.equal(parseFormula(formula.text).text, formula.text, "its tidy form parses to itself");
       assert.equal(formula.overlay, wanted.overlay);
-      assert.equal(formula.settles, wanted.settles);
+      assert.deepEqual([formula.settles, formula.depth], [wanted.settles, wanted.depth]);
       const names = formula.lines.map((line) => line.name);
       assert.deepEqual(names, Object.keys(wanted.lines));
       assert.deepEqual(
@@ -65,11 +66,11 @@ describe("the indicator language", () => {
       );
   });
 
-  it("reads the heaviest formula it takes over 5,000 bars in under a second", () => {
-    const heavy = parseFormula(`a = ${Array(6).fill("highest(high, 500)").join(" + ")}`);
-    const run = heavy.start();
+  // The hosted server runs it on the one thread that every other caller waits for.
+  it("reads the heaviest formula it takes over 5,000 bars in a quarter of a second", () => {
+    const run = parseFormula("a = stdev(close, 500) + stdev(high, 500)").start();
     const started = performance.now();
     for (let i = 0; i < 5000; i++) run.at(i, bars[i % bars.length] as Bar);
-    assert.ok(performance.now() - started < 1000);
+    assert.ok(performance.now() - started < 250, `${Math.round(performance.now() - started)} ms`);
   });
 });
