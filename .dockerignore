@@ -13,4 +13,5 @@
 !packages/mcp/package.json
 !packages/mcp/tsconfig.build.json
 !packages/mcp/src
+!packages/mcp/data
 !packages/mcp/scripts/copy-data.mjs
