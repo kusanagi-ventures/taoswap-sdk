@@ -142,6 +142,14 @@ describe("prepare_indicator", () => {
     assert.equal(new URL((pane.structuredContent as { url: string }).url).searchParams.get("interval"), "1D");
     const mixed = await session.call("prepare_indicator", { netuid: 64, formula: "trend = sma(close, 9); width = atr(9)" });
     assert.match(textOf(mixed), /Computed and not drawn, being off the price's scale: width = atr\(9\)\./);
+    const level = await session.call("prepare_indicator", {
+      netuid: 64,
+      formula: "support = 0.045; trend = ema(close, 9); momentum = rsi(close, 7)",
+    });
+    assert.match(
+      textOf(level),
+      /being off the price's scale: momentum = rsi\(close, 7\)\.\nNot drawn, since no rule compares it with a price: support = 0\.045\./,
+    );
     const long = await session.call("prepare_indicator", {
       netuid: 64,
       formula: "a = ema(close, 200); entry = close > a; exit = close < a",
