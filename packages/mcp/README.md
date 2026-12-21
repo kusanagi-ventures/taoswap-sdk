@@ -76,8 +76,8 @@ All tools are read-only and call `https://api.taoswap.org` only; the `prepare_` 
 | `fetch`                    | One search result whole: a subnet, a validator, a coldkey's balances, a block, an extrinsic or a collection                                                 | the operation that serves it                        |
 | `get_network_stats`        | How the network's TAO splits between root, pools and free balances, and the TAO burned                                                                      | `GET /network-stats/`                               |
 | `explain_metric`           | What a figure of the app or the API means: its definition, formula, API field and unit, and a subnet's value                                                | `GET /v2/subnets/{netuid}/`, when a subnet is named |
-| `explain_price_move`       | Why a subnet's price moved: the candles that moved most, the large trades and the wallets behind them                                                       | `GET /subnet-price-history/` and `GET /trades/`     |
-| `prepare_indicator`        | An indicator written as one line of text, tested on past candles, and the taoswap.org link that draws it                                                    | `GET /subnet-price-history/`                        |
+| `explain_price_move`       | Why a subnet's price moved: the candles that moved most, the large trades and the wallets behind them                                                       | the subnet, its candles and its trades              |
+| `prepare_indicator`        | An indicator written as one line of text, tested on past candles, and the taoswap.org link that draws it                                                    | the subnet and its candles                          |
 | `list_api_operations`      | Every GET operation, or one with its parameters and each field's unit                                                                                       | the bundled schema, no request                      |
 | `call_api`                 | Any other GET operation of the schema, on the pinned host                                                                                                   | the path you pass                                   |
 | `prepare_trade`            | A taoswap.org link to stake, unstake or swap between subnets, and the same trade as an unsigned chain call with a price limit                               | the subnets and validators, to check                |
@@ -85,7 +85,7 @@ All tools are read-only and call `https://api.taoswap.org` only; the `prepare_` 
 | `prepare_transfer`         | A taoswap.org link to send TAO                                                                                                                              | no request                                          |
 | `prepare_new_wallet`       | The taoswap.org link that creates a wallet in the user's browser, and the ways to create one on their machine                                               | no request                                          |
 
-The named tools call operations Taoswap keeps stable, with at least 180 days of notice before a removal. Large lists (`/v2/subnets/` is about 160 KB compressed) are cut down here with `fields`, `sort_by` and `max_items`, and the answer says so, since the API itself returns the whole list. A field or a `sort_by` that no row has is an error listing the fields the rows carry, and an argument a tool does not take is refused before any request. Answers stay under 40,000 characters, their URL and notes included; set `TAOSWAP_MCP_MAX_CHARS` to change that, 2,000 at least.
+The named tools call operations Taoswap keeps stable, with at least 180 days of notice before a removal. Large lists (`/v2/subnets/` is about 160 KB compressed) are cut down here with `fields`, `sort_by` and `max_items`, and the answer says so, since the API itself returns the whole list. A field or a `sort_by` that no row has is an error listing the fields the rows carry, and an argument a tool does not take is refused before any request. Answers stay under 40,000 characters, their URL and notes included; set `TAOSWAP_MCP_MAX_CHARS` to change that, 2,000 at least. A link is never cut.
 
 `search` and `fetch` answer in the shape that ChatGPT's deep research and company knowledge read. `search` takes one `query` and returns `results`, each an `id`, a `title` and the taoswap.org page to cite; `fetch` takes one of those ids and returns the document's `title`, `url`, `text` and `metadata.api_url`, as structured content and as the same JSON in its text. A query that the API's search does not find whole is searched by its terms (addresses, hashes, netuids, then names), and a question about subnets, validators, the TAO price or the network adds the matching collection.
 
@@ -135,14 +135,14 @@ Links carry `utm_source=taoswap-mcp&utm_medium=mcp` and always open `https://tao
 fast = ema(close, 21); slow = ema(close, 55); entry = crossover(fast, slow) and rsi(close, 14) > 50; exit = crossunder(fast, slow)
 ```
 
-- Each part reads `name = formula`. A named part is a line, 8 at most, which the parts after it can use; `entry` and `exit` are the rules, two conditions.
+- Each part reads `name = formula`, 500 characters at most in all, spaces included. A named part is a line, 8 at most, its name one word of 16 characters at most, which the parts after it can use; `entry` and `exit` are the rules, two conditions.
 - Values: `open`, `high`, `low`, `close`, `volume`, `hl2`, `hlc3`, `ohlc4` and numbers.
-- Functions of a value and a number of bars: `sma`, `ema`, `rma`, `wma`, `stdev`, `highest`, `lowest`, `rsi`. Then `atr(bars)`, `crossover(a, b)`, `crossunder(a, b)`, `abs`, `max` and `min`.
+- Functions of a value and a number of bars (up to 500, and 1,000 in all): `sma`, `ema`, `rma`, `wma`, `stdev`, `highest`, `lowest`, `rsi`. Then `atr(bars)`, `crossover(a, b)`, `crossunder(a, b)`, `abs`, `max` and `min`.
 - Operators: `+ - * /`, `> < >= <=`, `and`, `or`, `not`, parentheses, and `x[1]` for the value one bar earlier.
 
-A line on the price's scale goes on the candles; when none is, the indicator gets a pane of its own. The text is parsed against that list, here and in the app, and never runs as code; anything else in it is refused.
+A line that measures a price goes on the candles; when none does, the indicator gets a pane of its own. The others are computed and not drawn, and so is a named number that no rule compares with what is drawn, such as `oversold = 30` for an RSI. A rule never fires on a value that is missing, before an average has its bars or after a division by zero. The text is parsed against that list, here and in the app, and never runs as code; anything else in it is refused.
 
-A test decides on a candle's close and fills at the next open, pays the pool's default fee each way, and starts once every average has settled. It leaves out price impact, slippage and staking rewards, and says nothing of what the rules will do next.
+A test decides on a candle's close and fills at the next open, pays the pool's default fee each way, and starts once every average has settled. It reads the subnet's own candles alone: earlier ones can price another token, that of the subnet which held the number before. It leaves out price impact, slippage and staking rewards, and says nothing of what the rules will do next.
 
 ## Prompts
 

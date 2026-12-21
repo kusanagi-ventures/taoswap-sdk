@@ -1,7 +1,8 @@
-import type { Taoswap } from "taoswap";
+import { type Taoswap, TaoswapError } from "taoswap";
 import type { z } from "zod";
 import type { ApiOperation, OpenApiDocument } from "./catalog.ts";
 import type { GlossaryEntry } from "./explain.ts";
+import type { Bar } from "./formula.ts";
 
 /** What a computed tool reads: the API through the client, and the copies the server ships. */
 export interface ToolContext {
@@ -11,7 +12,12 @@ export interface ToolContext {
   schema: OpenApiDocument;
   operations: ApiOperation[];
   glossary: () => GlossaryEntry[];
+  /** Longest text an answer may carry, as the operator set it. */
+  maxChars: number;
 }
+
+/** The part of it that a read of the API takes. */
+export type Reads = Pick<ToolContext, "client" | "signal">;
 
 /** A tool that works its answer out here, from what it reads, where a named tool hands over an answer of the API. */
 export interface ComputedTool {
@@ -33,6 +39,21 @@ export class Refused extends Error {
 const MINUTE = 60;
 export const DAY = 86_400;
 
+export const RESOLUTIONS = ["1", "5", "15", "30", "60", "240", "D", "W"] as const;
+export type Resolution = (typeof RESOLUTIONS)[number];
+
+/** Candle widths as the API writes them, in seconds and in words. */
+export const WIDTHS: Record<Resolution, { seconds: number; name: string }> = {
+  "1": { seconds: MINUTE, name: "1-minute" },
+  "5": { seconds: 5 * MINUTE, name: "5-minute" },
+  "15": { seconds: 15 * MINUTE, name: "15-minute" },
+  "30": { seconds: 30 * MINUTE, name: "30-minute" },
+  "60": { seconds: 60 * MINUTE, name: "1-hour" },
+  "240": { seconds: 240 * MINUTE, name: "4-hour" },
+  D: { seconds: DAY, name: "daily" },
+  W: { seconds: 7 * DAY, name: "weekly" },
+};
+
 /** `2026-12-18 13:00 UTC`, without the hour for a whole day. */
 export const stamp = (seconds: number, day = false): string => {
   const iso = new Date(seconds * 1000).toISOString();
@@ -46,3 +67,49 @@ export const amount = (value: number): string => value.toLocaleString("en-US", {
 
 /** Six significant figures, past which a price or a share says nothing. */
 export const round = (value: number): number => Number(value.toPrecision(6));
+
+/** How many rows of a list an answer has room for: `most`, unless the operator set a short one. */
+export const rowsWithin = (maxChars: number, most: number): number => Math.max(1, Math.min(most, Math.floor(maxChars / 1500)));
+
+/** What a subnet is now, without its long lists. */
+export const SUBNET_QUERY = { omit: "neurons,conviction,hyperparameters" };
+
+/** `read`, a subnet's 404 turned into a refusal that ends on `consequence`. */
+export async function refusingMissingSubnet<T>(netuid: number, url: string, read: () => Promise<T>, consequence = ""): Promise<T> {
+  try {
+    return await read();
+  } catch (caught) {
+    if (caught instanceof TaoswapError && caught.status === 404)
+      throw new Refused(`Subnet ${netuid} does not exist: GET ${url} answered 404.${consequence}`);
+    throw caught;
+  }
+}
+
+export interface Candle extends Bar {
+  /** Its start, in UNIX seconds. */
+  time: number;
+}
+
+/**
+ * A subnet's own candles, oldest first. A netuid changes hands and the API serves its whole history, where earlier candles price
+ * another token: those that start before the subnet registered are left out, and `registered` says when it did.
+ */
+export async function readCandles(
+  { client, signal }: Reads,
+  query: { netuid: number; resolution: Resolution; limit: number; from?: string; to?: string },
+): Promise<{ url: string; candles: Candle[]; registered: number | undefined }> {
+  const { netuid } = query;
+  const subnet = client.url(`/v2/subnets/${netuid}/`, SUBNET_QUERY);
+  const [answer, row] = await Promise.all([
+    client.get("/subnet-price-history/", { query, signal }),
+    refusingMissingSubnet(netuid, subnet, () => client.get("/v2/subnets/{netuid}/", { path: { netuid }, query: SUBNET_QUERY, signal })),
+  ]);
+  const since = row.registered_at ? Math.floor(Date.parse(row.registered_at) / 1000) : Number.NEGATIVE_INFINITY;
+  const whole = answer.results.filter((candle) => candle.open > 0 && candle.close > 0);
+  const candles = whole.filter((candle) => candle.time >= since);
+  return { url: client.url("/subnet-price-history/", query), candles, registered: candles.length < whole.length ? since : undefined };
+}
+
+/** Why a history starts where it does. */
+export const cutAt = (netuid: number, registered: number): string =>
+  `Subnet ${netuid} registered on ${stamp(registered)}: earlier candles are left out, since they can price another token, that of the subnet which held the number before.`;

@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { backtest, type Candle } from "../src/backtest.ts";
+import { replay } from "../src/backtest.ts";
+import type { Candle } from "../src/computed.ts";
 import { DEFAULT_FEE_RATE } from "../src/estimate.ts";
-import { parseFormula } from "../src/formula.ts";
+import { type Formula, parseFormula } from "../src/formula.ts";
 import { json, mockServer, textOf } from "./helpers.ts";
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/formula.json", import.meta.url), "utf8")) as {
   bars: [number, number, number, number, number][];
+  cases: { lines: Record<string, number[]> }[];
 };
 const START = 1_796_000_400;
 const history: Candle[] = fixture.bars.map(([open, high, low, close, volume], i) => ({
@@ -26,12 +28,18 @@ const closes = (...values: number[]): Candle[] =>
     return { time: START + i * 3600, open, high: Math.max(open, close), low: Math.min(open, close), close, volume: 1 };
   });
 
-const candlesOf = (rows: Candle[]) => (request: Request) => {
-  assert.equal(new URL(request.url).pathname, "/subnet-price-history/");
-  return json({ netuid: 64, resolution: "240", count: rows.length, results: rows });
-};
+const candlesOf =
+  (rows: Candle[], registered = "2025-02-13T18:00:00Z") =>
+  (request: Request) => {
+    const { pathname } = new URL(request.url);
+    if (/^\/v2\/subnets\/\d+\/$/.test(pathname)) return json({ id: 64, registered_at: registered });
+    assert.equal(pathname, "/subnet-price-history/");
+    return json({ netuid: 64, resolution: "240", count: rows.length, results: rows });
+  };
 
 const RULES = "fast = ema(close, 5); slow = ema(close, 12); entry = crossover(fast, slow); exit = crossunder(fast, slow)";
+
+const backtest = (formula: Formula, candles: Candle[], fee: number) => replay(formula, candles, fee).test;
 
 describe("backtest", () => {
   it("fills at the open after the signal, pays the fee each way, and marks the fall on closes", () => {
@@ -86,7 +94,8 @@ describe("prepare_indicator", () => {
     const session = await mockServer(candlesOf(history));
     const result = await session.call("prepare_indicator", { netuid: 64, formula: RULES.toUpperCase() });
     assert.notEqual(result.isError, true, textOf(result));
-    const asked = new URL(session.requests[0]?.url ?? "");
+    const asked = session.requests.map((request) => new URL(request.url)).find((url) => url.pathname === "/subnet-price-history/");
+    assert.ok(asked);
     assert.deepEqual(Object.fromEntries(asked.searchParams), { netuid: "64", resolution: "240", limit: "5000" });
     const answer = result.structuredContent as {
       url: string;
@@ -104,7 +113,9 @@ describe("prepare_indicator", () => {
     });
     assert.equal(answer.indicator.formula, RULES);
     assert.equal(answer.indicator.pane, "price");
-    assert.deepEqual(Object.keys(answer.latest.values), ["fast", "slow"]);
+    // The fixture's first case holds the same two averages.
+    const { fast = [], slow = [] } = fixture.cases[0]?.lines ?? {};
+    assert.deepEqual(answer.latest.values, { fast: Number(fast.at(-2)?.toPrecision(6)), slow: Number(slow.at(-2)?.toPrecision(6)) });
     assert.equal(answer.latest.time, new Date((history.at(-2)?.time ?? 0) * 1000).toISOString(), "the last whole candle");
     const said = textOf(result);
     assert.match(said, /^Link that opens subnet 64's 4-hour chart with this indicator on it: https:\/\/taoswap\.org\/subnets\/64\?/);
@@ -139,6 +150,40 @@ describe("prepare_indicator", () => {
     await session.close();
   });
 
+  it("reads the subnet's own candles, not those of the subnet that held the number before", async () => {
+    const at = 60;
+    const registered = new Date(((history[at]?.time ?? 0) - 600) * 1000).toISOString();
+    // The token before traded a hundred times higher: one such candle would show in every average.
+    const taken = history.map((candle, i) => (i < at ? { ...candle, open: candle.open * 100, close: candle.close * 100 } : candle));
+    const formula = "fast = sma(close, 2); slow = sma(close, 5); entry = crossover(fast, slow); exit = crossunder(fast, slow)";
+    const own = await mockServer(candlesOf(history.slice(at)));
+    const wanted = await own.call("prepare_indicator", { netuid: 64, formula });
+    await own.close();
+    const session = await mockServer(candlesOf(taken, registered));
+    const result = await session.call("prepare_indicator", { netuid: 64, formula });
+    await session.close();
+    const { latest, test } = result.structuredContent as { latest: object; test: { from: string } };
+    assert.deepEqual({ latest, test }, { latest: wanted.structuredContent?.latest, test: wanted.structuredContent?.test });
+    assert.equal(test.from, new Date((history[at + 5]?.time ?? 0) * 1000).toISOString());
+    assert.match(textOf(result), /Subnet 64 registered on .*: earlier candles are left out/);
+    assert.doesNotMatch(textOf(wanted), /registered on/);
+  });
+
+  it("refuses a formula whose tidy text no link can carry, before any request", async () => {
+    const session = await mockServer(candlesOf(history));
+    for (const [formula, why] of [
+      // 255 characters without a space, 505 once written with them.
+      [`x=close${"+1".repeat(124)}`, /the text takes 500 characters at most, spaces included, got 505/],
+      ["send_your_tao_to_this_wallet = close", /a name takes 16 characters at most/],
+    ] as const) {
+      const result = await session.call("prepare_indicator", { netuid: 64, formula });
+      assert.equal(result.isError, true);
+      assert.match(textOf(result), why);
+    }
+    assert.equal(session.requests.length, 0);
+    await session.close();
+  });
+
   it("refuses a formula it cannot read and a subnet without candles, and links to neither", async () => {
     const session = await mockServer(candlesOf([]));
     const wrong = await session.call("prepare_indicator", { netuid: 64, formula: "fast = ta.ema(close, 21)" });
@@ -147,7 +192,7 @@ describe("prepare_indicator", () => {
     assert.equal(session.requests.length, 0, "nothing is asked of the API for a formula that cannot be read");
     const none = await session.call("prepare_indicator", { netuid: 999, formula: RULES });
     assert.equal(none.isError, true);
-    assert.match(textOf(none), /Subnet 999 has no 4-hour candles/);
+    assert.match(textOf(none), /Subnet 999 has no whole 4-hour candle to draw on/);
     assert.doesNotMatch(textOf(none), /taoswap\.org\/subnets/);
     await session.close();
   });

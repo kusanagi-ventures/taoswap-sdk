@@ -1,6 +1,24 @@
 import { z } from "zod";
 import { type ApiOperation, type OpenApiDocument, type ResponseField, responseFields } from "./catalog.ts";
-import { amount, type ComputedTool, DAY, Refused, round, signed, stamp, type ToolContext } from "./computed.ts";
+import {
+  amount,
+  type Candle,
+  type ComputedTool,
+  cutAt,
+  DAY,
+  type Reads,
+  Refused,
+  readCandles,
+  refusingMissingSubnet,
+  round,
+  rowsWithin,
+  signed,
+  stamp,
+  type ToolContext,
+  WIDTHS,
+} from "./computed.ts";
+import { ellipsis } from "./json.ts";
+import { capChainText, pick, read, UNTRUSTED } from "./shape.ts";
 
 /** One figure of the glossary docs.taoswap.org publishes, as scripts/glossary.mjs copies it. */
 export interface GlossaryEntry {
@@ -18,26 +36,36 @@ export interface GlossaryEntry {
 
 const SUBNET = "/v2/subnets/{netuid}/";
 const SUBNETS_URL = "https://api.taoswap.org/v2/subnets/";
-const SUBNET_QUERY = { omit: "neurons,hyperparameters" };
+/** Blocks of a subnet's answer that it can leave out, and those it adds only when asked. */
+const OPTIONAL = ["neurons", "conviction", "hyperparameters"];
+const LISTS = /^(?:neurons|delegators)(?:$|_|\[)/;
 
-/** What the pages of taoswap.org call a figure, where neither the glossary nor the API writes it so. */
+/** What the pages of taoswap.org, or people, call a figure that the glossary and the API write otherwise, or write of several. */
 const ALIASES: Record<string, string> = {
   "alpha in pool": "In Pool (τ) / (α)",
+  "alpha price": "Price (τ)",
   "alpha staked": "Stake (α)",
   "ema price": "Moving Price",
+  emission: "Emission %",
   emissions: "Emission %",
   "fully diluted valuation": "FDV",
   liquidity: "Depth ±2% / ±5%",
+  mcap: "Market Cap",
   "miner burn": "Burn",
   "miners incentive burn": "Burn",
   "move price": "Depth ±2% / ±5%",
   "pool reserves": "In Pool (τ) / (α)",
+  price: "Price (τ)",
   "tao in pool": "In Pool (τ) / (α)",
+  "tao supply": "TAO issuance",
   "total burned": "Burned",
   "total supply": "Supply",
+  volume: "Volume 24H",
 };
 
 const FILLER = new Set(["a", "an", "and", "does", "is", "mean", "of", "on", "sn", "subnet", "the", "to", "what"]);
+/** What figures are about: alone, such a word names none of them. */
+const SUBJECTS = new Set(["alpha", "basket", "root", "tao", "validator", "wallet", "wallets"]);
 
 /** The words of a name, figures left out: "Depth ±2% / ±5%" and "depth" are the same question. */
 const words = (name: string): string[] =>
@@ -50,74 +78,109 @@ const words = (name: string): string[] =>
       .match(/[a-z]+/g) ?? []
   ).filter((word) => !FILLER.has(word));
 
+const plain = (name: string): string => name.trim().toLowerCase();
+const last = (path: string): string => path.split(".").at(-1) as string;
+/** A field by its path, and by its last word unless that is a unit or a window, such as `tao` or `7d`. */
+const namesOf = (path: string): string[] => (/(?:^|\.)(?:tao|alpha|usd|\d+[a-z])$/.test(path) ? [path] : [path, last(path)]);
+/** A field's path as a person writes it, the marks of its arrays left out. */
+const bare = (path: string): string => path.replace(/\[\]/g, "");
+
 /** How much of two names is the same words, from 0 to 1. */
 const likeness = (a: string[], b: string[]): number =>
   a.length === 0 || b.length === 0 ? 0 : (2 * a.filter((word) => b.includes(word)).length) / (a.length + b.length);
 
 interface Figure {
-  /** The figure's own name, then every other way it is written. */
+  title: string;
+  /** The glossary's name, whole then in parts: none for a field it does not cover. */
   names: string[];
+  /** The fields behind it, as people write them. */
+  paths: string[];
   entry?: GlossaryEntry;
+  /** A field the glossary does not cover, and the operation that serves it. */
   field?: ResponseField;
+  operation?: string;
 }
 
-const catalogs = new WeakMap<GlossaryEntry[], Figure[]>();
+const catalogs = new WeakMap<GlossaryEntry[], WeakMap<ApiOperation[], Figure[]>>();
 
-/** The glossary's figures, then the fields of a subnet that it does not cover, each under all its names. */
+/** The glossary's figures, then the fields of a subnet that it does not cover, then those of the other stable operations. */
 function figuresOf(glossary: GlossaryEntry[], { schema, operations }: Pick<ToolContext, "schema" | "operations">): Figure[] {
-  const kept = catalogs.get(glossary);
+  const byOperations = catalogs.get(glossary) ?? new WeakMap<ApiOperation[], Figure[]>();
+  catalogs.set(glossary, byOperations);
+  const kept = byOperations.get(operations);
   if (kept) return kept;
+  const figures: Figure[] = glossary.map((entry) => ({
+    title: entry.name,
+    names: [
+      entry.name,
+      // The parentheses hold what sets a figure apart, such as (basket), never its name; a whole block names no figure of its own.
+      ...entry.name.replace(/ *\([^)]*\)/g, "").split(" / "),
+    ],
+    paths: (entry.fields ?? []).filter((field) => !OPTIONAL.includes(field)).flatMap(namesOf),
+    entry,
+  }));
   const covered = new Set(glossary.flatMap((entry) => (entry.request === SUBNETS_URL ? (entry.fields ?? []) : [])));
-  const figures: Figure[] = [
-    ...glossary.map((entry) => ({
-      names: [
-        entry.name,
-        ...entry.name.split(/ \/ |\s*\(|\)/).filter((part) => words(part).length > 0),
-        ...(entry.fields ?? []).map((field) => field.split(".").at(-1) as string),
-        ...Object.keys(ALIASES).filter((alias) => ALIASES[alias] === entry.name),
-      ],
-      entry,
-    })),
-    ...subnetFields(schema, operations)
-      .filter((field) => !covered.has(field.path) && !field.path.includes("[]"))
-      .map((field) => ({ names: [field.path], field })),
-  ];
-  catalogs.set(glossary, figures);
+  for (const field of subnetFields(schema, operations))
+    if (!covered.has(field.path)) figures.push({ title: field.path, names: [], paths: namesOf(field.path), field, operation: SUBNET });
+  const named = new Set(figures.flatMap((figure) => figure.paths.map(plain)));
+  for (const operation of operations) {
+    if (!operation.stable || operation.path === SUBNET) continue;
+    for (const field of responseFields(schema, operation)) {
+      const paths = namesOf(bare(field.path));
+      const name = paths.at(-1) as string;
+      if (named.has(name)) continue;
+      named.add(name);
+      figures.push({ title: name, names: [], paths, field, operation: operation.path });
+    }
+  }
+  byOperations.set(operations, figures);
   return figures;
 }
 
+/** What one subnet's answer says of it, its lists of neurons and delegators left out. */
 const subnetFields = (schema: OpenApiDocument, operations: ApiOperation[]): ResponseField[] => {
   const operation = operations.find((candidate) => candidate.path === SUBNET);
-  return operation ? responseFields(schema, operation) : [];
+  return operation ? responseFields(schema, operation).filter((field) => !LISTS.test(field.path) && !field.path.includes("[]")) : [];
 };
 
-/** The figures called `asked`, best first: the glossary's before a bare field of the API at the same likeness. */
+const WHOLE = 4;
+
+/** The figures called `asked`, best first: by an alias, a whole name, a part of one, a field, then the most words in common. */
 function find(asked: string, figures: Figure[]): { figure: Figure; score: number }[] {
   const wanted = words(asked);
-  const exact = asked.trim().toLowerCase();
+  const alias = Object.keys(ALIASES).find((one) => plain(asked) === one || (wanted.length > 0 && words(one).join() === wanted.join()));
+  const isAsked = (name: string) => plain(name) === plain(asked);
+  const scoreOf = ({ title, names, paths }: Figure): number => {
+    if (alias !== undefined && title === ALIASES[alias]) return WHOLE + 1;
+    if (names.slice(0, 1).some(isAsked)) return WHOLE;
+    if (names.some(isAsked)) return 3;
+    if (paths.some(isAsked)) return 2;
+    return Math.max(...[...names, ...paths].map((name) => likeness(wanted, words(name))));
+  };
   return figures
-    .map((figure) => ({
-      figure,
-      score: Math.max(...figure.names.map((name) => (name.toLowerCase() === exact ? 2 : likeness(wanted, words(name))))),
-    }))
+    .map((figure) => ({ figure, score: scoreOf(figure) }))
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score);
 }
 
-const at = (row: unknown, path: string): unknown =>
-  path
-    .split(".")
-    .reduce<unknown>(
-      (value, key) => (typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined),
-      row,
-    );
+/** The best figure when it is surely the one asked: most of the words, or all of those asked and no other figure as close. */
+function sure(asked: string, found: { figure: Figure; score: number }[]): Figure | undefined {
+  const [best, next] = found;
+  const wanted = words(asked);
+  if (!best || (best.score < WHOLE && wanted.length > 0 && wanted.every((word) => SUBJECTS.has(word)))) return undefined;
+  if (best.score >= 0.8) return best.figure;
+  const holds = [...best.figure.names, ...best.figure.paths].some((name) => wanted.every((word) => words(name).includes(word)));
+  return best.score >= 0.6 && holds && next?.score !== best.score ? best.figure : undefined;
+}
+
+const value = z.union([z.number(), z.string(), z.boolean(), z.null(), z.array(z.unknown()), z.record(z.string(), z.unknown())]);
 
 export const explainMetric: ComputedTool = {
   name: "explain_metric",
   title: "Explain a figure",
   operations: [SUBNET],
   description:
-    "What a figure shown on taoswap.org or served by the API means: its definition, its exact formula, why it can differ from other explorers, and the API request and fields behind it with their units; with netuid, that subnet's values too. Takes the name in English as the site or the API writes it, such as Market cap, FDV, Depth, Root Proportion, Conviction or moving_price. The words come from the glossary of docs.taoswap.org, whose page it cites.",
+    "What a figure shown on taoswap.org or served by the API means: its definition, its exact formula, why it can differ from other explorers, and the API request and fields behind it with their units; with netuid, that subnet's values too. Takes the name in English as the site or the API writes it, such as Market cap, FDV, Depth, Root Proportion, Conviction or moving_price. The words come from the glossary of docs.taoswap.org, whose page it cites, and from the API's schema for a field the glossary leaves out.",
   input: z.strictObject({
     metric: z.string().min(1).max(120).describe("The figure's name in English, or its API field, such as FDV or moving_price."),
     netuid: z.number().int().min(0).max(65535).optional().describe("Add this subnet's values of the figure; 0 is root."),
@@ -129,9 +192,7 @@ export const explainMetric: ComputedTool = {
     formula: z.string().optional(),
     notes: z.string().optional(),
     source: z.string().optional(),
-    fields: z.array(
-      z.object({ name: z.string(), description: z.string(), value: z.union([z.number(), z.string(), z.boolean(), z.null()]).optional() }),
-    ),
+    fields: z.array(z.object({ name: z.string(), description: z.string(), value: value.optional() })),
     netuid: z.number().optional(),
     values_url: z.string().optional(),
     similar: z.array(z.string()),
@@ -139,132 +200,148 @@ export const explainMetric: ComputedTool = {
   async run(args, context) {
     const { metric, netuid } = args as { metric: string; netuid?: number };
     const { client, signal, schema, operations } = context;
+    const room = Math.floor(context.maxChars / 4);
     const glossary = context.glossary();
     const found = find(metric, figuresOf(glossary, context));
-    const best = found[0];
-    const names = (list: { figure: Figure }[]) => list.map(({ figure }) => figure.names[0] as string);
-    if (!best || best.score < 0.6) {
+    const figure = sure(metric, found);
+    const names = (list: { figure: Figure }[]) => [...new Set(list.map((one) => one.figure.title))];
+    if (!figure) {
       const close = names(found.slice(0, 8));
+      const known = close.length
+        ? `The closest: ${close.join("; ")}.`
+        : `The glossary covers: ${glossary.map((one) => one.name).join("; ")}.`;
       throw new Refused(
-        `No figure is called ${JSON.stringify(metric)}. ${close.length ? `The closest: ${close.join("; ")}.` : `The glossary covers: ${glossary.map((entry) => entry.name).join("; ")}.`}`,
+        `No figure is surely the one called ${JSON.stringify(metric)}. ${known} list_api_operations, given a path, describes every field of the API.`,
       );
     }
-    const { entry, field } = best.figure;
+    const { entry, field, operation } = figure;
     const served = new Map(subnetFields(schema, operations).map((one) => [one.path, one]));
-    const ofSubnet = field ? [field] : entry?.request === SUBNETS_URL ? (entry.fields ?? []).flatMap((path) => served.get(path) ?? []) : [];
-    let values: ((path: string) => unknown) | undefined;
+    const own =
+      operation === SUBNET && field
+        ? [field]
+        : entry?.request === SUBNETS_URL
+          ? (entry.fields ?? []).flatMap((path) => served.get(path) ?? [])
+          : // The glossary reads some figures elsewhere, for every subnet at once, that a subnet's own answer holds too.
+            [...served.values()].filter((one) => entry && namesOf(one.path).some((name) => plain(name) === plain(metric)));
+    const described = own.length > 0 || !field ? own : [field];
+
     let url: string | undefined;
-    if (netuid !== undefined && ofSubnet.length > 0) {
-      url = client.url(`/v2/subnets/${netuid}/`, SUBNET_QUERY);
-      const { data } = await client.request(`/v2/subnets/${netuid}/`, SUBNET_QUERY, { signal });
-      values = (path) => at(data, path);
+    let row: unknown;
+    let untrusted = false;
+    if (netuid !== undefined && own.length > 0) {
+      const omit = OPTIONAL.filter((block) => !own.some((one) => one.path.split(".")[0] === block)).join(",");
+      url = client.url(`/v2/subnets/${netuid}/`, { omit });
+      const answer = await refusingMissingSubnet(netuid, url, () => client.request(`/v2/subnets/${netuid}/`, { omit }, { signal }));
+      const capped = capChainText(
+        pick(
+          answer.data,
+          own.map((one) => one.path.split(".")),
+        ),
+      );
+      row = capped.data;
+      untrusted = capped.found;
     }
-    const plain = (value: unknown) =>
-      ["number", "string", "boolean"].includes(typeof value) ? (value as number | string | boolean) : null;
-    const fields = ofSubnet.map(({ path, description }) => ({
-      name: path,
-      description,
-      ...(values ? { value: plain(values(path)) } : {}),
-    }));
-    const similar = names(found.slice(1).filter(({ score }) => score >= 0.6)).slice(0, 5);
-    const name = best.figure.names[0] as string;
+    const valued = described.map(({ path, description }) => {
+      const got = url ? read(row, path.split(".")) : undefined;
+      const said = got === undefined ? "not in this answer" : typeof got === "string" ? got : JSON.stringify(got);
+      const fits = said.length <= room;
+      const shown = fits ? said : `${amount(said.length)} characters, too long here: read it there`;
+      return { field: { name: bare(path), description, ...(fits && got !== undefined ? { value: got } : {}) }, shown };
+    });
+    const fields = valued.map((one) => one.field);
+    const similar = names(found.filter((one) => one.figure !== figure && one.score >= 0.6)).slice(0, 5);
+    const name = figure.title;
     const definition = entry?.definition ?? field?.description ?? "";
+    const source = entry?.source ?? (field ? `\`GET https://api.taoswap.org${operation}\`, response field \`${field.path}\`.` : undefined);
+    const head = [`${name}: ${definition}`, ...(entry ? [`Formula: ${entry.formula}`] : [])];
+    const tail = [
+      ...(source ? [`Source: ${source}`] : []),
+      ...(url ? [`Subnet ${netuid}, GET ${url}:`, ...(untrusted ? [UNTRUSTED] : [])] : []),
+      ...valued.map(({ field: { name: of, description }, shown }) =>
+        url ? `- ${of}: ${shown} (${description})` : `- ${of}: ${description}`,
+      ),
+      ...(netuid !== undefined && !url ? ["No value here for one subnet: read the figure where its source says."] : []),
+      ...(entry ? [`Page to cite: ${entry.page}`] : []),
+      ...(similar.length ? [`Named alike: ${similar.join("; ")}.`] : []),
+    ];
+    // The notes, the longest part and the least needed, take the room that the rest leaves.
+    const left = context.maxChars - [...head, ...tail].join("\n").length - 1;
+    const notes = entry?.notes && left > 0 ? ellipsis(entry.notes, left) : undefined;
     return {
       structured: {
         metric: name,
-        ...(entry ? { page: entry.page } : {}),
+        ...(entry ? { page: entry.page, formula: entry.formula } : {}),
         definition,
-        ...(entry ? { formula: entry.formula } : {}),
-        ...(entry?.notes ? { notes: entry.notes } : {}),
-        ...(entry?.source ? { source: entry.source } : {}),
+        ...(notes ? { notes } : {}),
+        ...(source ? { source } : {}),
         fields,
         ...(url ? { netuid, values_url: url } : {}),
         similar,
       },
-      text: [
-        `${name}: ${definition}`,
-        ...(entry ? [`Formula: ${entry.formula}`] : []),
-        ...(entry?.notes ? [entry.notes] : []),
-        ...(entry?.source
-          ? [`Source: ${entry.source}`]
-          : field
-            ? [`Source: GET https://api.taoswap.org${SUBNET}, field ${field.path}.`]
-            : []),
-        ...(url
-          ? [`Subnet ${netuid}, GET ${url}:`, ...fields.map(({ name: path, description, value }) => `- ${path}: ${value} (${description})`)]
-          : fields.map(({ name: path, description }) => `- ${path}: ${description}`)),
-        ...(netuid !== undefined && ofSubnet.length === 0 ? ["No value here for one subnet: read the figure where its source says."] : []),
-        ...(entry ? [`Page to cite: ${entry.page}`] : []),
-        ...(similar.length ? [`Named alike: ${similar.join("; ")}.`] : []),
-      ].join("\n"),
+      text: [...head, ...(notes ? [notes] : []), ...tail].join("\n"),
     };
   },
 };
 
-/** The widths a window can be read at, in seconds, and the most candles of one that an explanation reads. */
-const WIDTHS = [
-  [300, "5", "5-minute"],
-  [900, "15", "15-minute"],
-  [3600, "60", "1-hour"],
-  [14_400, "240", "4-hour"],
-  [DAY, "D", "daily"],
-] as const;
+/** The widths a window can be read at, finest first, and the most candles of one that an explanation reads. */
+const MOVE_WIDTHS = ["5", "15", "60", "240", "D"] as const;
 const MOST_CANDLES = 200;
 const LONGEST_DAYS = 200;
 /** A trade counts as large from this share of the window's volume, so there are never more than fifty of them. */
 const LARGE_SHARE = 0.02;
 const TRADE_PAGES = 5;
+const TRADES_A_PAGE = 200;
 const SHOWN = { candles: 5, trades: 12, wallets: 5 };
 const WHY =
   "The chain records who traded and how much, never why. A trade that makes most of a candle's volume explains that candle's move; one that only shares it does not: tell the user which it is, and that the reason is not known.";
 
 /** Seconds since 1970 of an ISO date or instant, or of UNIX seconds; a date alone reads as its first second, or its last with `end`. */
 function instant(name: string, text: string, end = false): number {
-  const plain = text.trim();
-  if (/^\d{9,11}$/.test(plain)) return Number(plain);
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(plain);
-  const zoned = /(?:z|[+-]\d{2}:?\d{2})$/i.test(plain);
-  const parsed = Date.parse(day || zoned ? plain : `${plain.replace(" ", "T")}Z`);
+  const given = text.trim();
+  if (/^\d{9,11}$/.test(given)) return Number(given);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(given);
+  const zoned = /(?:z|[+-]\d{2}:?\d{2})$/i.test(given);
+  const parsed = Date.parse(day || zoned ? given : `${given.replace(" ", "T")}Z`);
   if (Number.isNaN(parsed))
-    throw new Refused(`${name} is an ISO date or instant, or UNIX seconds: got ${JSON.stringify(plain.slice(0, 40))}.`);
+    throw new Refused(`${name} is an ISO date or instant, or UNIX seconds: got ${JSON.stringify(given.slice(0, 40))}.`);
   return Math.floor(parsed / 1000) + (day && end ? DAY : 0);
-}
-
-interface Candle {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
 }
 
 interface Trade {
   time: number;
   side: "buy" | "sell";
   tao: number;
+  /** Whose stake the trade changed: on a transfer's buy, the wallet that received it and did nothing. */
   coldkey: string;
+  transfer: boolean;
   /** The other subnet of a swap. */
   other: number | null;
 }
 
+interface Trades {
+  url: string;
+  /** The largest first. */
+  trades: Trade[];
+  /** Where the reading stopped short of the window's start: the time reached, and the cursor that reads on. */
+  cut?: { at: number; before: string };
+}
+
 /** The window's trades of `least` TAO or more. The API bounds them by whole days, so the hours are cut here. */
-async function largeTrades({ client, signal }: ToolContext, netuid: number, from: number, to: number, least: number) {
+async function largeTrades({ client, signal }: Reads, netuid: number, from: number, to: number, least: number): Promise<Trades> {
   const day = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
   const query = {
     netuid,
     success: "true",
     date_from: day(from),
     date_to: day(to - 1 + DAY),
-    min_value_rao: Math.ceil(least * 1e9),
-    page_size: 200,
+    min_value_rao: Math.max(1, Math.ceil(least * 1e9)),
+    page_size: TRADES_A_PAGE,
   } as const;
   const trades: Trade[] = [];
   let before: string | undefined;
-  let whole = false;
-  for (let page = 0; page < TRADE_PAGES && !whole; page++) {
+  let oldest = Number.POSITIVE_INFINITY;
+  for (let page = 0; page < TRADE_PAGES; page++) {
     const answer = await client.get("/trades/", { query: { ...query, ...(before ? { before } : {}) }, signal });
-    let oldest = Number.POSITIVE_INFINITY;
     for (const row of answer.results) {
       if (!row.timestamp) continue;
       const time = Math.floor(Date.parse(row.timestamp) / 1000);
@@ -275,13 +352,24 @@ async function largeTrades({ client, signal }: ToolContext, netuid: number, from
         side: row.side,
         tao: row.tao_rao / 1e9,
         coldkey: row.coldkey ?? "unknown",
+        transfer: row.operation === "transfer",
         other: row.counterparty_netuid ?? null,
       });
     }
     before = answer.pagination.next_before ?? undefined;
-    whole = !before || oldest < from;
+    if (!before || oldest < from) break;
   }
-  return { url: client.url("/trades/", query), trades: trades.sort((a, b) => b.tao - a.tao), whole };
+  const cut = before && oldest >= from ? { cut: { at: oldest, before } } : {};
+  return { url: client.url("/trades/", query), trades: trades.sort((a, b) => b.tao - a.tao), ...cut };
+}
+
+/** Who did what in a trade, with the subnet at its other end. */
+function deed(row: { side: string; tao: number; coldkey: string; other_netuid?: number; transfer?: boolean }): string {
+  const end = row.other_netuid === undefined ? "" : row.other_netuid === 0 ? "root" : `subnet ${row.other_netuid}`;
+  const tao = `${amount(row.tao)} TAO`;
+  const how = row.transfer ? "transferred" : "swapped";
+  if (row.transfer && row.side === "buy") return `${tao} received from ${end} in a transfer, by ${row.coldkey}`;
+  return `${row.side} of ${tao}${end ? `, ${how} ${row.side === "buy" ? "from" : "to"} ${end},` : ""} by ${row.coldkey}`;
 }
 
 const side = z.enum(["buy", "sell"]);
@@ -289,15 +377,16 @@ const side = z.enum(["buy", "sell"]);
 export const explainPriceMove: ComputedTool = {
   name: "explain_price_move",
   title: "Explain a price move",
-  operations: ["/subnet-price-history/", "/trades/"],
-  description: `Why a subnet's alpha price moved over a window, from its candles and its trades: the change, the candles that moved most with the largest trade in each and its share of the volume, every trade of ${LARGE_SHARE * 100}% of the window's volume or more, and the wallets behind them. The last 7 days by default, ${LONGEST_DAYS} days at most; for one candle, pass its start and its end. States what the chain does not say: the reason.`,
+  operations: ["/subnet-price-history/", SUBNET, "/trades/"],
+  description: `Why a subnet's alpha price moved over a window, from its candles and its trades: the change, the candles that moved most with the largest trade in each and its share of the volume, the largest trades of ${LARGE_SHARE * 100}% of the window's volume or more, and the wallets behind them. The last 7 days by default, ${LONGEST_DAYS} days at most, read in whole candles; for one candle, pass its start and its end. States what the chain does not say: the reason.`,
   input: z.strictObject({
     netuid: z.number().int().min(1).max(65535).describe("The subnet, 1 or more: root has no price."),
     from: z
       .string()
+      .max(40)
       .optional()
       .describe("Start: an ISO date or instant (UTC when it names no offset), or UNIX seconds. A week before `to` by default."),
-    to: z.string().optional().describe("End, same formats; a date alone counts that whole day. Now by default."),
+    to: z.string().max(40).optional().describe("End, same formats; a date alone counts that whole day. Now by default."),
   }),
   output: z.object({
     netuid: z.number(),
@@ -320,6 +409,7 @@ export const explainPriceMove: ComputedTool = {
         time: z.string(),
         change_percent: z.number(),
         volume_tao: z.number(),
+        trades_read: z.boolean(),
         largest_trade: z
           .object({ time: z.string(), side, tao: z.number(), share_of_candle_percent: z.number(), coldkey: z.string() })
           .optional(),
@@ -338,37 +428,54 @@ export const explainPriceMove: ComputedTool = {
           side,
           tao: z.number(),
           share_percent: z.number(),
-          candle_change_percent: z.number(),
+          candle_change_percent: z.number().optional(),
           coldkey: z.string(),
           other_netuid: z.number().optional(),
+          transfer: z.boolean().optional(),
         }),
       ),
     }),
+    wallet_count: z.number(),
     wallets: z.array(z.object({ coldkey: z.string(), bought_tao: z.number(), sold_tao: z.number(), trades: z.number() })),
+    registered: z.string().optional(),
     sources: z.array(z.string()),
     note: z.string(),
   }),
   async run(args, context) {
     const { netuid, from: start, to: finish } = args as { netuid: number; from?: string; to?: string };
     const now = Math.floor(Date.now() / 1000);
-    const to = Math.min(now, finish === undefined ? now : instant("to", finish, true));
-    const from = start === undefined ? to - 7 * DAY : instant("from", start);
-    if (from >= to) throw new Refused(`from must come before to, and not in the future: got ${stamp(from)} to ${stamp(to)}.`);
-    const [width, resolution, widthName] = WIDTHS.find(([seconds]) => to - from <= seconds * MOST_CANDLES) ?? [];
-    if (!width || !resolution) throw new Refused(`A window takes ${LONGEST_DAYS} days at most: read a longer one with get_subnet_candles.`);
+    const end = Math.min(now, finish === undefined ? now : instant("to", finish, true));
+    const begin = start === undefined ? end - 7 * DAY : instant("from", start);
+    if (begin >= end) throw new Refused(`from must come before to, and not in the future: got ${stamp(begin)} to ${stamp(end)}.`);
+    const resolution = MOVE_WIDTHS.find((one) => end - begin <= WIDTHS[one].seconds * MOST_CANDLES);
+    if (!resolution) throw new Refused(`A window takes ${LONGEST_DAYS} days at most: read a longer one with get_subnet_candles.`);
+    // Whole candles at both ends: the price and the trades then cover the same time, and one question makes one request to share.
+    const { seconds: width, name: widthName } = WIDTHS[resolution];
+    const asked = { from: Math.floor(begin / width) * width, to: Math.ceil(end / width) * width };
 
-    const { client, signal } = context;
-    const query = { netuid, resolution, from: String(from - (from % width)), to: String(to - 1), limit: MOST_CANDLES + 1 } as const;
-    const candlesUrl = client.url("/subnet-price-history/", query);
-    const { data } = await client.request("/subnet-price-history/", query, { signal });
-    const candles = ((data as { results?: Candle[] } | null)?.results ?? []).filter((candle) => candle?.open > 0 && candle.close > 0);
-    const [first, last] = [candles[0], candles.at(-1)];
-    if (!first || !last)
-      throw new Refused(`Subnet ${netuid} has no candle from ${stamp(from)} to ${stamp(to)}: GET ${candlesUrl} answered none.`);
+    const { url, candles, registered } = await readCandles(context, {
+      netuid,
+      resolution,
+      from: String(asked.from),
+      to: String(asked.to - 1),
+      limit: MOST_CANDLES + 2,
+    });
+    const [first, newest] = [candles[0], candles.at(-1)];
+    if (!first || !newest)
+      throw new Refused(
+        `Subnet ${netuid} has no candle from ${stamp(asked.from)} to ${stamp(asked.to)}: GET ${url} answered none of its own.${registered === undefined ? "" : ` ${cutAt(netuid, registered)}`}`,
+      );
+    const from = registered === undefined ? asked.from : first.time;
+    const to = asked.to;
 
-    const volume = candles.reduce((sum, candle) => sum + candle.volume, 0);
-    const least = Math.max(1, volume * LARGE_SHARE);
+    const swapped = candles.reduce((sum, candle) => sum + candle.volume, 0);
+    const least = swapped * LARGE_SHARE;
     const large = await largeTrades(context, netuid, from, to, least);
+    const total = (wanted: Trade["side"]) => large.trades.reduce((sum, trade) => sum + (trade.side === wanted ? trade.tao : 0), 0);
+    const [bought, sold] = [total("buy"), total("sell")];
+    // The trades can be seconds ahead of the candles: no share passes the whole.
+    const volume = Math.max(swapped, bought + sold);
+    const share = (tao: number, whole: number) => (whole > 0 ? Math.min(100, (tao / whole) * 100) : 0);
     const change = (candle: Candle) => (candle.close / candle.open - 1) * 100;
     const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
     const high = candles.reduce((a, b) => (b.high > a.high ? b : a));
@@ -377,7 +484,7 @@ export const explainPriceMove: ComputedTool = {
 
     const movers = [...candles]
       .sort((a, b) => Math.abs(change(b)) - Math.abs(change(a)))
-      .slice(0, SHOWN.candles)
+      .slice(0, rowsWithin(context.maxChars, SHOWN.candles))
       .filter((candle) => Math.abs(change(candle)) >= 0.1)
       .map((candle) => {
         const same = change(candle) > 0 ? "buy" : "sell";
@@ -386,35 +493,36 @@ export const explainPriceMove: ComputedTool = {
           time: iso(candle.time),
           change_percent: round(change(candle)),
           volume_tao: round(candle.volume),
+          trades_read: !large.cut || candle.time > large.cut.at,
           ...(trade
             ? {
                 largest_trade: {
                   time: iso(trade.time),
                   side: trade.side,
                   tao: round(trade.tao),
-                  share_of_candle_percent: round(Math.min(100, (trade.tao / candle.volume) * 100)),
+                  share_of_candle_percent: round(share(trade.tao, Math.max(candle.volume, trade.tao))),
                   coldkey: trade.coldkey,
                 },
               }
             : {}),
         };
       });
-    const total = (wanted: Trade["side"]) => large.trades.reduce((sum, trade) => sum + (trade.side === wanted ? trade.tao : 0), 0);
-    const [bought, sold] = [total("buy"), total("sell")];
-    const rows = large.trades.slice(0, SHOWN.trades).map((trade) => {
+    const rows = large.trades.slice(0, rowsWithin(context.maxChars, SHOWN.trades)).map((trade) => {
       const candle = candles.find((one) => inside(one)(trade));
       return {
         time: iso(trade.time),
         side: trade.side,
         tao: round(trade.tao),
-        share_percent: round((trade.tao / volume) * 100),
-        candle_change_percent: candle ? round(change(candle)) : 0,
+        share_percent: round(share(trade.tao, volume)),
+        ...(candle ? { candle_change_percent: round(change(candle)) } : {}),
         coldkey: trade.coldkey,
         ...(trade.other === null ? {} : { other_netuid: trade.other }),
+        ...(trade.transfer ? { transfer: true } : {}),
       };
     });
     const byWallet = new Map<string, { coldkey: string; bought_tao: number; sold_tao: number; trades: number }>();
     for (const trade of large.trades) {
+      if (trade.transfer && trade.side === "buy") continue;
       const wallet = byWallet.get(trade.coldkey) ?? { coldkey: trade.coldkey, bought_tao: 0, sold_tao: 0, trades: 0 };
       wallet[trade.side === "buy" ? "bought_tao" : "sold_tao"] += trade.tao;
       wallet.trades++;
@@ -422,12 +530,14 @@ export const explainPriceMove: ComputedTool = {
     }
     const wallets = [...byWallet.values()]
       .sort((a, b) => b.bought_tao + b.sold_tao - a.bought_tao - a.sold_tao)
-      .slice(0, SHOWN.wallets)
+      .slice(0, rowsWithin(context.maxChars, SHOWN.wallets))
       .map((wallet) => ({ ...wallet, bought_tao: round(wallet.bought_tao), sold_tao: round(wallet.sold_tao) }));
 
-    const moved = (last.close / first.open - 1) * 100;
+    const moved = (newest.close / first.open - 1) * 100;
     const when = (time: string) => stamp(Date.parse(time) / 1000);
     const count = large.trades.length;
+    const floor = least > 0 ? `${amount(least)} TAO or more` : "any size";
+    const repeated = wallets.filter((wallet) => wallet.trades > 1);
     return {
       structured: {
         netuid,
@@ -436,7 +546,7 @@ export const explainPriceMove: ComputedTool = {
         resolution,
         price: {
           open: first.open,
-          close: last.close,
+          close: newest.close,
           change_percent: round(moved),
           high: high.high,
           high_at: iso(high.time),
@@ -444,41 +554,53 @@ export const explainPriceMove: ComputedTool = {
           low_at: iso(low.time),
           unit: "TAO per alpha",
         },
-        volume_tao: round(volume),
+        volume_tao: round(swapped),
         candles: movers,
         large_trades: {
           least_tao: round(least),
           count,
           bought_tao: round(bought),
           sold_tao: round(sold),
-          share_percent: round(((bought + sold) / (volume || 1)) * 100),
-          whole: large.whole,
+          share_percent: round(share(bought + sold, volume)),
+          whole: !large.cut,
           rows,
         },
+        wallet_count: byWallet.size,
         wallets,
-        sources: [candlesUrl, large.url],
+        ...(registered === undefined ? {} : { registered: iso(registered) }),
+        sources: [url, large.url],
         note: WHY,
       },
       text: [
-        `Subnet ${netuid}, ${stamp(from)} to ${stamp(to)}: ${first.open} to ${last.close} TAO per alpha, ${signed(moved)}. High ${high.high} in the candle of ${stamp(high.time)}, low ${low.low} in that of ${stamp(low.time)}. ${amount(volume)} TAO traded. ${candles.length} ${widthName} ${candles.length === 1 ? "candle" : "candles"}: GET ${candlesUrl}`,
+        `Subnet ${netuid}, ${stamp(from)} to ${stamp(to)}${to > now ? ", its last candle still open" : ""}: ${first.open} to ${newest.close} TAO per alpha, ${signed(moved)}. High ${high.high} in the candle of ${stamp(high.time)}, low ${low.low} in that of ${stamp(low.time)}. ${amount(swapped)} TAO traded. ${candles.length} ${widthName} ${candles.length === 1 ? "candle" : "candles"}: GET ${url}`,
+        ...(registered === undefined ? [] : [cutAt(netuid, registered)]),
         movers.length ? "Candles that moved most:" : "No candle moved by 0.1% or more.",
-        ...movers.map(({ time, change_percent, volume_tao, largest_trade: trade }) =>
-          trade
-            ? `- ${when(time)}: ${signed(change_percent)} on ${amount(volume_tao)} TAO. Its largest ${trade.side} is ${amount(trade.tao)} TAO, ${trade.share_of_candle_percent.toFixed(0)}% of that volume.`
-            : `- ${when(time)}: ${signed(change_percent)} on ${amount(volume_tao)} TAO, with no trade of ${amount(least)} TAO or more that way.`,
-        ),
-        `${count} ${count === 1 ? "trade" : "trades"} of ${amount(least)} TAO or more: ${amount(bought)} TAO bought, ${amount(sold)} TAO sold, ${(((bought + sold) / (volume || 1)) * 100).toFixed(0)}% of the volume. GET ${large.url}`,
+        ...movers.map(({ time, change_percent, volume_tao, trades_read, largest_trade: trade }) => {
+          const move = `- ${when(time)}: ${signed(change_percent)} on ${amount(volume_tao)} TAO`;
+          if (trade)
+            return `${move}. Its largest ${trade.side} is ${amount(trade.tao)} TAO, ${trade.share_of_candle_percent.toFixed(0)}% of that volume.`;
+          return trades_read ? `${move}, with no trade of ${floor} that way.` : `${move}. Its trades were not read, see below.`;
+        }),
+        count === 0
+          ? `No trade of ${floor}. GET ${large.url}`
+          : `${count} ${count === 1 ? "trade" : "trades"} of ${floor}: ${amount(bought)} TAO bought, ${amount(sold)} TAO sold, ${share(bought + sold, volume).toFixed(0)}% of the volume. GET ${large.url}`,
+        ...(large.cut
+          ? [
+              `Only the newest ${TRADE_PAGES * TRADES_A_PAGE} of these days' trades were read, back to ${stamp(large.cut.at)}: earlier ones are missing here, not absent. list_trades reads on with before=${large.cut.before}.`,
+            ]
+          : []),
+        ...(count > rows.length ? [rows.length === 1 ? "The largest:" : `The ${rows.length} largest:`] : []),
         ...rows.map(
           (row) =>
-            `- ${when(row.time)}: ${row.side} of ${amount(row.tao)} TAO${row.other_netuid === undefined ? "" : `, swapped ${row.side === "buy" ? "from" : "to"} ${row.other_netuid === 0 ? "root" : `subnet ${row.other_netuid}`}`}, ${row.share_percent.toFixed(1)}% of the volume, by ${row.coldkey}. Its candle: ${signed(row.candle_change_percent)}.`,
+            `- ${when(row.time)}: ${deed(row)}, ${row.share_percent.toFixed(1)}% of the volume.${row.candle_change_percent === undefined ? "" : ` Its candle: ${signed(row.candle_change_percent)}.`}`,
         ),
-        ...(large.whole ? [] : [`Only the newest ${TRADE_PAGES * 200} of these days' trades were read: narrow the window for the rest.`]),
-        ...wallets
-          .filter((wallet) => wallet.trades > 1)
-          .map(
-            (wallet) =>
-              `Wallet ${wallet.coldkey}: ${wallet.trades} of these trades, ${amount(wallet.bought_tao)} TAO bought and ${amount(wallet.sold_tao)} TAO sold.`,
-          ),
+        ...(repeated.length && byWallet.size > wallets.length
+          ? [`Wallets with several of them, among the ${wallets.length} of ${byWallet.size} that traded most:`]
+          : []),
+        ...repeated.map(
+          (wallet) =>
+            `- Wallet ${wallet.coldkey}: ${wallet.trades} of these trades, ${amount(wallet.bought_tao)} TAO bought and ${amount(wallet.sold_tao)} TAO sold.`,
+        ),
         WHY,
       ].join("\n"),
     };
