@@ -340,6 +340,7 @@ describe("MCP server", () => {
         ["call_api", { path: `/v1/multisigs/${encodeURIComponent(wrong)}/` }],
         ["call_api", { path: "/swaps/bridge/", params: { evm_address: wrong } }],
         ["call_api", { path: `https://elsewhere.test/${encodeURIComponent(wrong)}/` }],
+        ["call_api", { path: `/v2/validators/{${wrong}}/` }],
         ["list_api_operations", { path: `/v2/nowhere/${encodeURIComponent(wrong)}/` }],
         ["fetch", { id: `account:${wrong}` }],
         ["fetch", { id: `validator:${wrong}` }],

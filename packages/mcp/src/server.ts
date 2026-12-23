@@ -468,11 +468,11 @@ function registerCallApi(registry: Registry): void {
       const placeholders = target.path.match(/\{[^/{}]*\}/g);
       if (placeholders) {
         const template = operations.find((o) => o.path === target.path);
+        if (!template)
+          return error(`call_api needs a concrete path: put a value in place of each {name}. ${suggest(operations, target.path)}`);
         const fill = `replace ${placeholders.join(" and ")} with ${placeholders.length > 1 ? "values" : "a value"}`;
         return error(
-          template
-            ? `call_api needs a concrete path: ${fill} in ${template.path}, as in ${template.path.replace(/\{[^/{}]*\}/g, (p) => EXAMPLE_VALUES[p] ?? "...")}.`
-            : `call_api needs a concrete path: ${fill}. ${suggest(operations, target.path)}`,
+          `call_api needs a concrete path: ${fill} in ${template.path}, as in ${template.path.replace(/\{[^/{}]*\}/g, (p) => EXAMPLE_VALUES[p] ?? "...")}.`,
         );
       }
       const operation = matchOperation(operations, target.path);
