@@ -425,6 +425,11 @@ describe("a trade too small for the chain", () => {
     assert.equal((await trade({ sell: 64, buy: "tao", amount: "all", dryRun: true })).status, "dry_run");
     // Named, the same amount leaves what the position earns until the block: a sale in part, which the minimum holds.
     assert.match(await refusal(trade({ sell: 64, buy: "tao", amount: "0.02", dryRun: true })), /or sell it whole with "all"\.$/);
+    // Root stake earns nothing until a claim: named or not, the whole of it is the same call.
+    node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 0, stake: 1_500_000n }]);
+    for (const amount of ["all", "0.0015"]) assert.equal((await trade({ sell: 0, buy: "tao", amount, dryRun: true })).status, "dry_run");
+    assert.match(await refusal(trade({ sell: 0, buy: "tao", amount: "0.0014", dryRun: true })), tooSmall);
+    node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 64, stake: TAO / 50n }]);
     assert.match(await refusal(trade({ sell: 64, buy: 18, amount: "all", dryRun: true })), tooSmall);
   });
 
