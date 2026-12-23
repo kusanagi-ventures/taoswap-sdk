@@ -246,6 +246,21 @@ def test_429s_of_requests_in_flight_together_count_once() -> None:
     assert client._pacer.paused_for() <= 1.0
 
 
+def test_a_429_after_a_success_within_a_pause_holds_for_its_whole_wait(clock: FakeClock) -> None:
+    client, _ = make(lambda _: httpx.Response(200, json={}))
+    pacer, start = client._pacer, clock.now
+    # Three requests out together: a 429 that asks for a second, a success, then a 429 that asks for ten.
+    clock.now = start + 1.0
+    pacer.rate_limited(1.0, 60.0)
+    clock.now = start + 1.1
+    pacer.succeeded()
+    clock.now = start + 1.2
+    assert pacer.rate_limited(10.0, 60.0) == 10.0
+    assert clock.now + pacer.paused_for() == pytest.approx(start + 11.2)
+    clock.now = start + 11.2
+    assert pacer.rate_limited(10.0, 60.0) == 20.0, "the second in a row"
+
+
 def test_a_long_retry_after_fails_the_request_already_waiting_for_its_turn() -> None:
     answers = iter(
         [httpx.Response(429, headers={"Retry-After": "2"}, json=envelope("RATE_LIMITED", "banned")), httpx.Response(200, json={})]

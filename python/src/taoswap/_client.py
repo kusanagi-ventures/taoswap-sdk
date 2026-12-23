@@ -156,7 +156,8 @@ class _Pacing:
         """
         with self._lock:
             now = self._time()
-            if now >= self._paused_until:
+            # A success can end the streak within a pause: the next 429 starts one.
+            if now >= self._paused_until or self._streak == 0:
                 self._streak += 1
             wait = server_wait if server_wait > max_wait else min(server_wait * 2.0 ** min(self._streak - 1, 30), max_wait)
             self._paused_until = max(self._paused_until, now + wait)
