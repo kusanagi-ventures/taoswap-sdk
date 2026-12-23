@@ -46,12 +46,19 @@ export interface StorageEntry {
   fallback: Uint8Array;
 }
 
+export interface Constant {
+  name: string;
+  type: number;
+  value: Uint8Array;
+}
+
 export interface Pallet {
   name: string;
   index: number;
   storage: StorageEntry[];
   calls: number | undefined;
   events: number | undefined;
+  constants: Constant[];
   errors: number | undefined;
 }
 
@@ -195,16 +202,15 @@ export function parseMetadata(answer: Uint8Array): Metadata {
       }) ?? [];
     const calls = option(read, () => typeId(read));
     const events = option(read, () => typeId(read));
-    list(read, () => {
-      read.text();
-      typeId(read);
-      read.take(read.length());
+    const constants = list(read, (): Constant => {
+      const constant = { name: read.text(), type: typeId(read), value: Uint8Array.from(read.take(read.length())) };
       list(read, () => read.text());
+      return constant;
     });
     const errors = option(read, () => typeId(read));
     const index = read.u8();
     list(read, () => read.text());
-    return { name, index, storage, calls, events, errors };
+    return { name, index, storage, calls, events, constants, errors };
   });
 
   const extrinsic = {

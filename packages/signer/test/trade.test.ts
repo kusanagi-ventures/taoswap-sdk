@@ -351,6 +351,62 @@ describe("an unstake and a swap", () => {
   });
 });
 
+describe("a trade too small for the chain", () => {
+  const tooSmall =
+    /^The chain takes no (stake|swap|unstake of part of a position) worth under 0\.002 TAO, the pool's fee taken off, and keeps the transaction fee of one it fails: nothing was signed\. Raise the amount\.$/;
+
+  it("is refused before it is signed, by the minimum the runtime states", async () => {
+    const { node, address, trade } = setup();
+    node.positions.set(address, [
+      { hotkey: VALIDATOR, netuid: 64, stake: 5n * TAO },
+      { hotkey: VALIDATOR, netuid: 0, stake: TAO },
+    ]);
+    for (const request of [
+      { sell: "tao", buy: 64, amount: "0.001" },
+      { sell: "tao", buy: 64, amount: "0.002" },
+      { sell: "tao", buy: 0, amount: "0.001999999" },
+      { sell: 64, buy: "tao", amount: "0.02" },
+      { sell: 64, buy: 18, amount: "0.02" },
+      { sell: 0, buy: "tao", amount: "0.001" },
+    ] as const)
+      assert.match(await refusal(trade({ ...request, dryRun: true })), tooSmall, JSON.stringify(request));
+    assert.equal(
+      (await trade({ sell: "tao", buy: 64, amount: "0.0021", dryRun: true })).status,
+      "dry_run",
+      "0.002 TAO once the fee is off",
+    );
+    assert.equal((await trade({ sell: "tao", buy: 0, amount: "0.002", dryRun: true })).status, "dry_run");
+  });
+
+  it("still sells a whole position, which the chain takes at any size, and swaps none", async () => {
+    const { node, address, trade } = setup();
+    node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 64, stake: TAO / 50n }]);
+    for (const amount of ["all", "0.02"]) assert.equal((await trade({ sell: 64, buy: "tao", amount, dryRun: true })).status, "dry_run");
+    assert.match(await refusal(trade({ sell: 64, buy: 18, amount: "all", dryRun: true })), tooSmall);
+  });
+
+  it("is refused when it is simulated to nothing, which the caps would count as nothing", async () => {
+    const { node, address, trade } = setup();
+    node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 64, stake: 1n }]);
+    assert.match(await refusal(trade({ sell: 64, buy: "tao", amount: "all" })), /^The node could not simulate this trade/);
+    assert.equal(node.count("author_submitExtrinsic"), 0);
+  });
+
+  it("refuses a stake that leaves the wallet nothing to pay its fee with, which the chain would fail and charge", async () => {
+    const { node, address, home, trade } = setup({ max_tao_per_trade: 100, max_tao_per_day: 100 });
+    assert.equal(
+      await refusal(trade({ sell: "tao", buy: 64, amount: "3" })),
+      `${address} holds 3 free TAO and pays the transaction fee from it: stake 2.998 at most.`,
+    );
+    assert.equal((await trade({ sell: "tao", buy: 64, amount: "2.998" })).status, "included");
+    // Behind a proxy the signer's wallet pays, and the account can stake all it holds.
+    writeFileSync(policyFile(home, "finney"), JSON.stringify({ ...loadPolicy(home, "finney"), acts_for: OTHER }));
+    node.free.set(OTHER, 2n * TAO);
+    node.proxies.set(OTHER, [{ delegate: address, type: 8, delay: 0 }]);
+    assert.equal((await trade({ sell: "tao", buy: 64, amount: "2" })).status, "included");
+  });
+});
+
 describe("a trade too large for its pool", () => {
   const tooLarge = (percent: string, tolerance: string) =>
     new RegExp(

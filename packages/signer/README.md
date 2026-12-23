@@ -69,7 +69,7 @@ Its answer carries a `status`:
 
 Whatever became of it, a trade that was sent counts in the day's cap for 24 hours: that it did not land is the node's word alone.
 
-A trade the policy refuses, one too large for its tolerance, or one whose price impact the node cannot simulate, is an error that names what it met. Nothing is signed for it.
+A trade the policy refuses, one too large for its tolerance, one under the chain's minimum of 0.002 TAO, or one whose price impact the node cannot simulate, is an error that names what it met. Nothing is signed for it.
 
 The chain's `StakeRemoved` counts the alpha net of the pool's fee, so an unstake reads a little under the alpha it sold: nothing stays behind.
 
