@@ -353,6 +353,39 @@ def test_paginate_follows_the_trades_cursor_and_stops_at_max_items() -> None:
     assert "page" not in seen[2].url.params
 
 
+def cursor_paged() -> tuple[Handler, list[int]]:
+    """Two rows a page as the API serves a list with a cursor: `after` names the last row read, and `page` is ignored beside it."""
+    deposits = [5, 4, 3, 2, 1]
+    calls: list[int] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        after = request.url.params.get("after")
+        page = 1 if after else int(request.url.params.get("page", "1"))
+        start = deposits.index(int(after)) + 1 if after else (page - 1) * 2
+        rows = deposits[start : start + 2]
+        cursor = str(rows[-1]) if start + 2 < len(deposits) else None
+        calls.append(start)
+        if len(calls) == 1:
+            deposits.insert(0, 6)  # One more arrives once the first page is out, and moves every page number.
+        paged = {"page": page, "page_size": 2, "total_count": 5, "has_next": cursor is not None, "next_cursor": cursor}
+        if request.url.path.startswith("/v1/"):
+            return httpx.Response(200, json={"results": rows, "pagination": paged})
+        return httpx.Response(200, json={"delegators": rows, "delegators_pagination": paged})
+
+    return serve, deposits
+
+
+def test_paginate_follows_the_cursor_of_a_list_that_has_one() -> None:
+    client, seen = make(cursor_paged()[0])
+    deposits, validator = "/v1/beta-baskets/{hotkey}/deposits/", "/v2/validators/{hotkey}/"
+    assert list(client.paginate(deposits, hotkey="5F", page=1, page_size=2)) == [5, 4, 3, 2, 1]
+    asked = [(request.url.params.get("after"), request.url.params.get("page")) for request in seen]
+    assert asked == [(None, "1"), ("4", None), ("2", None)]
+    # A total that moved meanwhile cuts nothing, and the list's own envelope is read.
+    assert list(client.paginate(validator, list_key="delegators", hotkey="5F", page_size=2)) == [6, 5, 4, 3, 2, 1]
+    assert list(client.paginate(deposits, hotkey="5F", after="4", max_items=3)) == [3, 2, 1]
+
+
 def test_paginate_raises_once_the_depth_cap_ends_the_walk() -> None:
     def ledger(request: httpx.Request) -> httpx.Response:
         page = int(request.url.params.get("page", "1"))
