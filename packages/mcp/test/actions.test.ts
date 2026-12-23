@@ -353,6 +353,46 @@ describe("prepare_trade's call", () => {
     await session.close();
   });
 
+  it("prepares no stake and no swap under the chain's minimum, and warns of an unstake under it", async () => {
+    const session = await mockServer(api);
+    const prices = new Map([18, 64].map((netuid) => [netuid, Number(subnets[netuid]?.price)]));
+    for (const [sell, buy, under, enough] of [
+      // 0.002 TAO must remain once the fee is off, which root does not take.
+      ["tao", 64, "0.002001", "0.002002"],
+      ["tao", 0, "0.001999", "0.002"],
+      // More than 0.002 TAO must pass between the two halves of a swap.
+      [18, 64, "0.083375", "0.083376"],
+      [0, 64, "0.002", "0.002001"],
+      [18, 0, "0.083375", "0.083376"],
+    ] as const) {
+      const hotkey = buy === 0 ? undefined : validator;
+      const refused = await session.call("prepare_trade", { sell, buy, amount: under, hotkey });
+      assert.equal(refused.isError, true, `${sell} to ${buy}, ${under}: ${textOf(refused)}`);
+      assert.equal(refused.structuredContent, undefined);
+      assert.match(
+        textOf(refused),
+        /^The chain (takes no stake under 0\.002 TAO|swaps nothing worth 0\.002 TAO or less)[^\n]* No link was prepared\.$/,
+      );
+      const taken = await session.call("prepare_trade", { sell, buy, amount: enough, hotkey });
+      const link = structured(taken).url;
+      assert.equal(new URL(link).searchParams.get("amount"), enough);
+      if (sell === 0 || buy === 0) continue;
+      const built = (amount: string) =>
+        tradeCall({ sell, buy, amount, hotkey: validator, tolerancePercent: 1, prices }).call as UnsignedCall;
+      assert.equal(onChain(built(under), toRao("10"), reserves), "AmountTooLow");
+      assert.equal(typeof onChain(built(enough), toRao("10"), reserves), "bigint");
+    }
+    const dust = /\nThis unstake brings under 0\.002 TAO: the chain takes it only when it sells the whole position\.\n/;
+    for (const [sell, under, enough] of [
+      [18, "0.083375", "0.083376"],
+      [0, "0.001999", "0.002"],
+    ] as const) {
+      assert.match(textOf(await session.call("prepare_trade", { sell, buy: "tao", amount: under, hotkey: validator })), dust);
+      assert.doesNotMatch(textOf(await session.call("prepare_trade", { sell, buy: "tao", amount: enough, hotkey: validator })), dust);
+    }
+    await session.close();
+  });
+
   it("warns when the trade's own impact passes the tolerance, and refuses a tolerance out of range", async () => {
     const session = await mockServer(api);
     const heavy = await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 2000 });

@@ -10,6 +10,9 @@ export interface Pool {
 /** The chain's default swap fee, 33/65535, since the API serves no subnet's own rate. */
 export const DEFAULT_FEE_RATE = 33 / 65535;
 
+/** The chain's least stake, `DefaultMinStake`, in TAO. */
+export const MIN_STAKE_TAO = 0.002;
+
 export interface TradeEstimate {
   /** In the bought asset. */
   receive: number;
@@ -70,6 +73,18 @@ export function estimateTrade(
     spot = (amount * from.price) / to.price;
   } else return undefined;
   return { receive, spot, priceImpactPercent: ((spot - receive) / spot) * 100, feePercent: DEFAULT_FEE_RATE * 100 };
+}
+
+/**
+ * The TAO a trade moves once the pool's fee is off, which the chain holds against its least stake: what a stake pays in, what an unstake
+ * brings, or what passes between the two halves of a swap. Undefined when the subnet sold has no pool in `pools`.
+ */
+export function taoMoved(sell: "tao" | number, buy: "tao" | number, amount: number, pools: ReadonlyMap<number, Pool>): number | undefined {
+  const net = amount * (1 - DEFAULT_FEE_RATE);
+  if (sell === "tao") return buy === 0 ? amount : net;
+  if (sell === 0) return amount;
+  const from = pools.get(sell);
+  return from && taoOut(from, net);
 }
 
 /**

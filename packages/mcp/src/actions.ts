@@ -2,7 +2,16 @@ import { limitOrderLink, tradeLink, transferLink, walletCreationLink } from "tao
 import { z } from "zod";
 import { callLine, DEFAULT_TOLERANCE_PERCENT, type TradeCall, tradeCall } from "./call.ts";
 import { type ComputedTool, type Reads, Refused, refusingMissingSubnet, round, SUBNET_QUERY } from "./computed.ts";
-import { buysAboveMarket, DEFAULT_FEE_RATE, estimateLimit, estimateTrade, type Pool, priceMovePercent } from "./estimate.ts";
+import {
+  buysAboveMarket,
+  DEFAULT_FEE_RATE,
+  estimateLimit,
+  estimateTrade,
+  MIN_STAKE_TAO,
+  type Pool,
+  priceMovePercent,
+  taoMoved,
+} from "./estimate.ts";
 import { addressProblem } from "./ss58.ts";
 
 export interface Check {
@@ -232,6 +241,15 @@ const prepareTrade: ComputedTool = {
     const found = [...confirmed, ...(validator && !validator.listed ? [validator.check] : [])];
     const pools = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.pool ? [[netuid, subnets[i].pool] as const] : [])));
     const prices = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.price ? [[netuid, subnets[i].price] as const] : [])));
+    const moved = taoMoved(sell, buy, Number(linkAmount), pools);
+    if (type === "stake" && moved !== undefined && moved < MIN_STAKE_TAO)
+      throw new Refused(
+        `The chain takes no stake under ${MIN_STAKE_TAO} TAO once the pool's fee is off: 0.002002 TAO at least into a subnet, ${MIN_STAKE_TAO} on root. Ask the user for a larger amount.${NO_LINK}`,
+      );
+    if (type === "swap" && moved !== undefined && moved <= MIN_STAKE_TAO)
+      throw new Refused(
+        `The chain swaps nothing worth ${MIN_STAKE_TAO} TAO or less, and ${linkAmount} ${unitOf(sell)} is worth about ${round(moved)}. Ask the user for a larger amount.${NO_LINK}`,
+      );
     const figures = estimateTrade(sell, buy, Number(linkAmount), pools);
     const estimate = figures && {
       receive: round(figures.receive),
@@ -307,6 +325,9 @@ const prepareTrade: ComputedTool = {
         `${OPEN}: ${url}`,
         what,
         about,
+        ...(type === "unstake" && moved !== undefined && moved < MIN_STAKE_TAO
+          ? [`This unstake brings under ${MIN_STAKE_TAO} TAO: the chain takes it only when it sells the whole position.`]
+          : []),
         `Checked: ${confirmed.map((c) => c.check).join("; ")}.`,
         ...(validator && !validator.listed ? [sentence(validator.check.check)] : []),
         ...signing,
