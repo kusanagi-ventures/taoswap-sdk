@@ -627,7 +627,10 @@ describe("prepare_transfer and prepare_new_wallet", () => {
     assert.deepEqual(out.checks, [{ check: `to ${recipient} is a Bittensor address: SS58 prefix 42, checksum valid` }]);
     assert.match(textOf(result), /A transfer cannot be undone/);
     const typo = await session.call("prepare_transfer", { to: corrupt(recipient), amount: 1 });
-    assert.match(textOf(typo), /^to 5Grwva\S+ fails its checksum: a character is wrong\. No link was prepared\.$/);
+    assert.match(
+      textOf(typo),
+      /^to must be a Bittensor SS58 address, and this one fails its checksum: a character is wrong\. No link was prepared\.$/,
+    );
     const foreign = await session.call("prepare_transfer", { to: polkadot, amount: 1 });
     assert.match(textOf(foreign), /belongs to another network \(SS58 prefix 0\), not Bittensor \(42\)/);
     const zero = await session.call("prepare_transfer", { to: recipient, amount: 0 });

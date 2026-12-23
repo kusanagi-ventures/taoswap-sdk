@@ -2,6 +2,7 @@ import type { QueryValue } from "taoswap";
 import { z } from "zod";
 import type { ApiOperation } from "./catalog.ts";
 import { findList, type ShapeOptions } from "./shape.ts";
+import { wrongAddress } from "./ss58.ts";
 
 /** What a curated tool asks of the API, and how its answer is shaped before it reaches the model. */
 export interface ToolCall {
@@ -33,8 +34,18 @@ function define<S extends z.ZodObject>(
 }
 
 const netuid = z.number().int().min(0).describe("Subnet netuid; 0 is root.");
-const coldkey = z.string().min(3).describe("Coldkey SS58 address (starts with 5).");
-const validatorKey = z.string().min(3).describe("Validator hotkey SS58 address, its coldkey, or a coldkey it was swapped from.");
+/** An account's address, checked here: what is none leaves in no URL, where the API would answer it with an empty list. */
+const address = (description: string) =>
+  z
+    .string()
+    .trim()
+    .superRefine((value, context) => {
+      const message = wrongAddress(value);
+      if (message) context.addIssue({ code: "custom", message });
+    })
+    .describe(description);
+const coldkey = address("Coldkey SS58 address (starts with 5).");
+const validatorKey = address("Validator hotkey SS58 address, its coldkey, or a coldkey it was swapped from.");
 const days = (description: string) =>
   z
     .union([z.number().int().min(1).max(730), z.literal("all")])
@@ -432,9 +443,9 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
         "Buys and sells of alpha against the subnet pools, newest first, one row per leg, from GET /trades/: side, operation, netuid, coldkey, hotkey, tao_rao (rao, fee included), alpha (alpha rao) and unit_price_rao (rao per alpha). Filter by subnet, account, validator or date. For deeper pages pass `before` set to the previous answer's pagination.next_before.",
       input: z.strictObject({
         netuid: netuid.optional(),
-        coldkey: z.string().optional().describe("Only this coldkey's legs."),
-        hotkey: z.string().optional().describe("Only legs on this hotkey."),
-        validator: z.string().optional().describe("Only this validator's legs."),
+        coldkey: address("Only this coldkey's legs.").optional(),
+        hotkey: address("Only legs on this hotkey.").optional(),
+        validator: address("Only this validator's legs.").optional(),
         side: choices(operations, "/trades/", "side")
           .optional()
           .describe("buy or sell; move, which needs hotkey or validator, keeps the moves of stake within one subnet."),

@@ -12,7 +12,7 @@ import {
   priceMovePercent,
   taoMoved,
 } from "./estimate.ts";
-import { addressProblem } from "./ss58.ts";
+import { wrongAddress } from "./ss58.ts";
 
 export interface Check {
   check: string;
@@ -78,8 +78,8 @@ function linkOrRefuse(build: () => string): string {
 }
 
 function checkAddress(name: string, address: string): Check {
-  const problem = addressProblem(address);
-  if (problem) throw new Refused(`${name} ${address} ${problem}. No link was prepared.`);
+  const wrong = wrongAddress(address);
+  if (wrong) throw new Refused(`${name} ${wrong}.${NO_LINK}`);
   return { check: `${name} ${address} is a Bittensor address: SS58 prefix 42, checksum valid` };
 }
 
@@ -221,10 +221,10 @@ const prepareTrade: ComputedTool = {
       hotkey?: string;
       tolerance_percent?: number;
     };
+    const local = hotkey === undefined ? [] : [checkAddress("hotkey", hotkey)];
     const url = linkOrRefuse(() => tradeLink({ sell, buy, amount, ...(hotkey === undefined ? {} : { hotkey }) }, { utm: UTM }));
     const linkAmount = new URL(url).searchParams.get("amount") ?? "";
     const type: TradeType = sell === "tao" ? "stake" : buy === "tao" ? "unstake" : "swap";
-    const local = hotkey === undefined ? [] : [checkAddress("hotkey", hotkey)];
     const netuids = [sell, buy].filter((side): side is number => side !== "tao");
     // The hotkey names the validator staked to on a stake, and the position sold otherwise.
     const hotkeyNetuid = type === "stake" ? buy : sell;

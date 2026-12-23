@@ -21,3 +21,9 @@ export function addressProblem(address: string): string | undefined {
   if (checksum[0] !== bytes[33] || checksum[1] !== bytes[34]) return "fails its checksum: a character is wrong";
   return undefined;
 }
+
+/** Why `value` is no address, as said to who gave it, or undefined. It never repeats the value: a phrase or a key can be given by mistake. */
+export function wrongAddress(value: string): string | undefined {
+  const problem = value === "" ? "is empty" : addressProblem(value);
+  return problem && `must be a Bittensor SS58 address, and this one ${problem}`;
+}
