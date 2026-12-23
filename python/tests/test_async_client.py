@@ -394,6 +394,19 @@ def test_paginate_follows_the_trades_cursor_and_stops_at_max_items() -> None:
     assert "page" not in seen[2].url.params
 
 
+def test_paginate_follows_the_cursor_of_a_list_that_has_one() -> None:
+    def delegators(request: httpx.Request) -> httpx.Response:
+        start = int(request.url.params.get("after", "0"))
+        cursor = str(start + 2) if start + 2 < 5 else None
+        paged = {"page": 1, "page_size": 2, "total_count": 10_677, "has_next": cursor is not None, "next_cursor": cursor}
+        return httpx.Response(200, json={"delegators": list(range(start, min(start + 2, 5))), "delegators_pagination": paged})
+
+    client, seen = make(delegators)
+    assert drain(client.paginate("/v2/validators/{hotkey}/", list_key="delegators", hotkey="5F", page=1)) == [0, 1, 2, 3, 4]
+    asked = [(request.url.params.get("after"), request.url.params.get("page")) for request in seen]
+    assert asked == [(None, "1"), ("2", None), ("4", None)]
+
+
 def test_paginate_raises_once_the_depth_cap_ends_the_walk() -> None:
     def ledger(request: httpx.Request) -> httpx.Response:
         page = int(request.url.params.get("page", "1"))

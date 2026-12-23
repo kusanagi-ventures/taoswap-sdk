@@ -273,7 +273,13 @@ class _Walk:
                 raise _truncated(self._url, self._count, None)
             self.query["offset"] = offset
             return True
-        pagination = body.get("pagination") or {}
+        # A list inside a larger answer has an envelope of its own, such as `delegators_pagination`.
+        pagination = body.get(f"{self._key}_pagination") or body.get("pagination") or {}
+        if "next_cursor" in pagination:
+            # A cursor reads at any depth, so the page without a next one is the last.
+            self.query["after"] = pagination["next_cursor"]
+            self.query.pop("page", None)
+            return bool(pagination["next_cursor"])
         if self._rows_before is None:
             size = pagination.get("page_size") or len(items)
             self._rows_before = 0 if "before" in self.query else (int(pagination.get("page") or 1) - 1) * int(size)
@@ -452,7 +458,8 @@ class Taoswap(_BaseClient):
         allow_truncated: bool = False,
         **params: Any,
     ) -> Iterator[Any]:
-        """Yield each row of the answer's list, walking `page`, the /trades/ `before` cursor, or `offset` on /account-transactions/.
+        """Yield each row of the answer's list, walking its cursor where it has one (`after`, or `before` on /trades/), else `page`,
+        or `offset` on /account-transactions/.
 
         Once every reachable row is yielded, raises TaoswapError `LIST_TRUNCATED` when the API's depth cap ended the walk
         before the list did, unless `allow_truncated`. Without `max_pages`, a walk past 1000 pages raises `PAGE_LIMIT`.
