@@ -339,10 +339,13 @@ function registerFetch(registry: Registry): void {
     observed(registry, "fetch", async ({ id }: { id: string }, signal) => {
       const key = id.trim();
       const source = documentSource(key);
-      if (!source)
+      if (!source) {
+        const [, account] = /^(?:validator|account):(.*)$/s.exec(key) ?? [];
+        const wrong = account === undefined ? undefined : wrongAddress(account);
         return error(
-          `No document has the id ${JSON.stringify(id.slice(0, 120))}. Ids come from search: subnet:64, validator:<hotkey>, account:<coldkey>, block:<number>, extrinsic:<0x hash>, subnets, validators, tao-price or network.`,
+          `${wrong ? `The address ${wrong}` : "No document has this id"}. Ids come from search: subnet:64, validator:<hotkey>, account:<coldkey>, block:<number>, extrinsic:<0x hash>, subnets, validators, tao-price or network.`,
         );
+      }
       try {
         const { data, url } = await client.request(source.path, source.query, { signal });
         const item = source.pick ? source.pick(data) : data;
@@ -424,7 +427,7 @@ function registerListOperations(registry: Registry): void {
       if (path) {
         const asked = normalize(path).path;
         const operation = operations.find((o) => o.path === asked) ?? matchOperation(operations, asked);
-        if (!operation) return error(`No GET operation matches ${path}. ${suggest(operations, path)}`);
+        if (!operation) return error(`No GET operation matches this path. ${suggest(operations, path)}`);
         return text(describeOperation(schema, operation, API_ORIGIN, maxChars));
       }
       const words = (search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
@@ -461,7 +464,7 @@ function registerCallApi(registry: Registry): void {
     observed(registry, "call_api", async ({ path, params, fields, sort_by, sort_dir, max_items }: CallApiArgs, signal) => {
       if (sort_dir !== undefined && sort_by === undefined) return error(SORT_DIR_ALONE);
       const target = normalize(path);
-      if (target.foreign) return error(`call_api only calls ${API_ORIGIN}; ${path} is elsewhere.`);
+      if (target.foreign) return error(`call_api only calls ${API_ORIGIN}, and this URL is elsewhere.`);
       const placeholders = target.path.match(/\{[^/{}]*\}/g);
       if (placeholders) {
         const template = operations.find((o) => o.path === target.path);
@@ -473,7 +476,7 @@ function registerCallApi(registry: Registry): void {
         );
       }
       const operation = matchOperation(operations, target.path);
-      if (!operation) return error(`No GET operation of the schema matches ${target.path}. ${suggest(operations, target.path)}`);
+      if (!operation) return error(`No GET operation of the schema matches this path. ${suggest(operations, target.path)}`);
       const query = { ...target.query, ...params };
       const wrong = wrongAccount(operation, target.path, query);
       if (wrong) return error(wrong);
@@ -497,18 +500,22 @@ function registerCallApi(registry: Registry): void {
   );
 }
 
-/** Parameters that name an account by its address, in the path or in the query. The API checks itself those that take any SS58 prefix. */
+/** Parameters that name an account by its address, in the path or in the query, and those of them that take an address of any network. */
 const ACCOUNTS = new Set(["account", "accounts", "coldkey", "holder", "hotkey", "service", "signer", "target", "validator"]);
+const ACCOUNTS_OF_ANY_NETWORK = new Set(["address", "member", "multisig"]);
 
 /** What is wrong with an address given to an operation, checked here as the named tools check theirs. */
 function wrongAccount({ path: template, pattern }: ApiOperation, path: string, query: Record<string, unknown>): string | undefined {
   const values = (pattern.exec(path) ?? []).slice(1);
   const inPath = [...template.matchAll(/\{([^{}]+)\}/g)].map(([, name = ""], i) => [name, values[i]] as const);
   for (const [name, value] of [...inPath, ...Object.entries(query)]) {
-    if (!ACCOUNTS.has(name)) continue;
     const given = String(value);
+    if (name === "evm_address" && !/^0x[0-9a-f]{40}$/i.test(given.trim()))
+      return "evm_address must be an Ethereum address, 0x and 40 hexadecimal characters. No request was sent.";
+    const anyNetwork = ACCOUNTS_OF_ANY_NETWORK.has(name);
+    if (!anyNetwork && !ACCOUNTS.has(name)) continue;
     for (const address of name === "accounts" ? given.split(",") : [given]) {
-      const wrong = wrongAddress(address.trim());
+      const wrong = wrongAddress(address.trim(), anyNetwork);
       if (wrong) return `${name} ${wrong}. No request was sent.`;
     }
   }
