@@ -1,6 +1,6 @@
 """Export one coldkey's TAO and alpha movements for a year to CSV, then print its PnL.
 
-Usage: python export.py <coldkey> [--year 2026] [--netuid 64] [--rewards] [--out ledger.csv]
+Usage: python export.py <coldkey> [--year 2026] [--netuid 64 | --transfers] [--rewards] [--out ledger.csv]
 
 Not tax advice: check what your jurisdiction counts as a disposal or as income.
 """
@@ -55,7 +55,7 @@ def csv_row(row: dict[str, Any]) -> list[Any]:
         tao,
         whole(row["unit_price_rao"]),
         price,
-        value.quantize(Decimal("0.01")) if value is not None else None,
+        value,
         row["counterparty"],
         row["hotkey"],
         row["success"],
@@ -66,21 +66,38 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Export a coldkey's ledger from https://api.taoswap.org to CSV.")
     parser.add_argument("coldkey")
     parser.add_argument("--year", type=int, default=datetime.now(timezone.utc).year)
-    parser.add_argument("--netuid", type=int, help="one subnet only, 0 being root")
+    part = parser.add_mutually_exclusive_group()
+    part.add_argument("--netuid", type=int, help="one subnet only, 0 being root, without the TAO transfers, which belong to none")
+    part.add_argument("--transfers", action="store_true", help="the TAO transfers only")
     parser.add_argument("--rewards", action="store_true", help="add alpha_reward rows, the auto-staked incentive")
     parser.add_argument("--out", default="ledger.csv")
     args = parser.parse_args()
 
     written = 0
+    seen: set[tuple[int, int]] = set()
+    undated: list[str] = []
     with Taoswap(user_agent="coldkey-tax-export-example") as api, open(args.out, "w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(COLUMNS)
         rows = api.paginate(
-            "/v1/account-ledger/", account=args.coldkey, page_size=100, netuid=args.netuid, include_rewards=args.rewards or None
+            "/v1/account-ledger/",
+            account=args.coldkey,
+            page_size=100,
+            netuid=args.netuid,
+            kinds="tao_transfer_in,tao_transfer_out" if args.transfers else None,
+            include_rewards=args.rewards or None,
         )
         try:
             for row in rows:
-                year = int(row["timestamp"][:4]) if row["timestamp"] else args.year
+                # A movement that arrives meanwhile shifts the pages: the next one repeats the last row of this one.
+                movement = (row["block"], row["event_idx"])
+                if movement in seen:
+                    continue
+                seen.add(movement)
+                if row["timestamp"] is None:
+                    undated.append(str(row["block"]))
+                    continue
+                year = int(row["timestamp"][:4])
                 if year > args.year:
                     continue
                 if year < args.year:
@@ -93,7 +110,8 @@ def main() -> None:
             print(
                 f"{args.out} is incomplete: {written} movements written, then the ledger ran past the depth its pages reach.\n"
                 f"{error.message}\n"
-                "Narrow the export: one subnet at a time with --netuid (0 is root), and without --rewards.",
+                "Narrow the export, without --rewards and each part to its own --out: one subnet at a time with --netuid (0 is root), "
+                "then the TAO transfers, which belong to none, with --transfers.",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -101,6 +119,9 @@ def main() -> None:
         pnl = api.portfolio_pnl(args.coldkey)
 
     print(f"{written} movements of {args.year} written to {args.out}")
+    if undated:
+        what = "1 movement has no date and is" if len(undated) == 1 else f"{len(undated)} movements have no date and are"
+        print(f"{what} left out: look up block {', '.join(undated)}.", file=sys.stderr)
     figures = pnl.get("pnl")
     if not figures:
         print("No PnL yet for this coldkey.")
