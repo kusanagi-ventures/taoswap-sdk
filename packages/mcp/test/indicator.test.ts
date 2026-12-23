@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { replay } from "../src/backtest.ts";
 import type { Candle } from "../src/computed.ts";
 import { DEFAULT_FEE_RATE } from "../src/estimate.ts";
@@ -39,7 +39,8 @@ const candlesOf =
 
 const RULES = "fast = ema(close, 5); slow = ema(close, 12); entry = crossover(fast, slow); exit = crossunder(fast, slow)";
 
-const backtest = (formula: Formula, candles: Candle[], fee: number) => replay(formula, candles, fee).test;
+const backtest = (formula: Formula, candles: Candle[], fee: number) =>
+  replay(formula, candles, fee, (candles[1]?.time ?? 0) - (candles[0]?.time ?? 0)).test;
 
 describe("backtest", () => {
   it("fills at the open after the signal, pays the fee each way, and marks the fall on closes", () => {
@@ -59,16 +60,16 @@ describe("backtest", () => {
     assert.equal(test?.open, false);
   });
 
-  it("counts a position still open at the last whole candle's close, and decides nothing on the last one", () => {
+  it("counts a position still open at the last close, and leaves out what that last candle signals", () => {
     const formula = parseFormula("entry = close > 11; exit = close < 11");
     const test = backtest(formula, closes(10, 12, 15, 9), 0);
-    assert.equal(test?.trades.length, 0, "the exit on the last candle, which may still be open, has not happened");
+    assert.equal(test?.trades.length, 0, "its exit would fill once the test is over");
     assert.equal(test?.open, true);
-    assert.ok(Math.abs((test?.resultPercent ?? 0) - 25) < 1e-9);
+    assert.ok(Math.abs((test?.resultPercent ?? 0) + 25) < 1e-9);
   });
 
   it("agrees with the same rules worked out in Python over the fixture's candles", () => {
-    const test = backtest(parseFormula(RULES), history, DEFAULT_FEE_RATE);
+    const test = backtest(parseFormula(RULES), history.slice(0, -1), DEFAULT_FEE_RATE);
     assert.ok(test);
     assert.equal(test.open, true);
     assert.deepEqual(
@@ -90,6 +91,67 @@ describe("backtest", () => {
 });
 
 describe("prepare_indicator", () => {
+  // An hour into the fixture's last candle, which is therefore still open.
+  beforeEach(() => mock.timers.enable({ apis: ["Date"], now: ((history.at(-1)?.time ?? 0) + 3600) * 1000 }));
+  afterEach(() => mock.timers.reset());
+
+  /** Hourly candles of 2026-12-18 by the hour they start at, each opening where the one before closed. */
+  const HOURLY = Date.parse("2026-12-18T00:00:00Z") / 1000;
+  const hourly = (...rows: [hour: number, close: number, open?: number][]): Candle[] =>
+    rows.map(([hour, close, open = rows[rows.findIndex(([one]) => one === hour) - 1]?.[1] ?? close]) => ({
+      time: HOURLY + hour * 3600,
+      open,
+      high: Math.max(open, close),
+      low: Math.min(open, close),
+      close,
+      volume: 1,
+    }));
+  /** The answer to `formula` on those candles, asked at `clock`. */
+  const at = async (clock: string, candles: Candle[], formula: string) => {
+    mock.timers.setTime(Date.parse(`2026-12-18T${clock}Z`));
+    const session = await mockServer(candlesOf(candles));
+    const result = await session.call("prepare_indicator", { netuid: 64, resolution: "60", formula });
+    await session.close();
+    assert.notEqual(result.isError, true, textOf(result));
+    const answer = result.structuredContent as {
+      latest: { time: string; values: Record<string, number | null> };
+      test?: { trades: number; open: boolean; result_percent: number; exposure_percent: number; recent_trades: { exit: string }[] };
+    };
+    return { ...answer, said: textOf(result) };
+  };
+
+  it("reads its lines on the last candle that is over, whether or not the current one has a row yet", async () => {
+    const closed = hourly([9, 1], [10, 2], [11, 4]);
+    const running = hourly([9, 1], [10, 2], [11, 4], [12, 9]);
+    for (const [clock, candles, average, time] of [
+      ["12:05:00", closed, 3, "2026-12-18T11:00:00.000Z"],
+      ["12:05:00", running, 3, "2026-12-18T11:00:00.000Z"],
+      ["12:00:20", running, 3, "2026-12-18T11:00:00.000Z"],
+      // Its last minute can still be on its way.
+      ["12:00:20", closed, 1.5, "2026-12-18T10:00:00.000Z"],
+    ] as const) {
+      const { latest } = await at(clock, candles, "average = sma(close, 2)");
+      assert.deepEqual([latest.values.average, latest.time], [average, time], clock);
+    }
+  });
+
+  it("counts the time in a position by the clock, over the hours that have no candle", async () => {
+    // In at 01:00 and out at 03:00, of the four hours from 00:00 to 04:00: no candle starts at 02:00.
+    const candles = hourly([0, 12], [1, 9], [3, 10], [4, 10]);
+    const { test } = await at("04:10:00", candles, "entry = close > 11; exit = close < 11");
+    assert.equal(test?.trades, 1);
+    assert.equal(test?.exposure_percent, 50);
+  });
+
+  it("ends a test with its last whole candle, and fills nothing at a price that comes after", async () => {
+    // The candle running opens at half the last close.
+    const entered = await at("03:10:00", hourly([0, 10], [1, 10], [2, 12], [3, 6, 6]), "entry = close > 11; exit = close < 11");
+    assert.deepEqual([entered.test?.trades, entered.test?.open, entered.test?.result_percent], [0, false, 0]);
+    const left = await at("03:10:00", hourly([0, 12], [1, 12], [2, 9], [3, 5, 5]), "entry = close > 11; exit = close < 11");
+    assert.deepEqual([left.test?.trades, left.test?.open, left.test?.recent_trades], [0, true, []]);
+    assert.ok(Math.abs((left.test?.result_percent ?? 0) - ((9 / 12) * (1 - DEFAULT_FEE_RATE) - 1) * 100) < 1e-4);
+  });
+
   it("returns the link the app reads, the lines' latest values and the test, stating its limits", async () => {
     const session = await mockServer(candlesOf(history));
     const result = await session.call("prepare_indicator", { netuid: 64, formula: RULES.toUpperCase() });
@@ -179,11 +241,9 @@ describe("prepare_indicator", () => {
   });
 
   it("gives a line's value as computed, and its first six figures in the text", async () => {
-    const session = await mockServer(candlesOf(closes(1, 1, 2, 5)));
-    const result = await session.call("prepare_indicator", { netuid: 64, formula: "average = sma(close, 3)" });
-    assert.deepEqual((result.structuredContent as { latest: { values: object } }).latest.values, { average: 4 / 3 });
-    assert.match(textOf(result), /\nOn the last whole candle, .*: average 1\.33333\.\n/);
-    await session.close();
+    const { latest, said } = await at("03:10:00", hourly([0, 1], [1, 1], [2, 2]), "average = sma(close, 3)");
+    assert.deepEqual(latest.values, { average: 4 / 3 });
+    assert.match(said, /\nOn the last whole candle, 2026-12-18 02:00 UTC: average 1\.33333\.\n/);
   });
 
   it("draws on no candle of another subnet or of another width", async () => {

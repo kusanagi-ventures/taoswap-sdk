@@ -14,6 +14,7 @@ import {
   signed,
   stamp,
   WIDTHS,
+  wholeCandles,
 } from "./computed.ts";
 import { DEFAULT_FEE_RATE } from "./estimate.ts";
 import { FORMULA_LENGTH, type Formula, FormulaError, MAX_BARS, MAX_LINES, MAX_WINDOWS, NAME_LENGTH, parseFormula } from "./formula.ts";
@@ -131,20 +132,20 @@ export const prepareIndicator: ComputedTool = {
   async run(args, context) {
     const { netuid, formula: source, resolution = "240" } = args as { netuid: number; formula: string; resolution?: Resolution };
     const formula = read(source);
-    const width = WIDTHS[resolution].name;
+    const { name: width, seconds } = WIDTHS[resolution];
     const {
       url: candlesUrl,
-      candles,
+      candles: served,
       registered,
     } = await readCandles(context, { netuid, resolution, limit: TEST_CANDLES }, " No link was prepared.");
+    const candles = wholeCandles(served, resolution, Date.now() / 1000);
     const cut = registered === undefined ? [] : [cutAt(netuid, registered)];
-    // The last candle may still be open: the one before it is the last whole one.
-    const last = candles.at(-2);
+    const last = candles.at(-1);
     if (!last)
       throw new Refused(
         [`Subnet ${netuid} has no whole ${width} candle to draw on: GET ${candlesUrl}.`, ...cut, "No link was prepared."].join(" "),
       );
-    const { latest: values, test } = replay(formula, candles, DEFAULT_FEE_RATE);
+    const { latest: values, test } = replay(formula, candles, DEFAULT_FEE_RATE, seconds);
     const latest = Object.fromEntries(
       formula.lines.map((line, i) => [line.name, Number.isFinite(values[i]) ? (values[i] as number) : null]),
     );
@@ -174,7 +175,7 @@ export const prepareIndicator: ComputedTool = {
         ? verdict(test, width, candlesUrl)
         : [
             formula.entry && formula.exit
-              ? `No test: these rules need ${formula.settles} candles before they count, and this chart has ${candles.length} (GET ${candlesUrl}).`
+              ? `No test: these rules need ${formula.settles} candles before they count, and this chart has ${candles.length} whole ones (GET ${candlesUrl}).`
               : "No test: it takes both an entry and an exit.",
           ]),
     ].join("\n");
