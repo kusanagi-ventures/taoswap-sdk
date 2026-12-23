@@ -429,8 +429,8 @@ export const explainMetric: ComputedTool = {
 const MOVE_WIDTHS = ["5", "15", "60", "240", "D"] as const;
 const MOST_CANDLES = 200;
 const LONGEST_DAYS = 200;
-/** A trade counts as large from this share of the window's volume, so there are never more than fifty of them. */
-const LARGE_SHARE = 0.02;
+/** A trade counts as large from one part in this many of the window's volume, so there are never more of them than parts. */
+const LARGE_PART = 50;
 const TRADE_PAGES = 5;
 const TRADES_A_PAGE = 200;
 const SHOWN = { fields: 12, homonyms: 4, candles: 5, trades: 12, wallets: 5 };
@@ -452,7 +452,7 @@ function instant(name: string, text: string, end = false): number {
 interface Trade {
   time: number;
   side: "buy" | "sell";
-  tao: number;
+  rao: number;
   /** Whose stake the trade changed: on a transfer's buy, the wallet that received it and did nothing. */
   coldkey: string;
   transfer: boolean;
@@ -468,7 +468,7 @@ interface Trades {
   cut?: { at: number; before: string };
 }
 
-/** The window's trades of `least` TAO or more. The API bounds them by whole days, so the hours are cut here. */
+/** The window's trades of `least` rao or more. The API bounds them by whole days, so the hours are cut here. */
 async function largeTrades({ client, signal }: Reads, netuid: number, from: number, to: number, least: number): Promise<Trades> {
   const day = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
   const query = {
@@ -476,7 +476,7 @@ async function largeTrades({ client, signal }: Reads, netuid: number, from: numb
     success: "true",
     date_from: day(from),
     date_to: day(to - 1 + DAY),
-    min_value_rao: Math.max(1, Math.ceil(least * 1e9)),
+    min_value_rao: Math.max(1, least),
     page_size: TRADES_A_PAGE,
   } as const;
   const url = client.url("/trades/", query);
@@ -494,7 +494,7 @@ async function largeTrades({ client, signal }: Reads, netuid: number, from: numb
       trades.push({
         time,
         side: row.side,
-        tao: row.tao_rao / 1e9,
+        rao: row.tao_rao,
         coldkey: row.coldkey ?? "unknown",
         transfer: row.operation === "transfer",
         other: row.counterparty_netuid ?? null,
@@ -504,7 +504,7 @@ async function largeTrades({ client, signal }: Reads, netuid: number, from: numb
     if (!before || oldest < from) break;
   }
   const cut = before && oldest >= from ? { cut: { at: oldest, before } } : {};
-  return { url, trades: trades.sort((a, b) => b.tao - a.tao), ...cut };
+  return { url, trades: trades.sort((a, b) => b.rao - a.rao), ...cut };
 }
 
 /** Who did what in a trade, with the subnet at its other end. */
@@ -522,7 +522,7 @@ export const explainPriceMove: ComputedTool = {
   name: "explain_price_move",
   title: "Explain a price move",
   operations: ["/subnet-price-history/", SUBNET, "/trades/"],
-  description: `Why a subnet's alpha price moved over a window, from its candles and its trades: the change, the candles that moved most with the largest trade in each and its share of the volume, the largest trades of ${LARGE_SHARE * 100}% of the window's volume or more, and the wallets behind them. The last 7 days by default, ${LONGEST_DAYS} days at most, read in whole candles; for one candle, pass its start and its end. States what the chain does not say: the reason.`,
+  description: `Why a subnet's alpha price moved over a window, from its candles and its trades: the change, the candles that moved most with the largest trade in each and its share of the volume, the largest trades of ${100 / LARGE_PART}% of the window's volume or more, and the wallets behind them. The last 7 days by default, ${LONGEST_DAYS} days at most, read in whole candles; for one candle, pass its start and its end. States what the chain does not say: the reason.`,
   input: z.strictObject({
     netuid: z.number().int().min(1).max(65535).describe("The subnet, 1 or more: root has no price."),
     from: z
@@ -559,7 +559,7 @@ export const explainPriceMove: ComputedTool = {
             time: z.string(),
             side,
             tao: z.number(),
-            share_of_candle_percent: z.number(),
+            share_of_candle_percent: z.number().optional(),
             coldkey: z.string(),
             transfer: z.boolean().optional(),
           })
@@ -571,14 +571,14 @@ export const explainPriceMove: ComputedTool = {
       count: z.number(),
       bought_tao: z.number(),
       sold_tao: z.number(),
-      share_percent: z.number(),
+      share_percent: z.number().optional(),
       whole: z.boolean(),
       rows: z.array(
         z.object({
           time: z.string(),
           side,
           tao: z.number(),
-          share_percent: z.number(),
+          share_percent: z.number().optional(),
           candle_change_percent: z.number().optional(),
           coldkey: z.string(),
           other_netuid: z.number().optional(),
@@ -619,14 +619,16 @@ export const explainPriceMove: ComputedTool = {
     const from = registered === undefined ? asked.from : first.time;
     const to = asked.to;
 
-    const swapped = candles.reduce((sum, candle) => sum + candle.volume, 0);
-    const least = swapped * LARGE_SHARE;
+    const volumeOf = (candle: Candle) => Math.round(candle.volume * 1e9);
+    const swapped = candles.reduce((sum, candle) => sum + volumeOf(candle), 0);
+    const least = Math.ceil(swapped / LARGE_PART);
     const large = await largeTrades(context, netuid, from, to, least);
-    const total = (wanted: Trade["side"]) => large.trades.reduce((sum, trade) => sum + (trade.side === wanted ? trade.tao : 0), 0);
+    const total = (wanted: Trade["side"]) => large.trades.reduce((sum, trade) => sum + (trade.side === wanted ? trade.rao : 0), 0);
     const [bought, sold] = [total("buy"), total("sell")];
-    // The trades can be seconds ahead of the candles: no share passes the whole.
-    const volume = Math.max(swapped, bought + sold);
-    const share = (tao: number, whole: number) => (whole > 0 ? Math.min(100, (tao / whole) * 100) : 0);
+    // The trades can be seconds ahead of the candles, whose volume then leaves some out: it gives no share.
+    const counted = bought + sold <= swapped;
+    const share = (rao: number, volume: number) => (volume > 0 && rao <= volume ? round((rao / volume) * 100) : undefined);
+    const all = counted ? share(bought + sold, swapped) : undefined;
     const change = (candle: Candle) => (candle.close / candle.open - 1) * 100;
     const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
     const high = candles.reduce((a, b) => (b.high > a.high ? b : a));
@@ -640,18 +642,19 @@ export const explainPriceMove: ComputedTool = {
       .map((candle) => {
         const same = change(candle) > 0 ? "buy" : "sell";
         const trade = large.trades.find((one) => one.side === same && inside(candle)(one));
+        const part = trade && share(trade.rao, volumeOf(candle));
         return {
           time: iso(candle.time),
           change_percent: round(change(candle)),
-          volume_tao: round(candle.volume),
+          volume_tao: candle.volume,
           trades_read: !large.cut || candle.time > large.cut.at,
           ...(trade
             ? {
                 largest_trade: {
                   time: iso(trade.time),
                   side: trade.side,
-                  tao: round(trade.tao),
-                  share_of_candle_percent: round(share(trade.tao, Math.max(candle.volume, trade.tao))),
+                  tao: trade.rao / 1e9,
+                  ...(part === undefined ? {} : { share_of_candle_percent: part }),
                   coldkey: trade.coldkey,
                   ...(trade.transfer ? { transfer: true } : {}),
                 },
@@ -661,34 +664,35 @@ export const explainPriceMove: ComputedTool = {
       });
     const rows = large.trades.slice(0, rowsWithin(context.maxChars, SHOWN.trades)).map((trade) => {
       const candle = candles.find((one) => inside(one)(trade));
+      const part = counted ? share(trade.rao, swapped) : undefined;
       return {
         time: iso(trade.time),
         side: trade.side,
-        tao: round(trade.tao),
-        share_percent: round(share(trade.tao, volume)),
+        tao: trade.rao / 1e9,
+        ...(part === undefined ? {} : { share_percent: part }),
         ...(candle ? { candle_change_percent: round(change(candle)) } : {}),
         coldkey: trade.coldkey,
         ...(trade.other === null ? {} : { other_netuid: trade.other }),
         ...(trade.transfer ? { transfer: true } : {}),
       };
     });
-    const byWallet = new Map<string, { coldkey: string; bought_tao: number; sold_tao: number; trades: number }>();
+    const byWallet = new Map<string, { coldkey: string; buy: number; sell: number; trades: number }>();
     for (const trade of large.trades) {
       if (trade.transfer && trade.side === "buy") continue;
-      const wallet = byWallet.get(trade.coldkey) ?? { coldkey: trade.coldkey, bought_tao: 0, sold_tao: 0, trades: 0 };
-      wallet[trade.side === "buy" ? "bought_tao" : "sold_tao"] += trade.tao;
+      const wallet = byWallet.get(trade.coldkey) ?? { coldkey: trade.coldkey, buy: 0, sell: 0, trades: 0 };
+      wallet[trade.side] += trade.rao;
       wallet.trades++;
       byWallet.set(trade.coldkey, wallet);
     }
     const wallets = [...byWallet.values()]
-      .sort((a, b) => b.bought_tao + b.sold_tao - a.bought_tao - a.sold_tao)
+      .sort((a, b) => b.buy + b.sell - a.buy - a.sell)
       .slice(0, rowsWithin(context.maxChars, SHOWN.wallets))
-      .map((wallet) => ({ ...wallet, bought_tao: round(wallet.bought_tao), sold_tao: round(wallet.sold_tao) }));
+      .map(({ coldkey, buy, sell, trades }) => ({ coldkey, bought_tao: buy / 1e9, sold_tao: sell / 1e9, trades }));
 
     const moved = (newest.close / first.open - 1) * 100;
     const when = (time: string) => stamp(Date.parse(time) / 1000);
     const count = large.trades.length;
-    const floor = least > 0 ? `${amount(least)} TAO or more` : "any size";
+    const floor = least > 0 ? `${amount(least / 1e9)} TAO or more` : "any size";
     const repeated = wallets.filter((wallet) => wallet.trades > 1);
     return {
       structured: {
@@ -706,14 +710,14 @@ export const explainPriceMove: ComputedTool = {
           low_at: iso(low.time),
           unit: "TAO per alpha",
         },
-        volume_tao: round(swapped),
+        volume_tao: swapped / 1e9,
         candles: movers,
         large_trades: {
-          least_tao: round(least),
+          least_tao: least / 1e9,
           count,
-          bought_tao: round(bought),
-          sold_tao: round(sold),
-          share_percent: round(share(bought + sold, volume)),
+          bought_tao: bought / 1e9,
+          sold_tao: sold / 1e9,
+          ...(all === undefined ? {} : { share_percent: all }),
           whole: !large.cut,
           rows,
         },
@@ -724,18 +728,18 @@ export const explainPriceMove: ComputedTool = {
         note: WHY,
       },
       text: [
-        `Subnet ${netuid}, ${stamp(from)} to ${stamp(to)}${to > now ? ", its last candle still open" : ""}: ${first.open} to ${newest.close} TAO per alpha, ${signed(moved)}. High ${high.high} in the candle of ${stamp(high.time)}, low ${low.low} in that of ${stamp(low.time)}. ${amount(swapped)} TAO traded. ${candles.length} ${widthName} ${candles.length === 1 ? "candle" : "candles"}: GET ${url}`,
+        `Subnet ${netuid}, ${stamp(from)} to ${stamp(to)}${to > now ? ", its last candle still open" : ""}: ${first.open} to ${newest.close} TAO per alpha, ${signed(moved)}. High ${high.high} in the candle of ${stamp(high.time)}, low ${low.low} in that of ${stamp(low.time)}. ${amount(swapped / 1e9)} TAO traded. ${candles.length} ${widthName} ${candles.length === 1 ? "candle" : "candles"}: GET ${url}`,
         ...(registered === undefined ? [] : [cutAt(netuid, registered)]),
         movers.length ? "Candles that moved most:" : "No candle moved by 0.1% or more.",
         ...movers.map(({ time, change_percent, volume_tao, trades_read, largest_trade: trade }) => {
           const move = `- ${when(time)}: ${signed(change_percent)} on ${amount(volume_tao)} TAO`;
           if (trade)
-            return `${move}. ${trades_read ? `Its largest ${trade.side}` : `The largest ${trade.side} read there`} is ${amount(trade.tao)} TAO, ${trade.share_of_candle_percent.toFixed(0)}% of that volume.`;
+            return `${move}. ${trades_read ? `Its largest ${trade.side}` : `The largest ${trade.side} read there`} is ${amount(trade.tao)} TAO, ${trade.share_of_candle_percent === undefined ? "more than its volume counts yet" : `${trade.share_of_candle_percent.toFixed(0)}% of that volume`}.`;
           return trades_read ? `${move}, with no trade of ${floor} that way.` : `${move}. Its trades were not all read, see below.`;
         }),
         count === 0
           ? `No trade of ${floor}${large.cut ? " among those read" : ""}. GET ${large.url}`
-          : `${count} ${count === 1 ? "trade" : "trades"} of ${floor}: ${amount(bought)} TAO bought, ${amount(sold)} TAO sold, ${share(bought + sold, volume).toFixed(0)}% of the volume. GET ${large.url}`,
+          : `${count} ${count === 1 ? "trade" : "trades"} of ${floor}: ${amount(bought / 1e9)} TAO bought, ${amount(sold / 1e9)} TAO sold, ${all === undefined ? "more than the candles' volume counts yet" : `${all.toFixed(0)}% of the volume`}. GET ${large.url}`,
         ...(large.cut
           ? [
               `Only the newest ${TRADE_PAGES * TRADES_A_PAGE} of these days' trades were read, back to ${stamp(large.cut.at)}: earlier ones are missing here, not absent. list_trades reads on with before=${large.cut.before}.`,
@@ -744,7 +748,7 @@ export const explainPriceMove: ComputedTool = {
         ...(count > rows.length ? [rows.length === 1 ? "The largest:" : `The ${rows.length} largest:`] : []),
         ...rows.map(
           (row) =>
-            `- ${when(row.time)}: ${deed(row)}, ${row.share_percent.toFixed(1)}% of the volume.${row.candle_change_percent === undefined ? "" : ` Its candle: ${signed(row.candle_change_percent)}.`}`,
+            `- ${when(row.time)}: ${deed(row)}${row.share_percent === undefined ? "" : `, ${row.share_percent.toFixed(1)}% of the volume`}.${row.candle_change_percent === undefined ? "" : ` Its candle: ${signed(row.candle_change_percent)}.`}`,
         ),
         ...(repeated.length && byWallet.size > wallets.length
           ? [`Wallets with several of them, among the ${wallets.length} of ${byWallet.size} that traded most:`]

@@ -63,9 +63,11 @@ export const stamp = (seconds: number, day = false): string => {
 export const signed = (percent: number): string =>
   `${percent < 0 ? "-" : "+"}${Math.abs(percent).toFixed(Math.abs(percent) < 10 ? 2 : 1)}%`;
 
-export const amount = (value: number): string => value.toLocaleString("en-US", { maximumFractionDigits: value >= 100 ? 0 : 2 });
+/** An amount as a text says it: the structured answer holds the exact one. */
+export const amount = (value: number): string =>
+  value.toLocaleString("en-US", value < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: value >= 100 ? 0 : 2 });
 
-/** Six significant figures, past which a price or a share says nothing. */
+/** Six significant figures, for a percent, or for an amount or a price in a text. */
 export const round = (value: number): number => Number(value.toPrecision(6));
 
 /** How many rows of a list an answer has room for: `most`, unless the operator set a short one. */

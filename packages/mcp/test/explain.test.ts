@@ -484,8 +484,17 @@ describe("explain_price_move", () => {
     from: string;
     to: string;
     registered?: string;
-    candles: { change_percent: number; trades_read: boolean; largest_trade?: { share_of_candle_percent: number; transfer?: boolean } }[];
-    large_trades: { count: number; whole: boolean; share_percent: number; rows: { share_percent: number; coldkey: string }[] };
+    volume_tao: number;
+    candles: { change_percent: number; trades_read: boolean; largest_trade?: { share_of_candle_percent?: number; transfer?: boolean } }[];
+    large_trades: {
+      least_tao: number;
+      count: number;
+      bought_tao: number;
+      sold_tao: number;
+      whole: boolean;
+      share_percent?: number;
+      rows: { tao: number; share_percent?: number; coldkey: string }[];
+    };
     wallet_count: number;
     wallets: { coldkey: string; bought_tao: number; sold_tao: number; trades: number }[];
   }
@@ -578,18 +587,52 @@ describe("explain_price_move", () => {
     assert.match(short.said, /\nNo trade of 80 TAO or more among those read\. GET /);
   });
 
-  it("finds the trades of a quiet window, down to one rao, and keeps every share within the whole", async () => {
+  it("finds the trades of a quiet window, down to one rao, and gives no share of a volume that leaves them out", async () => {
     const quiet = [candle(0, 0.05, 0.05, 0), candle(1, 0.05, 0.0502, 3)];
     const small = trade("2026-12-18T13:10:00+00:00", "buy", 2.5, OTHER);
     const still = await explain({ candles: quiet, pages: [[small]] });
     assert.equal(asked(still.session, "/trades/")[0]?.searchParams.get("min_value_rao"), "60000000");
     assert.match(still.said, /1 trade of 0\.06 TAO or more: 2\.5 TAO bought/);
     // The trades can be seconds ahead of the candles.
-    const ahead = await explain({ candles: [candle(0, 0.05, 0.05, 0), candle(1, 0.05, 0.0502, 0)], pages: [[small]] });
-    assert.equal(asked(ahead.session, "/trades/")[0]?.searchParams.get("min_value_rao"), "1");
-    assert.equal(ahead.answer.large_trades.share_percent, 100);
-    assert.equal(ahead.answer.large_trades.rows[0]?.share_percent, 100);
-    assert.equal(ahead.answer.candles[0]?.largest_trade?.share_of_candle_percent, 100);
+    for (const volume of [0, 2.4]) {
+      const ahead = await explain({ candles: [candle(0, 0.05, 0.05, 0), candle(1, 0.05, 0.0502, volume)], pages: [[small]] });
+      assert.equal(asked(ahead.session, "/trades/")[0]?.searchParams.get("min_value_rao"), String(Math.max(1, volume * 2e7)));
+      assert.equal(ahead.answer.large_trades.bought_tao, 2.5);
+      for (const part of [ahead.answer.large_trades, ahead.answer.large_trades.rows[0], ahead.answer.candles[0]?.largest_trade])
+        assert.deepEqual(
+          Object.keys(part ?? { share: 0 }).filter((key) => key.startsWith("share")),
+          [],
+        );
+      assert.match(ahead.said, /1 trade of .*: 2\.5 TAO bought, 0 TAO sold, more than the candles' volume counts yet\. GET/);
+      assert.match(ahead.said, /Its largest buy is 2\.5 TAO, more than its volume counts yet\./);
+      assert.doesNotMatch(ahead.said, /% of/);
+    }
+    const alone = await explain({ candles: [candle(1, 0.05, 0.0502, 2.5)], pages: [[small]] });
+    assert.deepEqual(
+      [alone.answer.large_trades.share_percent, alone.answer.candles[0]?.largest_trade?.share_of_candle_percent],
+      [100, 100],
+    );
+  });
+
+  it("counts a trade of exactly 2% of the volume among the large ones", async () => {
+    const candles = [candle(0, 0.05, 0.05, 0.1), candle(1, 0.05, 0.0502, 0.2)];
+    const { session, said, answer } = await explain({ candles, pages: [[trade("2026-12-18T13:10:00+00:00", "buy", 0.006, OTHER)]] });
+    assert.equal(asked(session, "/trades/")[0]?.searchParams.get("min_value_rao"), "6000000");
+    assert.deepEqual([answer.large_trades.least_tao, answer.large_trades.rows[0]?.share_percent], [0.006, 2]);
+    assert.match(said, /1 trade of 0\.006 TAO or more: 0\.006 TAO bought, 0 TAO sold, 2% of the volume\./);
+  });
+
+  it("gives amounts to the rao, and rounds them in the text alone", async () => {
+    const pages = [
+      [trade("2026-12-18T13:40:00+00:00", "sell", 1000.1, SELLER), trade("2026-12-18T13:23:48+00:00", "sell", 2162.212345678, SELLER)],
+    ];
+    const candles = [candle(0, 0.055, 0.05501, 40.1), candle(1, 0.05501, 0.0531, 3200.2)];
+    const { answer, said } = await explain({ candles, pages });
+    assert.equal(answer.volume_tao, 3240.3);
+    assert.equal(answer.large_trades.sold_tao, 3162.312345678);
+    assert.equal(answer.large_trades.rows[0]?.tao, 2162.212345678);
+    assert.equal(answer.wallets[0]?.sold_tao, 3162.312345678);
+    assert.match(said, /0 TAO bought, 3,162 TAO sold/);
   });
 
   it("calls a transfer's recipient a recipient, never a buyer", async () => {
