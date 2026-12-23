@@ -140,3 +140,30 @@ def test_the_yields_say_whether_they_compound_and_what_is_staked(
     assert "stake (alpha)" in said["64"] and " 11,800 " in said["64"]
     assert "the yield of TAO staked on root with the validator, after its take: it does not compound, so it equals the APR." in said["0"]
     assert "the yield of alpha staked to the validator on this subnet, after its take, compounded every epoch." in said["64"]
+
+
+def test_the_tracker_starts_again_when_another_subnet_takes_the_number(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reads = iter([(0.050, 100, "Old"), (0.052, 100, "Old"), (0.010, 900, "New"), (0.011, 900, "New")])
+    waits: list[float] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/price-history/":
+            return httpx.Response(200, json={"results": [{"price": 200.0}]})
+        price, first_block, name = next(reads)
+        return httpx.Response(200, json={"id": 64, "name": name, "price": price, "first_block": first_block, "price_evolution_h_24": None})
+
+    def wait(seconds: float) -> None:
+        # The client's own pacing sleeps too, far less than the example between two reads.
+        if seconds < 100:
+            return
+        waits.append(seconds)
+        if len(waits) == 4:
+            raise SystemExit(0)
+
+    monkeypatch.setattr("time.sleep", wait)
+    assert run(monkeypatch, "alpha-price-tracker/track.py", serve, "64") == 0
+    lines = capsys.readouterr().out.splitlines()
+    moves = [line.split("  ")[2] for line in lines]
+    assert moves == ["first read", "since last read +4.00%", "first read", "since last read +10.00%"]

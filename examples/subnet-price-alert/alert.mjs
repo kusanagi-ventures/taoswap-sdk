@@ -12,52 +12,48 @@ if (!Number.isFinite(everySeconds) || everySeconds < MIN_EVERY_SECONDS) {
 }
 const api = new Taoswap({ userAgent: "subnet-price-alert-example" });
 
-async function notify(text) {
-  const { DISCORD_WEBHOOK_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID } = process.env;
-  const posts = [];
-  if (DISCORD_WEBHOOK_URL) {
-    posts.push(
-      fetch(DISCORD_WEBHOOK_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        // A subnet's owner writes its name: one that holds @everyone must ping nobody.
-        body: JSON.stringify({ content: text, allowed_mentions: { parse: [] } }),
-      }),
-    );
-  }
-  if (TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID) {
-    const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
-    posts.push(
-      fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text }),
-      }),
-    );
-  }
-  if (posts.length === 0) console.log(text);
-  for (const response of await Promise.all(posts)) {
-    if (!response.ok) console.error(`notification failed: ${response.status} ${await response.text()}`);
-  }
+async function post(url, body) {
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
 }
 
-let baseline;
+const { DISCORD_WEBHOOK_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID } = process.env;
+const channels = [];
+if (DISCORD_WEBHOOK_URL) {
+  // A subnet's owner writes its name: one that holds @everyone must ping nobody.
+  channels.push({ send: (text) => post(DISCORD_WEBHOOK_URL, { content: text, allowed_mentions: { parse: [] } }) });
+}
+if (TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID) {
+  const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
+  channels.push({ send: (text) => post(url, { chat_id: TELEGRAM_CHAT_ID, text }) });
+}
+if (channels.length === 0) channels.push({ send: async (text) => console.log(text) });
+
+let firstBlock;
 for (;;) {
   try {
     const subnet = await api.get("/v2/subnets/{netuid}/", {
       path: { netuid: Number(netuid) },
       query: { omit: "neurons,conviction,hyperparameters" },
     });
-    if (baseline === undefined) {
-      baseline = subnet.price;
-      console.log(`Watching SN${netuid} ${subnet.name} from ${baseline.toFixed(6)} TAO, alerting past ${threshold}%`);
+    // Another subnet can take the number: its price is another token's.
+    if (subnet.first_block !== firstBlock) {
+      firstBlock = subnet.first_block;
+      for (const channel of channels) channel.baseline = subnet.price;
+      console.log(`Watching SN${netuid} ${subnet.name} from ${subnet.price.toFixed(6)} TAO, alerting past ${threshold}%`);
     }
-    const move = (subnet.price / baseline - 1) * 100;
-    if (Math.abs(move) >= Number(threshold)) {
-      await notify(
-        `SN${netuid} ${subnet.name}: alpha ${move > 0 ? "up" : "down"} ${Math.abs(move).toFixed(2)}% to ${subnet.price.toFixed(6)} TAO (from ${baseline.toFixed(6)})`,
-      );
-      baseline = subnet.price;
+    for (const channel of channels) {
+      const move = (subnet.price / channel.baseline - 1) * 100;
+      if (Math.abs(move) >= Number(threshold)) {
+        try {
+          await channel.send(
+            `SN${netuid} ${subnet.name}: alpha ${move > 0 ? "up" : "down"} ${Math.abs(move).toFixed(2)}% to ${subnet.price.toFixed(6)} TAO (from ${channel.baseline.toFixed(6)})`,
+          );
+          channel.baseline = subnet.price;
+        } catch (error) {
+          console.error(`notification failed, tried again at the next read: ${error.message}`);
+        }
+      }
     }
   } catch (error) {
     // Network failures and timeouts arrive as TaoswapError too, with the fetch error as `cause`.
