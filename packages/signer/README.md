@@ -3,7 +3,7 @@
 A local MCP server that keeps one Bittensor wallet on your machine and signs stake trades with it for an AI agent, inside limits you set. Your assistant can then stake, unstake and swap between subnets from start to finish, without a browser. It never signs a transfer, and no tool takes a recipient.
 
 ```sh
-npx -y taoswap-signer@0.1.1    # pins this version, to review each update
+npx -y taoswap-signer@0.1.2    # pins this version, to review each update
 npx -y taoswap-signer@latest   # follows releases
 ```
 
@@ -16,7 +16,7 @@ It speaks MCP over stdio only and needs Node 20.19 or later. For Bittensor data 
 1. Add the server to your MCP client. In Claude Code:
 
    ```sh
-   claude mcp add taoswap-signer -- npx -y taoswap-signer@0.1.1
+   claude mcp add taoswap-signer -- npx -y taoswap-signer@0.1.2
    ```
 
    In Claude Desktop or Cursor:
@@ -24,7 +24,7 @@ It speaks MCP over stdio only and needs Node 20.19 or later. For Bittensor data 
    ```json
    {
      "mcpServers": {
-       "taoswap-signer": { "command": "npx", "args": ["-y", "taoswap-signer@0.1.1"] }
+       "taoswap-signer": { "command": "npx", "args": ["-y", "taoswap-signer@0.1.2"] }
      }
    }
    ```
@@ -34,15 +34,15 @@ It speaks MCP over stdio only and needs Node 20.19 or later. For Bittensor data 
    ```json
    {
      "servers": {
-       "taoswap-signer": { "type": "stdio", "command": "npx", "args": ["-y", "taoswap-signer@0.1.1"] }
+       "taoswap-signer": { "type": "stdio", "command": "npx", "args": ["-y", "taoswap-signer@0.1.2"] }
      }
    }
    ```
 
 2. Ask your assistant to create the wallet. The `create_wallet` tool writes the wallet and a policy file with small default limits, and answers with the address alone.
-3. Back it up yourself, in your own terminal: `npx -y taoswap-signer@0.1.1 backup` prints the 24-word recovery phrase, which restores the wallet in btcli, polkadot.js and taoswap.org. Run it yourself, and never ask the assistant to.
+3. Back it up yourself, in your own terminal: `npx -y taoswap-signer@0.1.2 backup` prints the 24-word recovery phrase, which restores the wallet in btcli, polkadot.js and taoswap.org. Run it yourself, and never ask the assistant to.
 4. Send the wallet the TAO you are ready to let an agent trade.
-5. Read the limits in the policy file (`npx -y taoswap-signer@0.1.1 where` prints its path) and change them to your own.
+5. Read the limits in the policy file (`npx -y taoswap-signer@0.1.2 where` prints its path) and change them to your own.
 
 These commands read the same `TAOSWAP_SIGNER_HOME`, `TAOSWAP_SIGNER_PASSWORD` and `--network` as the server. Where you set them in your client's configuration alone, your terminal lacks them, and `where` answers that there is no wallet yet.
 
@@ -117,7 +117,7 @@ The call indices and argument layouts are pinned in the package, with the runtim
 | `validators`            | The hotkeys a stake may go to, the first one by default. An unstake or a swap sells the position where it is                                |
 | `acts_for`              | The account traded for through a Staking proxy. `null` trades the wallet's own funds                                                        |
 
-A file that is missing, or that does not read whole (invalid JSON, an unknown or missing setting, a value out of range), stops every trade, and `get_wallet`, until it is there and fixed. Deleting the file is therefore a way to stop the signer. `npx -y taoswap-signer@0.1.1 policy` writes it again with the defaults, and never replaces one that exists. The default validator is Taoswap's own; replace it with yours.
+A file that is missing, or that does not read whole (invalid JSON, an unknown or missing setting, a value out of range), stops every trade, and `get_wallet`, until it is there and fixed. Deleting the file is therefore a way to stop the signer. `npx -y taoswap-signer@0.1.2 policy` writes it again with the defaults, and never replaces one that exists. The default validator is Taoswap's own; replace it with yours.
 
 ## Trade a main account through a Staking proxy
 
@@ -149,7 +149,7 @@ The signer creates the folder for your account alone. It refuses a wallet file t
 | `TAOSWAP_SIGNER_HOME`                 | `~/.config/taoswap-signer`                 |
 | `TAOSWAP_SIGNER_PASSWORD`             | None: the wallet file is not sealed        |
 
-`npx -y taoswap-signer@0.1.1 where` prints the wallet's address, whether its phrase is sealed, its folder and the path of its policy file. `policy` writes a missing policy file with the defaults. `backup` prints the recovery phrase when it runs in a terminal.
+`npx -y taoswap-signer@0.1.2 where` prints the wallet's address, whether its phrase is sealed, its folder and the path of its policy file. `policy` writes a missing policy file with the defaults. `backup` prints the recovery phrase when it runs in a terminal.
 
 ## Security model
 
