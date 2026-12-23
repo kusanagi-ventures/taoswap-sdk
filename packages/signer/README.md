@@ -84,8 +84,10 @@ Each trade is one call of the chain's `SubtensorModule`, with a price limit and 
 | Stake TAO into a subnet        | `add_stake_limit`           | The highest price paid, the tolerance above the pool's price    |
 | Unstake part of a position     | `remove_stake_limit`        | The lowest price received, the tolerance under the pool's price |
 | Unstake a whole position       | `remove_stake_full_limit`   | The same floor                                                  |
-| Swap between two subnets       | `swap_stake_limit`          | The least alpha received per alpha sold                         |
+| Swap between two subnets       | `swap_stake_limit`          | The least alpha received per alpha sold, the pool's fee aside   |
 | Stake on root, unstake from it | `add_stake`, `remove_stake` | None: root trades one TAO for one                               |
+
+A swap pays the fee of the pool it leaves, and none on the pool it enters. A partial unstake that leaves under 0.02 TAO with a validator you do not own makes the chain sell what is left too.
 
 The pool's price is read from the chain when the trade is signed, and the limit sits `tolerance_percent` away from it, rounded toward the price so that a limit in whole rao is never wider than asked. The trade's own price impact counts against the tolerance. The chain fails a trade whose price ends past its limit and keeps the transaction fee, so the server first measures, on the runtime's own swap simulation, where the trade's size takes the price (`limit.price_after` in the answer), and refuses before signing a trade that would overrun its tolerance, or one the node cannot simulate. A trade that fits can still fail in its block when the market moves in between: nothing is traded then, and the fee is paid. A swap with root on one side is refused by choice, though the chain takes a price limit there: unstake, then stake, as two trades, which costs a second transaction fee, leaves the amount in free TAO in between and counts it twice against `max_tao_per_day`.
 

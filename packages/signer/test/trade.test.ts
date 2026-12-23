@@ -324,10 +324,12 @@ describe("an unstake and a swap", () => {
       unit: "alpha of subnet 64 per alpha of subnet 18",
       tolerance_percent: 1,
       reference_price: "0.352738704",
-      price_after: "0.35273872",
+      price_after: "0.352738694",
     });
     assert.equal(swap.tao_value, "1.2", "50 alpha at the pool's price of 0.024, the fee not taken off");
     assert.equal(swap.trade.kind, "swap");
+    // 50 alpha less the 0.05% fee of the pool they leave sell for 1.1994 TAO, which buy alpha of 64 whole.
+    assert.equal(swap.expected?.receive, "17.628116755", "the chain charges no fee on the pool a swap enters");
     assert.equal(
       signedCall(node.submitted[0] ?? "", address),
       toHex(
