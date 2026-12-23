@@ -578,7 +578,7 @@ describe("after the signature", () => {
     node.include = undefined;
     const sent = await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.5" });
     assert.equal(sent.status, "submitted");
-    assert.match(sent.note, /it can land until block 1032\. get_wallet settles it.*do not send the trade again before/);
+    assert.match(sent.note, /it can land until block 1031\. get_wallet settles it.*do not send the trade again before/);
     const priced = () => node.calls.filter((call) => call.params[0] === "SwapRuntimeApi_current_alpha_price").length;
     const before = priced();
     assert.match(await refusal(trade({ sell: "tao", buy: 64, amount: "0.1" })), /An earlier trade of this wallet is still settling/);
@@ -607,9 +607,9 @@ describe("after the signature", () => {
     node.include = undefined;
     await executeTrade({ ...deps, watchMs: 30 }, { sell: "tao", buy: 64, amount: "0.5" });
     node.best = 1040;
+    node.finalized = 1031;
+    assert.equal((await settlePending(deps)).length, 1, "the last block it can land in has just become final: the next one settles it");
     node.finalized = 1032;
-    assert.equal((await settlePending(deps)).length, 1, "the last block it can land in is not final yet");
-    node.finalized = 1033;
     assert.deepEqual(await settlePending(deps), []);
     assert.deepEqual(
       [readJournal(home, "finney")[0]?.status, readJournal(home, "finney")[0]?.error],

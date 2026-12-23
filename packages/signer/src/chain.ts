@@ -378,7 +378,7 @@ export class Chain {
   }
 }
 
-/** The last block a transaction born at `birth` can land in. */
-export const lastBlock = (birth: number) => birth + ERA_PERIOD;
+/** The last block a transaction born at `birth` can land in: it lives through ERA_PERIOD blocks, its birth being the first. */
+export const lastBlock = (birth: number) => birth + ERA_PERIOD - 1;
 
 export { RpcError };
