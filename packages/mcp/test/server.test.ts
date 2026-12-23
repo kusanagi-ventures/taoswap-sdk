@@ -190,13 +190,47 @@ describe("MCP server", () => {
     await session.close();
   });
 
-  it("sends the API's own default limit when a date bound is given", async () => {
+  it("asks for the TAO price of a window whole, the API's default", async () => {
     const session = await mockServer(() => json({ results: [] }));
-    await session.call("get_subnet_candles", { netuid: 64 });
-    await session.call("get_subnet_candles", { netuid: 64, from: "2026-01-01" });
+    await session.call("get_tao_price", {});
     await session.call("get_tao_price", { date_to: "2026-06-30" });
     const limits = session.requests.map((request) => new URL(request.url).searchParams.get("limit"));
-    assert.deepEqual(limits, ["30", null, null]);
+    assert.deepEqual(limits, ["30", null]);
+    await session.close();
+  });
+
+  it("gives a window's candles past the API's own default count, and says when it can hold more", async () => {
+    const START = Date.parse("2026-12-01T00:00:00Z") / 1000;
+    // Four days of 5-minute candles, served as the API does: the oldest from `from`, 288 when no limit is sent.
+    const candles = Array.from({ length: 1152 }, (_, n) => ({
+      time: START + n * 300,
+      open: 0.1,
+      high: 0.1,
+      low: 0.1,
+      close: 0.1,
+      volume: 1,
+    }));
+    const session = await mockServer((request) => {
+      const { searchParams } = new URL(request.url);
+      const from = Date.parse(searchParams.get("from") ?? "2026-12-01") / 1000;
+      const results = candles.filter((candle) => candle.time >= from).slice(0, Number(searchParams.get("limit") ?? 288));
+      return json({ netuid: 64, resolution: "5", count: results.length, results });
+    }, 400_000);
+    const read = async (args: object) => {
+      const [head = "", body] = textOf(await session.call("get_subnet_candles", { netuid: 64, resolution: "5", ...args })).split("\n\n");
+      return { head, count: JSON.parse(body ?? "{}").results.length };
+    };
+    const more = /These are the first 1,000 candles of the window, which can hold more: pass limit, 10,000 at most, or a later from\./;
+    const [two, four, asked] = [
+      await read({ from: "2026-12-03" }),
+      await read({ from: "2026-12-01" }),
+      await read({ from: "2026-12-01", limit: 100 }),
+    ];
+    assert.deepEqual([two.count, four.count, asked.count], [576, 1000, 100]);
+    assert.doesNotMatch(two.head, more);
+    assert.match(four.head, more);
+    assert.match(four.head, /^GET \S+&limit=1000/, "the URL states the limit");
+    assert.doesNotMatch(asked.head, more, "a limit of the caller's own");
     await session.close();
   });
 
@@ -336,13 +370,6 @@ describe("MCP server", () => {
     assert.equal(url.searchParams.get("sort_by"), null);
     const refused = await session.call("list_validators", { sort_dir: "asc" });
     assert.equal(refused.isError, true, "the validator list answers 400 to sort_dir without sort_by");
-    await session.close();
-  });
-
-  it("says the API stops at its own candle count when a date bound comes without limit", async () => {
-    const session = await mockServer(() => json({}));
-    const candles = (await session.listTools()).find((tool) => tool.name === "get_subnet_candles");
-    assert.match(candles?.description ?? "", /at most 365 daily candles, or 720 at most minute widths/);
     await session.close();
   });
 

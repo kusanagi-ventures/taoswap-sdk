@@ -60,6 +60,30 @@ describe("search", () => {
     await session.close();
   });
 
+  it("keeps the ten most useful hits of a broad query, as its description says", async () => {
+    // Five of each kind, as the API answers them.
+    const five = [0, 1, 2, 3, 4];
+    const hotkeys = [hotkey, "5DU1dvXbvjVRs5omKrbZzLNB6ZL9uNnzQrS1H8MFcSdFS7ww", "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3"];
+    hotkeys.push("5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY", "5CszMVts9ueMUSKdAwLFSLT7u4oyxN7fUBpo8Z3ETw1ggMUV");
+    const answer = [
+      ...five.map((i) => ({ ...hits.block, block_number: 5000000 + i })),
+      ...five.map((i) => ({ ...hits.subnet, subnet_id: i + 1 })),
+      ...hotkeys.map((validator_hotkey) => ({ ...hits.validator, validator_hotkey })),
+    ];
+    const session = await mockServer(() => json({ results: answer }));
+    const { results = [] } = structuredOf(await session.call("search", { query: "50" }));
+    assert.deepEqual(
+      results.map((result) => result.id.split(":")[0]),
+      [...five.map(() => "subnet"), ...five.map(() => "validator")],
+    );
+    const { description } = (await session.listTools()).find((tool) => tool.name === "search") ?? {};
+    assert.match(
+      description ?? "",
+      /5 hits of each kind at most, and the 10 most useful are kept, subnets first: a narrower query finds the others\./,
+    );
+    await session.close();
+  });
+
   it("names a validator without a name by its hotkey's 6 first and 4 last characters, as fetch does", async () => {
     const session = await mockServer((request) =>
       json(search(new URL(request.url)) ? { results: [{ ...hits.validator, name: null }] } : { identity: { name: null } }),

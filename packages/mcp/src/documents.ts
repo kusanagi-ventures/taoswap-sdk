@@ -8,8 +8,9 @@ import { SUBNET_FIELDS, VALIDATOR_FIELDS } from "./tools.ts";
 /** The pages that search results and fetched documents point to, which ChatGPT cites. */
 export const SITE = "https://taoswap.org";
 
-/** Hits kept from the API's search, and API calls one search makes at most. */
+/** Hits kept from the API's search, those one call reads of each kind, and the calls one search makes at most. */
 export const MAX_RESULTS = 10;
+export const LOOKUP_HITS = 5;
 export const MAX_LOOKUPS = 4;
 
 export interface SearchResult {
