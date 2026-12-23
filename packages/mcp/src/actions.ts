@@ -52,7 +52,8 @@ const LOCAL_WALLETS = [
 ];
 
 const asset = z.union([z.literal("tao"), z.number().int().min(0).max(65535)]);
-const decimalInput = z.union([z.number(), z.string()]);
+/** An amount or a price. The most the chain's u64 holds takes 21 characters. */
+const decimalInput = z.union([z.number(), z.string().max(40)]);
 const checks = z.array(z.object({ check: z.string(), url: z.string().optional() }));
 const output = (action: z.ZodObject, estimate?: z.ZodObject, call?: z.ZodObject) =>
   z.object({

@@ -27,6 +27,7 @@ import {
 } from "./documents.ts";
 import { explainMetric, explainPriceMove, type GlossaryEntry } from "./explain.ts";
 import { prepareIndicator } from "./indicator.ts";
+import { ellipsis } from "./json.ts";
 import type { Metrics } from "./metrics.ts";
 import { registerPrompts, type SubnetName } from "./prompts.ts";
 import { error, failure, structured, text } from "./results.ts";
@@ -143,6 +144,8 @@ const ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint
 const SORT_DIR_ALONE = "sort_dir needs sort_by: name the field to sort on.";
 /** The longest path or URL a tool takes: every word of one that matches nothing is looked up in every operation. */
 const PATH_LENGTH = 2000;
+/** The longest URL sent to the API, whose proxy reads 8 KiB of one, and quoted above its answer. */
+const URL_LENGTH = 8000;
 
 /** A server factory free of any transport: stdio and HTTP both serve what it builds. */
 export function createServer(options: CreateServerOptions = {}): McpServer {
@@ -231,6 +234,10 @@ async function answer(
   extra: string[] = [],
   partial?: ToolCall["partial"],
 ): Promise<CallToolResult> {
+  const most = Math.min(URL_LENGTH, Math.floor(maxChars / 2));
+  const { length } = client.url(path, query);
+  if (length > most)
+    return error(`This request's URL takes ${length} characters, and ${most} at most: shorten its parameters. No request was sent.`);
   try {
     const { data, url } = await client.request(path, query, { signal });
     const left = partial?.(data);
@@ -241,12 +248,22 @@ async function answer(
   }
 }
 
+/** An error within the length of any answer: some quote what they were given. */
+const within = (maxChars: number, result: CallToolResult): CallToolResult => ({
+  ...result,
+  content: result.content.map((part) => (part.type === "text" ? { ...part, text: ellipsis(part.text, maxChars) } : part)),
+});
+
 /**
  * `handler` given a call's arguments and the signal that nobody waits for it any more, its client gone or its time up, which stops
  * what it asked of the API: a client that left would otherwise keep its requests waiting there, beyond the number it may have at
  * once. Each call is counted and timed under `tool`, on a server that counts them.
  */
-function observed<A>(metrics: Metrics | undefined, tool: string, handler: (args: A, signal: AbortSignal) => Promise<CallToolResult>) {
+function observed<A>(
+  { metrics, maxChars }: Pick<Registry, "metrics" | "maxChars">,
+  tool: string,
+  handler: (args: A, signal: AbortSignal) => Promise<CallToolResult>,
+) {
   metrics?.tool(tool);
   return async (args: A, { mcpReq: { signal } }: ServerContext): Promise<CallToolResult> => {
     const started = performance.now();
@@ -255,7 +272,7 @@ function observed<A>(metrics: Metrics | undefined, tool: string, handler: (args:
     try {
       const result = await handler(args, signal);
       count(result.isError ? "error" : "ok");
-      return result;
+      return result.isError ? within(maxChars, result) : result;
     } catch (caught) {
       count("failed");
       throw caught;
@@ -264,12 +281,12 @@ function observed<A>(metrics: Metrics | undefined, tool: string, handler: (args:
 }
 
 function registerNamedTools(registry: Registry): void {
-  const { server, operations, metrics } = registry;
+  const { server, operations } = registry;
   for (const tool of curatedTools(operations)) {
     server.registerTool(
       tool.name,
       { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: { title: tool.title, ...ANNOTATIONS } },
-      observed(metrics, tool.name, async (args: unknown, signal) => {
+      observed(registry, tool.name, async (args: unknown, signal) => {
         const input = args as Record<string, unknown>;
         if (input.sort_dir !== undefined && input.sort_by === undefined && !tool.sortDirAlone) return error(SORT_DIR_ALONE);
         const { path, query, shape: shaping, partial } = tool.call(input);
@@ -279,7 +296,8 @@ function registerNamedTools(registry: Registry): void {
   }
 }
 
-function registerSearch({ server, client, metrics }: Registry): void {
+function registerSearch(registry: Registry): void {
+  const { server, client, metrics } = registry;
   server.registerTool(
     "search",
     {
@@ -289,7 +307,7 @@ function registerSearch({ server, client, metrics }: Registry): void {
       outputSchema: searchOutput,
       annotations: { title: "Search", ...ANNOTATIONS },
     },
-    observed(metrics, "search", async ({ query }: { query: string }, signal) => {
+    observed(registry, "search", async ({ query }: { query: string }, signal) => {
       let last = "/search/";
       try {
         const { results, found } = await searchDocuments(query, async (term) => {
@@ -306,7 +324,8 @@ function registerSearch({ server, client, metrics }: Registry): void {
   );
 }
 
-function registerFetch({ server, client, maxChars, metrics }: Registry): void {
+function registerFetch(registry: Registry): void {
+  const { server, client, maxChars } = registry;
   server.registerTool(
     "fetch",
     {
@@ -317,7 +336,7 @@ function registerFetch({ server, client, maxChars, metrics }: Registry): void {
       outputSchema: fetchOutput,
       annotations: { title: "Fetch a search result", ...ANNOTATIONS },
     },
-    observed(metrics, "fetch", async ({ id }: { id: string }, signal) => {
+    observed(registry, "fetch", async ({ id }: { id: string }, signal) => {
       const key = id.trim();
       const source = documentSource(key);
       if (!source)
@@ -354,7 +373,8 @@ function registerFetch({ server, client, maxChars, metrics }: Registry): void {
 /** The tools that work their answer out here: what a figure means, why a price moved, an indicator, and the links the user signs. */
 export const computedTools: ComputedTool[] = [explainMetric, explainPriceMove, prepareIndicator, ...actionTools];
 
-function registerComputedTools({ server, client, schema, operations, glossary, maxChars, metrics }: Registry): void {
+function registerComputedTools(registry: Registry): void {
+  const { server, client, schema, operations, glossary, maxChars } = registry;
   for (const tool of computedTools) {
     server.registerTool(
       tool.name,
@@ -365,7 +385,7 @@ function registerComputedTools({ server, client, schema, operations, glossary, m
         outputSchema: tool.output,
         annotations: { title: tool.title, ...ANNOTATIONS, openWorldHint: tool.operations.length > 0 },
       },
-      observed(metrics, tool.name, async (args: unknown, signal) => {
+      observed(registry, tool.name, async (args: unknown, signal) => {
         try {
           const answered = await tool.run(args as Record<string, unknown>, { client, signal, schema, operations, glossary, maxChars });
           return {
@@ -383,7 +403,7 @@ function registerComputedTools({ server, client, schema, operations, glossary, m
 }
 
 function registerListOperations(registry: Registry): void {
-  const { server, operations, schema, maxChars, metrics } = registry;
+  const { server, operations, schema, maxChars } = registry;
   server.registerTool(
     "list_api_operations",
     {
@@ -400,7 +420,7 @@ function registerListOperations(registry: Registry): void {
       }),
       annotations: { title: "List API operations", ...ANNOTATIONS, openWorldHint: false },
     },
-    observed(metrics, "list_api_operations", async ({ path, search }: { path?: string | undefined; search?: string | undefined }) => {
+    observed(registry, "list_api_operations", async ({ path, search }: { path?: string | undefined; search?: string | undefined }) => {
       if (path) {
         const asked = normalize(path).path;
         const operation = operations.find((o) => o.path === asked) ?? matchOperation(operations, asked);
@@ -415,7 +435,7 @@ function registerListOperations(registry: Registry): void {
 }
 
 function registerCallApi(registry: Registry): void {
-  const { server, operations, metrics } = registry;
+  const { server, operations } = registry;
   server.registerTool(
     "call_api",
     {
@@ -438,7 +458,7 @@ function registerCallApi(registry: Registry): void {
       }),
       annotations: { title: "Call any GET operation", ...ANNOTATIONS },
     },
-    observed(metrics, "call_api", async ({ path, params, fields, sort_by, sort_dir, max_items }: CallApiArgs, signal) => {
+    observed(registry, "call_api", async ({ path, params, fields, sort_by, sort_dir, max_items }: CallApiArgs, signal) => {
       if (sort_dir !== undefined && sort_by === undefined) return error(SORT_DIR_ALONE);
       const target = normalize(path);
       if (target.foreign) return error(`call_api only calls ${API_ORIGIN}; ${path} is elsewhere.`);

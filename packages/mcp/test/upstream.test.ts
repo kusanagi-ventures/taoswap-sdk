@@ -171,6 +171,35 @@ describe("upstream", () => {
     await assert.rejects(upstream.fetch(new Request(`${API}/v2/subnets/`)), { name: "TypeError", message: "fetch failed", cause: cut });
   });
 
+  it("reads an answer up to its bound, and stops one without an end there", async () => {
+    let sent = 0;
+    let cancelled = false;
+    const endless = () =>
+      new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          sent += 1024;
+          controller.enqueue(new Uint8Array(1024).fill(32));
+        },
+        cancel: () => {
+          cancelled = true;
+        },
+      });
+    const headers = { "content-type": "application/json" };
+    const api = harness({ maxAnswerBytes: 10_000 }, (request) => {
+      if (request.url.endsWith("/endless/")) return new Response(endless(), { headers });
+      return new Response(JSON.stringify("x".repeat(request.url.endsWith("/whole/") ? 9_998 : 9_999)), { headers });
+    });
+    assert.equal((await (await api.get("/whole/")).text()).length, 10_000);
+    for (const path of ["/over/", "/endless/"])
+      await assert.rejects(api.get(path), (error: unknown) => {
+        assert.ok(error instanceof TaoswapError);
+        assert.deepEqual([error.status, error.code], [200, "ANSWER_TOO_LARGE"]);
+        assert.match(error.message, /the answer passes 10,000 bytes, more than this server reads: narrow the query/);
+        return true;
+      });
+    assert.ok(cancelled && sent < 50_000, `${sent} bytes read`);
+  });
+
   it("joins identical requests in flight into one, whatever the order of their query", async () => {
     const api = harness();
     api.hold();
