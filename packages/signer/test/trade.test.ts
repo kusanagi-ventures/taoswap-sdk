@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { verify } from "@scure/sr25519";
@@ -56,6 +56,19 @@ function signedCall(transaction: string, address: string, nonce = 5): string {
   const call = rest.subarray(extra.length);
   assert.ok(verify(concat(call, extra, implicit), signature, signer), "the signature covers the call, the nonce, the era and the chain");
   return toHex(call);
+}
+
+/** The node's chain, with something that happens while a trade, its checks passed, reads its nonce. */
+function whileReadingTheNonce(node: FakeNode, happens: () => void): Chain {
+  const rpc = new Rpc("https://node.test", {
+    spacingMs: 0,
+    sleep: async () => {},
+    fetch: async (url, init) => {
+      if ((JSON.parse(init.body) as { method: string }).method === "system_accountNextIndex") happens();
+      return node.fetch(url, init);
+    },
+  });
+  return new Chain("finney", rpc);
 }
 
 const refusal = async (promise: Promise<unknown>): Promise<string> => {
@@ -195,6 +208,32 @@ describe("the policy", () => {
     assert.equal((await trade({ sell: "tao", buy: 64, amount: "2", dryRun: true })).status, "dry_run");
     writeFileSync(policyFile(home, "finney"), "{");
     assert.match(await refusal(trade({ sell: "tao", buy: 64, amount: "0.1" })), /is not valid JSON\. Nothing is signed/);
+  });
+
+  it("is read again right before the signature, so that a stop during the reads stops the trade", async () => {
+    for (const [change, reason] of [
+      [(path: string) => rmSync(path), /policy/],
+      [
+        (path: string) => writeFileSync(path, readFileSync(path, "utf8").replace(/"max_tao_per_day": \d+/, '"max_tao_per_day": 0')),
+        /^The policy file changed while this trade was being checked: nothing was signed\./,
+      ],
+    ] as const) {
+      const { node, home, deps } = setup();
+      const chain = whileReadingTheNonce(node, () => change(policyFile(home, "finney")));
+      assert.match(await refusal(executeTrade({ ...deps, chain }, { sell: "tao", buy: 64, amount: "0.5" })), reason);
+      assert.equal(node.submitted.length, 0);
+      assert.deepEqual(readJournal(home, "finney"), []);
+    }
+  });
+
+  it("signs nothing once the client cancelled its request", async () => {
+    const { node, home, deps } = setup();
+    const cancelled = new AbortController();
+    const chain = whileReadingTheNonce(node, () => cancelled.abort());
+    const asked = executeTrade({ ...deps, chain }, { sell: "tao", buy: 64, amount: "0.5", signal: cancelled.signal });
+    assert.equal(await refusal(asked), "The request was cancelled before the signature: nothing was signed.");
+    assert.equal(node.submitted.length, 0);
+    assert.deepEqual(readJournal(home, "finney"), []);
   });
 
   it("refuses a stake the account cannot fund, a wallet that cannot pay the fee, and a request that names no trade", async () => {
@@ -823,15 +862,7 @@ describe("two signers on one folder", () => {
   });
   /** Another process writes its line once this one has passed its checks, while this one reads its nonce. */
   function racing(started: ReturnType<typeof setup>, line: JournalEntry): TradeDeps {
-    const rpc = new Rpc("https://node.test", {
-      spacingMs: 0,
-      sleep: async () => {},
-      fetch: async (url, init) => {
-        if ((JSON.parse(init.body) as { method: string }).method === "system_accountNextIndex") appendJournal(started.home, "finney", line);
-        return started.node.fetch(url, init);
-      },
-    });
-    return { ...started.deps, chain: new Chain("finney", rpc) };
+    return { ...started.deps, chain: whileReadingTheNonce(started.node, () => appendJournal(started.home, "finney", line)) };
   }
   const refusedAsSecond = "Another taoswap-signer process is trading with this wallet: nothing was sent. Try again in a minute.";
 

@@ -39,6 +39,8 @@ export interface TradeRequest {
   tolerancePercent?: number | undefined;
   /** Checks and prices the trade, and signs nothing. */
   dryRun?: boolean | undefined;
+  /** Aborted when the client cancels: a trade not signed by then is not signed. */
+  signal?: AbortSignal | undefined;
 }
 
 export interface TradeDeps {
@@ -635,12 +637,18 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
     throw new Refused(`The wallet ${signer.address} holds no TAO to pay the transaction fee: the user funds it first.`);
 
   const birth = await chain.finalizedHead();
+  const nonce = await chain.nonce(signer.address);
+  // The user stops a trade by its policy file or by cancelling it, and either can come while the node answers. Nothing waits
+  // between here and the signature.
+  if (request.signal?.aborted) throw new Refused("The request was cancelled before the signature: nothing was signed.");
+  if (JSON.stringify(loadPolicy(home, network)) !== JSON.stringify(policy))
+    throw new Refused("The policy file changed while this trade was being checked: nothing was signed. Ask for the trade again.");
   const signed = signTransaction(call, signer, {
     specVersion: runtime.specVersion,
     transactionVersion: runtime.transactionVersion,
     genesisHash: fromHex(NETWORKS[network].genesisHash),
     birth: { number: birth.number, hash: fromHex(birth.hash) },
-    nonce: await chain.nonce(signer.address),
+    nonce,
   });
   const entry: JournalEntry = {
     time: now().toISOString(),

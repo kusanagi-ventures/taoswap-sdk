@@ -128,7 +128,7 @@ The chain's Staking proxy type admits staking calls and refuses a transfer of TA
 ## Take funds out, stop it, retire it
 
 - The signer never transfers. To take funds out, unstake through your assistant, then restore the recovery phrase in btcli, polkadot.js or taoswap.org and send the free TAO from there.
-- To stop trading at once, delete the policy file, or set `max_tao_per_day` to 0.
+- To stop trading at once, delete the policy file, or set `max_tao_per_day` to 0. The file is read once more right before each signature, so this stops a trade being prepared too, as cancelling the request in your client does.
 - To retire the wallet, take its funds out, remove the server from your MCP client, then delete the folder that `where` prints.
 - After a runtime upgrade that moves a pinned call, every trade answers that the runtime differs. Funds stay where they are, and trading resumes with the release that supports the new runtime: change the version pinned in your client's configuration.
 
