@@ -217,7 +217,7 @@ describe("pins", () => {
       );
       return call.method;
     });
-    assert.deepEqual(methods, ["add_stake", "remove_stake", "add_stake_limit", "remove_stake_limit", "swap_stake_limit"]);
+    assert.deepEqual(methods, ["add_stake", "remove_stake_limit", "add_stake_limit", "remove_stake_limit", "swap_stake_limit"]);
   });
 
   it("name each argument as the runtime does, in its order", () => {
