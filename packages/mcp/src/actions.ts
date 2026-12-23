@@ -2,7 +2,7 @@ import { limitOrderLink, tradeLink, transferLink, walletCreationLink } from "tao
 import { z } from "zod";
 import { callLine, DEFAULT_TOLERANCE_PERCENT, type TradeCall, tradeCall } from "./call.ts";
 import { type ComputedTool, type Reads, Refused, refusingMissingSubnet, round, SUBNET_QUERY } from "./computed.ts";
-import { buysAboveMarket, estimateLimit, estimateTrade, type Pool, priceMovePercent } from "./estimate.ts";
+import { buysAboveMarket, DEFAULT_FEE_RATE, estimateLimit, estimateTrade, type Pool, priceMovePercent } from "./estimate.ts";
 import { addressProblem } from "./ss58.ts";
 
 export interface Check {
@@ -139,9 +139,10 @@ function limitSentence(type: TradeType, signable: TradeCall, tolerance: number, 
     return type === "stake"
       ? "Amounts are in rao. Free TAO and root trade one for one, so the call carries no price limit."
       : "Amounts are in rao. Root and free TAO trade one for one, which limit_price only repeats: the call fails when the position holds less than the amount.";
+  const feeLeftOut = `The pool's fee, ${percent(DEFAULT_FEE_RATE * 100)} by default, is left out`;
   if (type === "swap")
-    return `Amounts are in rao. limit_price is the least alpha of subnet ${buy} received per alpha of subnet ${sell} sold, times 1e9: ${percent(tolerance)} under the ${round(signable.referencePrice)} that the API's last prices give. The call fails rather than fill below it.`;
-  return `Amounts are in rao, limit_price in rao per alpha: ${percent(tolerance)} ${type === "stake" ? "above" : "below"} the API's last price of ${signable.referencePrice} TAO per alpha. The call fails rather than fill once the pool's price passes it, the trade's own impact included.`;
+    return `Amounts are in rao. limit_price is the least average rate, alpha of subnet ${buy} per alpha of subnet ${sell} sold, times 1e9: ${percent(tolerance)} under the ${round(signable.referencePrice)} that the API's last prices give. The call fails rather than fill below it, the trade's own impact included. ${feeLeftOut}: what arrives can be that much under it.`;
+  return `Amounts are in rao, limit_price in rao per alpha: ${percent(tolerance)} ${type === "stake" ? "above" : "below"} the API's last price of ${signable.referencePrice} TAO per alpha. The call fails rather than fill once the pool's price passes it, the trade's own impact included. ${feeLeftOut}.`;
 }
 
 const prepareTrade: ComputedTool = {
@@ -289,7 +290,7 @@ const prepareTrade: ComputedTool = {
             : ["The wallet that signs must hold this position: a call for stake it does not hold fails on chain, and its fee is paid."]),
           ...(signable.referencePrice !== undefined && move !== undefined && move > tolerance
             ? [
-                `At this size the trade itself moves the price by about ${percent(move)}, past the tolerance: the call would fail. Lower the amount or raise tolerance_percent.`,
+                `At this size the trade itself ${type === "swap" ? "lowers the rate" : "moves the price"} by about ${percent(move)}, past the tolerance: the call would fail. Lower the amount or raise tolerance_percent.`,
               ]
             : []),
         ]

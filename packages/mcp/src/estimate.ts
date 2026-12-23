@@ -74,8 +74,8 @@ export function estimateTrade(
 
 /**
  * How far the trade itself moves what a price-limited call holds its limit against, in percent: the pool's price once a stake or an
- * unstake has gone through, or the sold subnet's price over the bought one's once a swap has, which moves about twice as far as the
- * average rate the swap fills at. Undefined for a one-for-one trade or a missing pool.
+ * unstake has gone through, or the average rate a swap fills at, which the chain works out on the raw reserves and before the fee.
+ * Undefined for a one-for-one trade or a missing pool.
  */
 export function priceMovePercent(
   sell: "tao" | number,
@@ -93,12 +93,8 @@ export function priceMovePercent(
   }
   if (buy === "tao" && from) return (1 - (weightRatio(from) * (from.tao - taoOut(from, net))) / (from.alpha + net) / from.price) * 100;
   if (from && to) {
-    const tao = taoOut(from, net);
-    const left = to.alpha - alphaOut(to, tao);
-    if (left <= 0) return undefined;
-    const soldAfter = (weightRatio(from) * (from.tao - tao)) / (from.alpha + net);
-    const boughtAfter = (weightRatio(to) * (to.tao + tao)) / left;
-    return (1 - soldAfter / boughtAfter / (from.price / to.price)) * 100;
+    const rate = (to.alpha * from.tao) / (to.tao * from.alpha + amount * (from.tao + to.tao));
+    return (1 - rate / (from.price / to.price)) * 100;
   }
   return undefined;
 }
