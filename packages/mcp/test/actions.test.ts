@@ -451,6 +451,30 @@ describe("prepare_trade's call", () => {
     await session.close();
   });
 
+  it("quotes to the rao what the chain pays for the call", async () => {
+    const session = await mockServer(api);
+    for (const [sell, buy, amount] of [
+      ["tao", 18, "10"],
+      ["tao", 64, "0.002002"],
+      // The fee of 13.107 TAO is a whole number of rao, which the chain's fixed point leaves one rao under.
+      ["tao", 64, "13.107"],
+      [18, "tao", "500"],
+      [64, "tao", "9999.999999"],
+      [18, 64, "500"],
+    ] as const) {
+      const result = await session.call("prepare_trade", { sell, buy, amount, hotkey: buy === 18 ? undefined : validator });
+      const call = callOf(result);
+      assert.ok(call);
+      const { receive } = structured(result).estimate as { receive: number };
+      assert.equal(toRao(String(receive)), onChain(call, toRao("1000000"), reserves), `${sell} to ${buy}, ${amount}`);
+      assert.match(textOf(result), new RegExp(`Indicative estimate: about ${Number(receive.toPrecision(6))} `));
+    }
+    const root = await session.call("prepare_trade", { sell: 0, buy: "tao", amount: "12.345678", hotkey: validator });
+    assert.equal(structured(root).estimate?.receive, 12.345678);
+    assert.match(textOf(root), /\nReceives 12\.345678 TAO, one for one\./);
+    await session.close();
+  });
+
   it("says a swap's limit leaves out the pool's fee, which what arrives bears", async () => {
     const session = await mockServer(api);
     const result = await session.call("prepare_trade", { sell: 18, buy: 64, amount: 500, hotkey: validator, tolerance_percent: 0.05 });
@@ -728,27 +752,48 @@ describe("estimates", () => {
     assert.equal(net.toFixed(5), "99.94965", "the fee of taoswap-web's example: 100 TAO into subnet 18 at FeeRate 33");
     const stake = estimateTrade("tao", 1, 100, pools);
     assert.ok(stake);
-    assert.ok(Math.abs((pool.tao + net) * (pool.alpha - stake.receive) - pool.tao * pool.alpha) < 1e-6);
+    // Whole rao leave the product within a few of them times a reserve.
+    assert.ok(Math.abs((pool.tao + net) * (pool.alpha - stake.receive) - pool.tao * pool.alpha) < 1e-5);
     assert.ok(Math.abs(stake.spot - 1000) < 1e-9);
     assert.ok(Math.abs(stake.priceImpactPercent - ((1000 - stake.receive) / 1000) * 100) < 1e-9);
     const unstake = estimateTrade(1, "tao", 1000, pools);
     assert.ok(
-      unstake && Math.abs((pool.alpha + 1000 * (1 - DEFAULT_FEE_RATE)) * (pool.tao - unstake.receive) - pool.tao * pool.alpha) < 1e-6,
+      unstake && Math.abs((pool.alpha + 1000 * (1 - DEFAULT_FEE_RATE)) * (pool.tao - unstake.receive) - pool.tao * pool.alpha) < 1e-5,
     );
+  });
+
+  it("give an even pool's own figures, the fee and each leg in whole rao", () => {
+    const even = { price: 0.01, tao: 5000, alpha: 500_000 };
+    const receive = (sell: "tao" | number, buy: "tao" | number, amount: number, first = even) =>
+      estimateTrade(
+        sell,
+        buy,
+        amount,
+        new Map([
+          [1, first],
+          [2, even],
+        ]),
+      )?.receive;
+    assert.equal(receive("tao", 1, 10), 997.502451976);
+    assert.equal(receive(1, "tao", 500), 4.992492283);
+    assert.equal(receive(1, 2, 500), 498.75122597);
+    // The price is served in whole rao: 0.01 for 0.0100000005, which is the even ratio of these reserves.
+    assert.equal(receive("tao", 1, 10, { ...even, tao: 5000.00025 }), 997.5024022);
+    assert.equal(estimateLimit("sell", 0.068039032, 0.05, 1.234567).receiveAtLimit, 0.083998743);
   });
 
   it("read the pool's weights from its price, so a small trade gets the price less the fee", () => {
     const tiny = estimateTrade("tao", 2, 0.001, pools);
-    assert.ok(tiny && Math.abs(tiny.receive / tiny.spot - (1 - DEFAULT_FEE_RATE)) < 1e-6);
+    assert.ok(tiny && Math.abs(tiny.receive / tiny.spot - (1 - DEFAULT_FEE_RATE)) < 1e-5);
     const back = estimateTrade(2, "tao", 0.001, pools);
-    assert.ok(back && Math.abs(back.receive / back.spot - (1 - DEFAULT_FEE_RATE)) < 1e-6);
+    assert.ok(back && Math.abs(back.receive / back.spot - (1 - DEFAULT_FEE_RATE)) < 1e-5);
   });
 
   it("charge one fee on a swap between subnets, none between free TAO and root, and skip a subnet without a pool", () => {
     const swap = estimateTrade(1, 2, 50, pools);
     const tao = estimateTrade(1, "tao", 50, pools)?.receive ?? 0;
     const secondHopWithoutFee = estimateTrade("tao", 2, tao / (1 - DEFAULT_FEE_RATE), pools);
-    assert.ok(swap && secondHopWithoutFee && Math.abs(swap.receive - secondHopWithoutFee.receive) < 1e-9);
+    assert.ok(swap && secondHopWithoutFee && Math.abs(swap.receive - secondHopWithoutFee.receive) < 2e-8);
     assert.deepEqual(estimateTrade("tao", 0, 3, pools), { receive: 3, spot: 3, priceImpactPercent: 0, feePercent: 0 });
     assert.deepEqual(estimateTrade(0, "tao", 3, pools), { receive: 3, spot: 3, priceImpactPercent: 0, feePercent: 0 });
     assert.equal(estimateTrade("tao", 3, 1, pools), undefined);

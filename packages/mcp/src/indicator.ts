@@ -146,7 +146,7 @@ export const prepareIndicator: ComputedTool = {
       );
     const { latest: values, test } = replay(formula, candles, DEFAULT_FEE_RATE);
     const latest = Object.fromEntries(
-      formula.lines.map((line, i) => [line.name, Number.isFinite(values[i]) ? round(values[i] as number) : null]),
+      formula.lines.map((line, i) => [line.name, Number.isFinite(values[i]) ? (values[i] as number) : null]),
     );
     const url = indicatorLink(netuid, formula, resolution);
     const drawn = formula.lines.filter((line) => line.drawn);
@@ -165,7 +165,7 @@ export const prepareIndicator: ComputedTool = {
       ...(formula.lines.length
         ? [
             `On the last whole candle, ${stamp(last.time)}: ${Object.entries(latest)
-              .map(([name, value]) => `${name} ${value ?? "has no value"}`)
+              .map(([name, value]) => `${name} ${value === null ? "has no value" : round(value)}`)
               .join(", ")}.`,
           ]
         : []),

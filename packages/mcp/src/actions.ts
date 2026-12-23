@@ -258,7 +258,7 @@ const prepareTrade: ComputedTool = {
       );
     const figures = estimateTrade(sell, buy, Number(linkAmount), pools);
     const estimate = figures && {
-      receive: round(figures.receive),
+      receive: figures.receive,
       receive_unit: unitOf(buy),
       price_impact_percent: round(figures.priceImpactPercent),
       fee_percent: round(figures.feePercent),
@@ -278,8 +278,8 @@ const prepareTrade: ComputedTool = {
     const about = !estimate
       ? `No estimate: the API serves no pool reserves for this pair. ${APP_SHOWS}`
       : estimate.fee_percent === 0
-        ? `Receives ${estimate.receive} ${estimate.receive_unit}, one for one. ${APP_SHOWS}`
-        : `Indicative estimate: about ${estimate.receive} ${estimate.receive_unit} (price impact ${percent(estimate.price_impact_percent)}, fee included), from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`;
+        ? `Receives ${linkAmount} ${estimate.receive_unit}, one for one. ${APP_SHOWS}`
+        : `Indicative estimate: about ${round(estimate.receive)} ${estimate.receive_unit} (price impact ${percent(estimate.price_impact_percent)}, fee included), from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`;
     const tolerance = tolerance_percent ?? DEFAULT_TOLERANCE_PERCENT;
     const signable: TradeCall =
       kept && !kept.listed
@@ -413,7 +413,7 @@ const prepareLimitOrder: ComputedTool = {
             current_price: current,
             distance_percent: round(figures.distancePercent),
             triggers_now: figures.triggersNow,
-            ...(figures.receiveAtLimit === undefined ? {} : { receive_at_limit: round(figures.receiveAtLimit), receive_unit: received }),
+            ...(figures.receiveAtLimit === undefined ? {} : { receive_at_limit: figures.receiveAtLimit, receive_unit: received }),
             note: `Indicative: at the limit price, before the pool's fee and price impact. ${APP_SHOWS}`,
           }
         : undefined;
@@ -427,7 +427,7 @@ const prepareLimitOrder: ComputedTool = {
       const distance = estimate.distance_percent;
       const where = distance === 0 ? "at" : `${percent(Math.abs(distance))} ${distance > 0 ? "above" : "below"}`;
       const receive =
-        estimate.receive_at_limit === undefined ? "" : `, for about ${estimate.receive_at_limit} ${received} at the limit price`;
+        estimate.receive_at_limit === undefined ? "" : `, for about ${round(estimate.receive_at_limit)} ${received} at the limit price`;
       const now = estimate.triggers_now ? " The price already meets the limit: once signed, the order can fill at any moment." : "";
       lines.push(`${kind} ${where} the current price of ${current} TAO per alpha${receive}.${now} ${APP_SHOWS}`);
       if (side === "sell")

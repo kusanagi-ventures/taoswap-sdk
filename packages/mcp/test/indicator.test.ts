@@ -115,7 +115,8 @@ describe("prepare_indicator", () => {
     assert.equal(answer.indicator.pane, "price");
     // The fixture's first case holds the same two averages.
     const { fast = [], slow = [] } = fixture.cases[0]?.lines ?? {};
-    assert.deepEqual(answer.latest.values, { fast: Number(fast.at(-2)?.toPrecision(6)), slow: Number(slow.at(-2)?.toPrecision(6)) });
+    for (const [name, line] of Object.entries({ fast, slow }))
+      assert.ok(Math.abs((answer.latest.values[name] ?? 0) - (line.at(-2) ?? 0)) < 1e-12, `${name}: ${answer.latest.values[name]}`);
     assert.equal(answer.latest.time, new Date((history.at(-2)?.time ?? 0) * 1000).toISOString(), "the last whole candle");
     const said = textOf(result);
     assert.match(said, /^Link that opens subnet 64's 4-hour chart with this indicator on it: https:\/\/taoswap\.org\/subnets\/64\?/);
@@ -175,6 +176,14 @@ describe("prepare_indicator", () => {
     assert.equal(test.from, new Date((history[at + 5]?.time ?? 0) * 1000).toISOString());
     assert.match(textOf(result), /Subnet 64 registered on .*: earlier candles are left out/);
     assert.doesNotMatch(textOf(wanted), /registered on/);
+  });
+
+  it("gives a line's value as computed, and its first six figures in the text", async () => {
+    const session = await mockServer(candlesOf(closes(1, 1, 2, 5)));
+    const result = await session.call("prepare_indicator", { netuid: 64, formula: "average = sma(close, 3)" });
+    assert.deepEqual((result.structuredContent as { latest: { values: object } }).latest.values, { average: 4 / 3 });
+    assert.match(textOf(result), /\nOn the last whole candle, .*: average 1\.33333\.\n/);
+    await session.close();
   });
 
   it("draws on no candle of another subnet or of another width", async () => {
