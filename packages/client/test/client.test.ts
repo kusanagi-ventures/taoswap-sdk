@@ -659,4 +659,14 @@ describe("Taoswap client", () => {
     assert.equal(notices[0]?.sunset, "Thu, 25 Feb 2027 00:00:00 GMT");
     assert.equal(notices[0]?.url, "https://api.taoswap.org/portfolio-income/?account=a");
   });
+
+  it("warns of a deprecated operation without the account it was asked for", async (t) => {
+    const warned = t.mock.method(console, "warn", () => {});
+    const { client } = mock(() => json({}, 200, { deprecation: "@1787961600" }));
+    await client.request("/portfolio-income/", { account: "5Abc" });
+    assert.deepEqual(
+      warned.mock.calls.map((call) => call.arguments),
+      [["taoswap: https://api.taoswap.org/portfolio-income/ is deprecated. See https://api.taoswap.org/changelog/"]],
+    );
+  });
 });

@@ -595,4 +595,6 @@ def _warn_deprecation(notice: dict[str, str | None]) -> None:
     frame, level = sys._getframe(), 1
     while frame.f_back and str(frame.f_globals.get("__name__")).startswith("taoswap."):
         frame, level = frame.f_back, level + 1
-    warnings.warn(f"{notice['url']} is deprecated{sunset}. See https://api.taoswap.org/changelog/", FutureWarning, stacklevel=level)
+    # The query names whose account was asked for, which a log has no use for: a callback gets it whole.
+    path = str(notice["url"]).partition("?")[0]
+    warnings.warn(f"{path} is deprecated{sunset}. See https://api.taoswap.org/changelog/", FutureWarning, stacklevel=level)
