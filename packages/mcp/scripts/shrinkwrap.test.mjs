@@ -48,11 +48,27 @@ describe("shrinkwrap", () => {
   it("pins the client only when npm serves the files the tests ran on", () => {
     const entry = { version: "0.1.0", license: "MIT" };
     const base = { spec: "taoswap@0.1.0", tarball: "https://registry.npmjs.org/taoswap/-/taoswap-0.1.0.tgz", integrity: "sha512-a" };
-    const fail = () => assert.fail("the files are compared only when the integrities differ");
-    assert.equal(pinClient(entry, { ...base, localIntegrity: "sha512-a", sameFiles: fail }).integrity, "sha512-a");
-    assert.equal(pinClient(entry, { ...base, localIntegrity: "sha512-b", sameFiles: () => true }).resolved, base.tarball);
-    assert.throws(() => pinClient(entry, { ...base, localIntegrity: "sha512-b", sameFiles: () => false }), /differs from packages\/client/);
-    assert.throws(() => pinClient(entry, { ...base, tarball: undefined, localIntegrity: "sha512-a", sameFiles: fail }), /not on npm yet/);
+    const fail = () => assert.fail("the archive is downloaded only when the integrities differ");
+    const serves = (integrity, sameFiles) => () => ({ integrity, sameFiles });
+    assert.equal(pinClient(entry, { ...base, localIntegrity: "sha512-a", published: fail }).integrity, "sha512-a");
+    const other = { ...base, localIntegrity: "sha512-b" };
+    assert.equal(pinClient(entry, { ...other, published: serves("sha512-a", true) }).resolved, base.tarball);
+    assert.throws(() => pinClient(entry, { ...other, published: serves("sha512-a", false) }), /differs from packages\/client/);
+    assert.throws(() => pinClient(entry, { ...base, tarball: undefined, localIntegrity: "sha512-a", published: fail }), /not on npm yet/);
+  });
+
+  it("pins only the archive it compared, from the registry's own address and by its sha512", () => {
+    const entry = { version: "0.1.0", license: "MIT" };
+    const tarball = "https://registry.npmjs.org/taoswap/-/taoswap-0.1.0.tgz";
+    const base = { spec: "taoswap@0.1.0", tarball, integrity: "sha512-a", localIntegrity: "sha512-b" };
+    const published = () => ({ integrity: "sha512-c", sameFiles: true });
+    assert.throws(() => pinClient(entry, { ...base, published }), /npm announces sha512-a and serves sha512-c/);
+    const same = { ...base, localIntegrity: "sha512-a", published };
+    assert.throws(
+      () => pinClient(entry, { ...same, tarball: "https://example.com/taoswap-0.1.0.tgz" }),
+      /resolves to https:\/\/example\.com/,
+    );
+    assert.throws(() => pinClient(entry, { ...same, integrity: "sha1-a", localIntegrity: "sha1-a" }), /no sha512 integrity/);
   });
 
   it("compares two client tarballs by their files, not their bytes", () => {

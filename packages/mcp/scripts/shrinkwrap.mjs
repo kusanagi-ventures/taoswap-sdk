@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { npmLockProblems } from "../../../scripts/check-lockfiles.mjs";
 
 const FIELDS = [
   "version",
@@ -58,13 +59,23 @@ export function build(lock, pkg, client) {
   return { name: pkg.name, version: pkg.version, lockfileVersion: 3, requires: true, packages: sorted };
 }
 
-/** The client entry pinned to its registry tarball, or an error when npm serves other files than the ones the tests ran on. */
-export function pinClient(entry, { spec, tarball, integrity, localIntegrity, sameFiles }) {
+/**
+ * The client entry pinned to its registry tarball, or an error when npm serves other files than the ones the tests ran on.
+ * `published` downloads that tarball, and gives its integrity and whether it holds the same files.
+ */
+export function pinClient(entry, { spec, tarball, integrity, localIntegrity, published }) {
   if (!tarball || !integrity) throw new Error(`${spec} is not on npm yet: release the client first`);
-  if (integrity !== localIntegrity && !sameFiles()) {
-    throw new Error(`${spec} on npm differs from packages/client, which the MCP tests ran on: release the client from this commit first`);
+  if (integrity !== localIntegrity) {
+    const served = published();
+    if (served.integrity !== integrity) throw new Error(`${spec}: npm announces ${integrity} and serves ${served.integrity}: pin neither`);
+    if (!served.sameFiles)
+      throw new Error(`${spec} on npm differs from packages/client, which the MCP tests ran on: release the client from this commit first`);
   }
-  return { ...entry, resolved: tarball, integrity };
+  const pinned = { ...entry, resolved: tarball, integrity };
+  const key = `node_modules/${spec.slice(0, spec.lastIndexOf("@"))}`;
+  const problems = npmLockProblems("packages/mcp/npm-shrinkwrap.json", { packages: { [key]: pinned } });
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  return pinned;
 }
 
 function files(folder) {
@@ -136,11 +147,11 @@ if (existsSync(process.argv[1] ?? "") && import.meta.url === pathToFileURL(realp
           tarball: dist["dist.tarball"],
           integrity: dist["dist.integrity"],
           localIntegrity: local.integrity,
-          sameFiles: () => {
+          published: () => {
             // npm names both tarballs taoswap-<version>.tgz: in one folder, the published one would replace the local one.
             mkdirSync(join(work, "published"));
-            const [published] = npm("pack", spec, "--pack-destination", join(work, "published"), "--json", fresh);
-            return sameTarballFiles(work, local.filename, join("published", published.filename));
+            const [served] = npm("pack", spec, "--pack-destination", join(work, "published"), "--json", fresh);
+            return { integrity: served.integrity, sameFiles: sameTarballFiles(work, local.filename, join("published", served.filename)) };
           },
         });
       } finally {
