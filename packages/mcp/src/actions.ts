@@ -1,7 +1,7 @@
 import { limitOrderLink, tradeLink, transferLink, walletCreationLink } from "taoswap";
 import { z } from "zod";
 import { callLine, DEFAULT_TOLERANCE_PERCENT, type TradeCall, tradeCall } from "./call.ts";
-import { type ComputedTool, type Reads, Refused, refusingMissingSubnet, round, SUBNET_QUERY } from "./computed.ts";
+import { type ComputedTool, ensureAbout, type Reads, Refused, refusingMissingSubnet, round, SUBNET_QUERY } from "./computed.ts";
 import {
   buysAboveMarket,
   DEFAULT_FEE_RATE,
@@ -34,6 +34,7 @@ export interface Prepared {
 /** Marks the links this server hands out, so the app can count the visits they bring. */
 export const UTM = { source: "taoswap-mcp", medium: "mcp" };
 const VALIDATOR_QUERY = { page_size: 500 };
+const VALIDATOR_PAGES = 4;
 const NO_LINK = " No link was prepared.";
 const APP_SHOWS = "The app shows the live quote, slippage and fees before the user signs.";
 const OPEN = "Link for the user to open, review and sign in their own wallet";
@@ -89,6 +90,7 @@ async function readSubnet(
   const url = client.url(`/v2/subnets/${netuid}/`, SUBNET_QUERY);
   const read = () => client.get("/v2/subnets/{netuid}/", { path: { netuid }, query: SUBNET_QUERY, signal });
   const row = await refusingMissingSubnet(netuid, url, read, NO_LINK);
+  ensureAbout(netuid, row.id, url, NO_LINK);
   const figures = [row.price, row.root_in_pool, row.alpha_in_pool].map((n) =>
     typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined,
   );
@@ -100,9 +102,13 @@ async function readSubnet(
 async function validates({ client, signal }: Reads, netuid: number, hotkey: string): Promise<{ listed: boolean; url: string }> {
   const url = client.url(`/v2/subnets/${netuid}/validators/`, VALIDATOR_QUERY);
   const read = async () => {
-    const init = { path: { netuid }, query: VALIDATOR_QUERY, signal };
-    const rows = client.paginate("/v2/subnets/{netuid}/validators/", init, { maxPages: 4 });
-    for await (const row of rows) if (row.hotkey === hotkey) return true;
+    for (let page = 1; page <= VALIDATOR_PAGES; page++) {
+      const query = { ...VALIDATOR_QUERY, ...(page > 1 ? { page } : {}) };
+      const answer = await client.get("/v2/subnets/{netuid}/validators/", { path: { netuid }, query, signal });
+      ensureAbout(netuid, answer.netuid, url, NO_LINK);
+      if (answer.results.some((row) => row.hotkey === hotkey)) return true;
+      if (!answer.pagination.has_next) return false;
+    }
     return false;
   };
   const listed = await refusingMissingSubnet(netuid, url, read, NO_LINK);

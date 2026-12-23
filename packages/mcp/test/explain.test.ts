@@ -36,8 +36,8 @@ describe("the glossary copy", () => {
 
 describe("explain_metric", () => {
   /** The question put to a server whose subnets all answer `row`. */
-  const ask = async (args: Record<string, unknown>, row: object = { netuid: 64, moving_price: 0.052742 }, maxChars?: number) => {
-    const session = await mockServer(() => json(row), maxChars);
+  const ask = async (args: Record<string, unknown>, row: object = { moving_price: 0.052742 }, maxChars?: number) => {
+    const session = await mockServer(() => json({ id: 64, ...row }), maxChars);
     const result = await session.call("explain_metric", args);
     await session.close();
     const answer = result.structuredContent as
@@ -187,11 +187,14 @@ describe("explain_metric", () => {
     const session = await mockServer((request) => {
       const [block = "", ...rest] = asked.split(".");
       const omitted = new URL(request.url).searchParams.get("omit")?.split(",") ?? [];
-      return json(omitted.includes(block) ? {} : { [block]: rest.reduceRight<unknown>((inner, key) => ({ [key]: inner }), 7) });
+      return json({
+        id: 7,
+        ...(omitted.includes(block) ? {} : { [block]: rest.reduceRight<unknown>((inner, key) => ({ [key]: inner }), 7) }),
+      });
     });
     for (const path of paths) {
       asked = path;
-      const { fields } = (await session.call("explain_metric", { metric: path, netuid: 64 })).structuredContent as {
+      const { fields } = (await session.call("explain_metric", { metric: path, netuid: 7 })).structuredContent as {
         fields: { name: string; value?: unknown }[];
       };
       assert.equal(fields.find((field) => field.name === path)?.value, 7, path);
@@ -357,6 +360,12 @@ describe("explain_metric", () => {
     assert.match(said, /\/v2\/validators\//);
   });
 
+  it("gives no value from an answer about another subnet", async () => {
+    const { result, said } = await ask({ metric: "FDV", netuid: 64 }, { id: 18, fdv: 3 });
+    assert.equal(result.isError, true, said);
+    assert.match(said, /^GET \S+\/v2\/subnets\/64\/\S* answered about subnet 18, not subnet 64: nothing is read from it\.$/);
+  });
+
   it("refuses a subnet that does not exist", async () => {
     const session = await mockServer(() => json({ detail: "Not found." }, 404));
     const result = await session.call("explain_metric", { metric: "FDV", netuid: 999 });
@@ -452,16 +461,20 @@ describe("explain_price_move", () => {
     pages?: object[][];
     candles?: object[];
     registered?: string | null;
+    /** The subnet that an answer is about, by its path: the one asked unless told otherwise. */
+    about?: Record<string, number>;
   }
-  const serve = ({ pages = [TRADES], candles = CANDLES, registered = "2025-02-13T18:00:00Z" }: Api = {}, maxChars?: number) => {
+  const serve = ({ pages = [TRADES], candles = CANDLES, registered = "2025-02-13T18:00:00Z", about = {} }: Api = {}, maxChars?: number) => {
     let page = 0;
     return mockServer((request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === "/subnet-price-history/") return json({ netuid: 64, resolution: "60", count: candles.length, results: candles });
-      if (pathname === "/v2/subnets/64/") return json({ id: 64, registered_at: registered });
+      const { pathname, searchParams } = new URL(request.url);
+      const netuid = about[pathname] ?? 64;
+      const resolution = searchParams.get("resolution");
+      if (pathname === "/subnet-price-history/") return json({ netuid, resolution, count: candles.length, results: candles });
+      if (pathname === "/v2/subnets/64/") return json({ id: netuid, registered_at: registered });
       assert.equal(pathname, "/trades/");
       const results = pages[page++] ?? [];
-      return json({ results, pagination: { next_before: pages[page] ? `9-${page}` : null } });
+      return json({ results, pagination: { next_before: pages[page] ? `9-${page}` : null }, filters: { netuid } });
     }, maxChars);
   };
   type Session = Awaited<ReturnType<typeof serve>>;
@@ -637,6 +650,15 @@ describe("explain_price_move", () => {
     assert.ok(said.length <= MIN_MAX_CHARS, `${said.length} characters`);
     assert.match(said, /14 trades of 80 TAO or more[\s\S]*\nThe largest:\n/);
     assert.equal(answer.large_trades.count, 14);
+  });
+
+  it("explains nothing from candles, a row or trades about another subnet", async () => {
+    for (const path of ["/subnet-price-history/", "/v2/subnets/64/", "/trades/"]) {
+      const { result, said } = await explain({ about: { [path]: 18 } });
+      assert.equal(result.isError, true, `${path}: ${said}`);
+      assert.match(said, /^GET \S+ answered about subnet 18, not subnet 64: nothing is read from it\.$/, path);
+      assert.ok(said.includes(path), said);
+    }
   });
 
   it("refuses a window it cannot read, without a request", async () => {

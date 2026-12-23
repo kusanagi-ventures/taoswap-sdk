@@ -132,7 +132,11 @@ export const prepareIndicator: ComputedTool = {
     const { netuid, formula: source, resolution = "240" } = args as { netuid: number; formula: string; resolution?: Resolution };
     const formula = read(source);
     const width = WIDTHS[resolution].name;
-    const { url: candlesUrl, candles, registered } = await readCandles(context, { netuid, resolution, limit: TEST_CANDLES });
+    const {
+      url: candlesUrl,
+      candles,
+      registered,
+    } = await readCandles(context, { netuid, resolution, limit: TEST_CANDLES }, " No link was prepared.");
     const cut = registered === undefined ? [] : [cutAt(netuid, registered)];
     // The last candle may still be open: the one before it is the last whole one.
     const last = candles.at(-2);
