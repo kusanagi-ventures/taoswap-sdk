@@ -15,7 +15,7 @@ import {
   variantsOf,
 } from "../src/metadata.ts";
 import { confirmCall, encodeCall, PINS, RuntimeMismatch, type TradeCall, throughStakingProxy, verifyPins } from "../src/pins.ts";
-import { Rpc } from "../src/rpc.ts";
+import { Rpc, said } from "../src/rpc.ts";
 import { compact, concat, Reader, u8 } from "../src/scale.ts";
 import { blockHash, event, FakeNode, fixtureBlocks, metadata, metadataAnswer, OTHER, VALIDATOR } from "./helpers.ts";
 
@@ -44,6 +44,7 @@ describe("runtime metadata", () => {
         "CheckShieldedTxValidity",
         "SubtensorTransactionExtension",
         "DrandPriority",
+        "CheckPqBinding",
         "CheckMetadataHash",
       ],
     );
@@ -433,9 +434,7 @@ describe("pins", () => {
 });
 
 describe("a block's events", () => {
-  it("read every transaction of a mainnet block as polkadot.js does", async () => {
-    const [block] = fixtureBlocks;
-    assert.ok(block && block.outcomes.length > 3);
+  it("read every transaction of two mainnet blocks as polkadot.js does, a failed call and a proxy's failed inner call included", async () => {
     const node = new FakeNode();
     const chain = new Chain(
       "finney",
@@ -443,7 +442,8 @@ describe("a block's events", () => {
         spacingMs: 0,
         fetch: async (url, init) => {
           const { id, method, params } = JSON.parse(init.body) as { id: number; method: string; params: unknown[] };
-          if (method === "state_getStorage" && params[1] === block.hash)
+          const block = method === "state_getStorage" ? fixtureBlocks.find((each) => each.hash === params[1]) : undefined;
+          if (block)
             return new Response(JSON.stringify({ jsonrpc: "2.0", id, result: block.events }), {
               headers: { "content-type": "application/json" },
             });
@@ -452,21 +452,29 @@ describe("a block's events", () => {
       }),
     );
     let staked = 0;
-    for (const expected of block.outcomes) {
-      const outcome = await chain.outcome({ block: block.number, blockHash: block.hash, index: expected.index });
-      assert.equal(outcome.success, expected.success, `transaction ${expected.index}`);
-      assert.ok(outcome.success);
-      assert.deepEqual(
-        outcome.events.map((e) => ({ ...e, tao: e.tao.toString(), alpha: e.alpha.toString() })),
-        expected.events,
+    const failures: string[] = [];
+    for (const block of fixtureBlocks) {
+      for (const expected of block.outcomes) {
+        const outcome = await chain.outcome({ block: block.number, blockHash: block.hash, index: expected.index });
+        if (!outcome.success) {
+          assert.equal(outcome.error, said(expected.error ?? ""), `transaction ${expected.index}`);
+          failures.push(outcome.error);
+          continue;
+        }
+        assert.ok(expected.success, `transaction ${expected.index}`);
+        assert.deepEqual(
+          outcome.events.map((e) => ({ ...e, tao: e.tao.toString(), alpha: e.alpha.toString() })),
+          expected.events,
+        );
+        staked += outcome.events.length;
+      }
+      await assert.rejects(
+        chain.outcome({ block: block.number, blockHash: block.hash, index: 250 }),
+        /do not say whether the transaction succeeded/,
       );
-      staked += outcome.events.length;
     }
-    assert.ok(staked >= 2, "the block holds a StakeAdded and a StakeRemoved");
-    await assert.rejects(
-      chain.outcome({ block: block.number, blockHash: block.hash, index: 250 }),
-      /do not say whether the transaction succeeded/,
-    );
+    assert.ok(staked >= 4, "the blocks hold stakes added and removed");
+    assert.equal(failures.length, 2, "one call failed, and one failed inside a proxy call that succeeded");
   });
 
   it("read a failed call's error by name, and a proxy's inner failure under an outer success", async () => {

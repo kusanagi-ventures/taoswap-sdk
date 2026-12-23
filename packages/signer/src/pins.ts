@@ -69,7 +69,7 @@ const HASH_DISABLED = { name: "Disabled", index: 0 } as const;
  * The runtime's transaction version, which its maintainers raise when a call's index or arguments change. It is part of every
  * signature, so a runtime that raised it refuses what this package signs, whatever a node says of that runtime.
  */
-export const TRANSACTION_VERSION = 2;
+export const TRANSACTION_VERSION = 3;
 
 /**
  * The transaction extensions that add bytes, in the runtime's order: to the transaction (`extra`) and to the signed payload alone

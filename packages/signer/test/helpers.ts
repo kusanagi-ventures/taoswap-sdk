@@ -8,10 +8,10 @@ import { type Metadata, parseMetadata } from "../src/metadata.ts";
 import { type Fetch, Rpc } from "../src/rpc.ts";
 import { bool, compact, concat, fromHex, toHex, u8, u16, u32, u64 } from "../src/scale.ts";
 
-/** Mainnet's `Metadata_metadata_at_version(15)` answer at spec 498, as the node served it. */
+/** Mainnet's `Metadata_metadata_at_version(15)` answer at spec 602, as the node served it. */
 export const metadataAnswer = Uint8Array.from(gunzipSync(readFileSync(new URL("./fixtures/metadata-v15.bin.gz", import.meta.url))));
 export const metadata: Metadata = parseMetadata(metadataAnswer);
-export const SPEC_VERSION = 498;
+export const SPEC_VERSION = 602;
 
 /** A mainnet block's events, with polkadot.js's reading of each transaction's outcome. */
 export interface FixtureBlock {
@@ -101,7 +101,7 @@ export class FakeNode {
   readonly calls: { method: string; params: unknown[] }[] = [];
   genesis: string = NETWORKS.finney.genesisHash;
   specVersion = SPEC_VERSION;
-  transactionVersion = 2;
+  transactionVersion = 3;
   codeHash = `0x${"c0de".repeat(16)}`;
   /** The metadata answer, for a test to serve another runtime's. */
   metadataAnswer: Uint8Array = metadataAnswer;

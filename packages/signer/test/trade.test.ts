@@ -45,8 +45,8 @@ function signedCall(transaction: string, address: string, nonce = 5): string {
   const { signer, signature, rest } = takeApart(transaction);
   assert.deepEqual(signer, decodeAddress(address), "signed by the wallet");
   const context = {
-    specVersion: 498,
-    transactionVersion: 2,
+    specVersion: 602,
+    transactionVersion: 3,
     genesisHash: fromHex(NETWORKS.finney.genesisHash),
     birth: { number: 1000, hash: fromHex(blockHash(1000)) },
     nonce,

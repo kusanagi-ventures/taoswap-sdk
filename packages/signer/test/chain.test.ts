@@ -156,7 +156,7 @@ describe("the chain", () => {
     const node = new FakeNode();
     const chain = node.chain();
     const first = await chain.runtime();
-    assert.equal(first.specVersion, 498);
+    assert.equal(first.specVersion, 602);
     await chain.runtime();
     await chain.price(64, at);
     assert.deepEqual([node.metadataRequests, node.count("state_getRuntimeVersion"), node.count("chain_getBlockHash")], [1, 1, 1]);
@@ -188,23 +188,23 @@ describe("the chain", () => {
     const node = new FakeNode();
     const chain = node.chain();
     await chain.runtime();
-    node.specVersion = 499;
+    node.specVersion = 603;
     node.metadataAnswer = metadataAnswer.subarray(0, 5000);
     chain.forgetRuntime();
     await assert.rejects(chain.runtime(), RangeError);
     await assert.rejects(chain.runtime(), RangeError, "the runtime before it is not served in its place");
     await assert.rejects(chain.price(64, at), RangeError);
     node.metadataAnswer = metadataAnswer;
-    assert.equal((await chain.runtime()).specVersion, 499);
+    assert.equal((await chain.runtime()).specVersion, 603);
 
-    node.transactionVersion = 3;
+    node.transactionVersion = 4;
     chain.forgetRuntime();
     await assert.rejects(
       chain.runtime(),
-      (caught) => caught instanceof RuntimeMismatch && /the transaction version is 3, pinned as 2/.test(caught.message),
+      (caught) => caught instanceof RuntimeMismatch && /the transaction version is 4, pinned as 3/.test(caught.message),
     );
     await assert.rejects(chain.runtime(), RuntimeMismatch);
-    node.transactionVersion = 2;
+    node.transactionVersion = 3;
     node.codeHash = "0x00";
     await assert.rejects(chain.runtime(), /node\.test gave no readable runtime version: nothing is signed without one/);
   });
