@@ -335,10 +335,19 @@ describe("MCP server", () => {
         ["call_api", { path: "/v2/extrinsics/", params: { target: wrong } }],
         ["call_api", { path: "/v1/gamma/", params: { service: wrong } }],
         ["call_api", { path: "/v1/lending/positions/", params: { holder: wrong } }],
+        ["call_api", { path: "/v1/multisig-operations/", params: { member: wrong } }],
+        ["call_api", { path: "/v1/multisig-operations/", params: { multisig: wrong } }],
+        ["call_api", { path: `/v1/multisigs/${encodeURIComponent(wrong)}/` }],
+        ["call_api", { path: "/swaps/bridge/", params: { evm_address: wrong } }],
+        ["call_api", { path: `https://elsewhere.test/${encodeURIComponent(wrong)}/` }],
+        ["list_api_operations", { path: `/v2/nowhere/${encodeURIComponent(wrong)}/` }],
+        ["fetch", { id: `account:${wrong}` }],
+        ["fetch", { id: `validator:${wrong}` }],
+        ["fetch", { id: wrong }],
       ] as const) {
         const result = await session.call(tool, args);
         assert.equal(result.isError, true, `${tool} ${JSON.stringify(args)}: ${textOf(result)}`);
-        assert.ok(!textOf(result).includes(wrong), textOf(result));
+        assert.ok(!textOf(result).replaceAll("%20", " ").includes(wrong), textOf(result));
       }
     assert.equal(session.requests.length, 0);
     assert.match(
@@ -349,6 +358,21 @@ describe("MCP server", () => {
       textOf(await session.call("call_api", { path: `/v2/validators/${typo}/` })),
       /^hotkey must be a Bittensor SS58 address, and this one fails its checksum: a character is wrong\. No request was sent\.$/,
     );
+    assert.match(
+      textOf(await session.call("fetch", { id: `account:${typo}` })),
+      /^The address must be a Bittensor SS58 address, and this one fails its checksum: a character is wrong\. Ids come from search/,
+    );
+    await session.close();
+  });
+
+  it("asks for a multisig by an address of any network", async () => {
+    const session = await mockServer(() => json({ results: [] }));
+    // One account on Polkadot (prefix 0), and on a network whose prefix takes two bytes (2007).
+    for (const member of ["15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5", "tsYiidXGXmwsjaTrJpA6Z9YuqRipRjVqMrkikExNnpsVoa9cL"]) {
+      const result = await session.call("call_api", { path: "/v1/multisig-operations/", params: { member } });
+      assert.notEqual(result.isError, true, textOf(result));
+    }
+    assert.equal(session.requests.length, 2);
     await session.close();
   });
 
