@@ -22,10 +22,13 @@ export interface TradeEstimate {
 
 export type LimitOrderType = "LimitBuy" | "TakeProfit" | "StopLoss";
 
+/** How far from the market, as a share of it, taoswap.org's limit page still counts a limit as at the market. */
+const AT_MARKET = 0.0005;
+
 export interface LimitEstimate {
   orderType: LimitOrderType;
   distancePercent: number;
-  /** Whether the price already meets the limit, so the order would execute at once. */
+  /** Whether the price already meets the limit, so that the order can fill as soon as it is signed. */
   triggersNow: boolean;
   /** At the limit price, before the pool's fee and price impact; undefined for a whole position. */
   receiveAtLimit: number | undefined;
@@ -100,11 +103,14 @@ export function priceMovePercent(
   return undefined;
 }
 
-/** A limit order's type and distance from the market, typed as taoswap-web's orderTypeForSide does, on prices scaled by 1e9. */
+/** Whether a buy's limit sits above the market: the limit page signs none there, since the order would fill as a market buy. */
+export const buysAboveMarket = (limitPrice: number, currentPrice: number): boolean => limitPrice > currentPrice * (1 + AT_MARKET);
+
+/** A limit order's type and distance from the market, by the limit page's own rule, on prices scaled by 1e9. */
 export function estimateLimit(side: "buy" | "sell", limitPrice: number, currentPrice: number, amount: number | undefined): LimitEstimate {
   const limit = Math.round(limitPrice * 1e9);
   const current = Math.round(currentPrice * 1e9);
-  const orderType: LimitOrderType = side === "buy" ? "LimitBuy" : limit >= current ? "TakeProfit" : "StopLoss";
+  const orderType: LimitOrderType = side === "buy" ? "LimitBuy" : limit >= current * (1 - AT_MARKET) ? "TakeProfit" : "StopLoss";
   return {
     orderType,
     distancePercent: ((limitPrice - currentPrice) / currentPrice) * 100,
