@@ -4,8 +4,10 @@
 export const HOUSE_HOTKEY = "5CszMVts9ueMUSKdAwLFSLT7u4oyxN7fUBpo8Z3ETw1ggMUV";
 export const DEFAULT_TOLERANCE_PERCENT = 1;
 const U64_MAX = 0xffff_ffff_ffff_ffffn;
+/** One TAO for one, times 1e9: the rate of root, and the highest limit it takes. */
+const ROOT_PRICE = "1000000000";
 
-export type CallMethod = "add_stake" | "add_stake_limit" | "remove_stake" | "remove_stake_limit" | "swap_stake_limit";
+export type CallMethod = "add_stake" | "add_stake_limit" | "remove_stake_limit" | "swap_stake_limit";
 
 /** A SubtensorModule call by the names its runtime metadata gives it: u64 amounts in rao as decimal text, prices in rao per alpha. */
 export interface UnsignedCall {
@@ -29,7 +31,7 @@ export interface TradeCallInput {
 export type TradeCall =
   | {
       call: UnsignedCall;
-      /** What limit_price bounds, in TAO per alpha, or alpha received per alpha sold on a swap; undefined for a call without a limit. */
+      /** What limit_price bounds, in TAO per alpha, or alpha received per alpha sold on a swap; undefined on root, which has no price. */
       referencePrice: number | undefined;
       /** Whether the call stakes with HOUSE_HOTKEY because the user named no validator. */
       houseHotkey: boolean;
@@ -69,7 +71,8 @@ export function priceToRao(price: number, rounding: "floor" | "ceil"): bigint {
 /**
  * The call a trade signs: a price-limited call that fails rather than fill past the limit, allow_partial off. The limit sits
  * `tolerancePercent` from the API's last price, so it bounds the trade's own price impact and the market's move together, where
- * taoswap.org puts its slippage on top of that impact, to bound the move alone. Free TAO and root trade one for one, without a limit.
+ * taoswap.org puts its slippage on top of that impact, to bound the move alone. Root trades one for one: a stake there carries no limit,
+ * and an unstake carries that rate, since remove_stake sells the whole position where it holds less than the amount.
  */
 export function tradeCall(input: TradeCallInput): TradeCall {
   const { sell, buy, hotkey, prices } = input;
@@ -113,7 +116,15 @@ export function tradeCall(input: TradeCallInput): TradeCall {
   if (typeof sell === "number" && buy === "tao") {
     const unstaked = { hotkey, netuid: sell, amount_unstaked: amount };
     if (sell === 0)
-      return { call: { pallet: "SubtensorModule", method: "remove_stake", args: unstaked }, referencePrice: undefined, houseHotkey: false };
+      return {
+        call: {
+          pallet: "SubtensorModule",
+          method: "remove_stake_limit",
+          args: { ...unstaked, limit_price: ROOT_PRICE, allow_partial: false },
+        },
+        referencePrice: undefined,
+        houseHotkey: false,
+      };
     const price = prices.get(sell);
     if (price === undefined) return { call: undefined, reason: noPrice(sell) };
     const limit = priceToRao(price * (1 - tolerance), "floor");

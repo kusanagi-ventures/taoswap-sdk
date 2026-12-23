@@ -136,7 +136,9 @@ function counterparty(type: TradeType, hotkey: string | undefined, onBought: str
 /** What a call's amounts and its limit_price hold, as its note says it. */
 function limitSentence(type: TradeType, signable: TradeCall, tolerance: number, sell: "tao" | number, buy: "tao" | number): string {
   if (!signable.call || signable.referencePrice === undefined)
-    return "Amounts are in rao. Free TAO and root trade one for one, so the call carries no price limit.";
+    return type === "stake"
+      ? "Amounts are in rao. Free TAO and root trade one for one, so the call carries no price limit."
+      : "Amounts are in rao. Root and free TAO trade one for one, which limit_price only repeats: the call fails when the position holds less than the amount.";
   if (type === "swap")
     return `Amounts are in rao. limit_price is the least alpha of subnet ${buy} received per alpha of subnet ${sell} sold, times 1e9: ${percent(tolerance)} under the ${round(signable.referencePrice)} that the API's last prices give. The call fails rather than fill below it.`;
   return `Amounts are in rao, limit_price in rao per alpha: ${percent(tolerance)} ${type === "stake" ? "above" : "below"} the API's last price of ${signable.referencePrice} TAO per alpha. The call fails rather than fill once the pool's price passes it, the trade's own impact included.`;
@@ -187,7 +189,7 @@ const prepareTrade: ComputedTool = {
     }),
     z.object({
       pallet: z.literal("SubtensorModule"),
-      method: z.enum(["add_stake", "add_stake_limit", "remove_stake", "remove_stake_limit", "swap_stake_limit"]),
+      method: z.enum(["add_stake", "add_stake_limit", "remove_stake_limit", "swap_stake_limit"]),
       args: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
       tolerance_percent: z.number().optional(),
       reference_price: z.number().optional(),

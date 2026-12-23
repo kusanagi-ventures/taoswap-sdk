@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Taoswap } from "taoswap";
 import { actionTools } from "../src/actions.ts";
-import { HOUSE_HOTKEY, priceToRao, toRao, tradeCall } from "../src/call.ts";
+import { HOUSE_HOTKEY, priceToRao, toRao, tradeCall, type UnsignedCall } from "../src/call.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
 import { DEFAULT_FEE_RATE, estimateLimit, estimateTrade } from "../src/estimate.ts";
 import { createServer, INSTRUCTIONS } from "../src/server.ts";
 import { addressProblem } from "../src/ss58.ts";
+import { onChain } from "./chain.ts";
 import { connect, json, manifest, mockServer, schema, type ToolResult, textOf } from "./helpers.ts";
 
 const operations = indexOperations(schema, manifest);
@@ -204,10 +205,7 @@ describe("prepare_trade", () => {
 });
 
 describe("prepare_trade's call", () => {
-  type Call = {
-    pallet: string;
-    method: string;
-    args: Record<string, unknown>;
+  type Call = UnsignedCall & {
     tolerance_percent?: number;
     reference_price?: number;
     reference_price_unit?: string;
@@ -305,7 +303,7 @@ describe("prepare_trade's call", () => {
     await session.close();
   });
 
-  it("signs root one for one without a limit, and no swap with root on one side", async () => {
+  it("stakes on root one for one without a limit, and signs no swap with root on one side", async () => {
     const session = await mockServer(api);
     const stake = callOf(await session.call("prepare_trade", { sell: "tao", buy: 0, amount: 5 }));
     assert.deepEqual(stake && { method: stake.method, args: stake.args }, {
@@ -313,9 +311,6 @@ describe("prepare_trade's call", () => {
       args: { hotkey: HOUSE_HOTKEY, netuid: 0, amount_staked: "5000000000" },
     });
     assert.equal(stake?.tolerance_percent, undefined);
-    const unstake = callOf(await session.call("prepare_trade", { sell: 0, buy: "tao", amount: 5, hotkey: validator }));
-    assert.deepEqual(unstake?.args, { hotkey: validator, netuid: 0, amount_unstaked: "5000000000" });
-    assert.equal(unstake?.method, "remove_stake");
     for (const [sell, buy, link] of [
       [0, 64, "sell=root&buy=64"],
       [64, 0, "sell=64&buy=root"],
@@ -328,6 +323,26 @@ describe("prepare_trade's call", () => {
       );
       assert.ok(structured(swap).url.includes(link), "the link is prepared all the same");
     }
+    await session.close();
+  });
+
+  it("fails a root unstake over the position it sells from, rather than sell all of it", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_trade", { sell: 0, buy: "tao", amount: 10, hotkey: validator });
+    const unstake = callOf(result);
+    assert.ok(unstake);
+    assert.equal(onChain(unstake, toRao("4")), "NotEnoughStakeToWithdraw", "10 TAO asked of a position of 4");
+    assert.equal(onChain(unstake, toRao("10")), toRao("10"));
+    assert.equal(onChain(unstake, toRao("12")), toRao("10"));
+    assert.deepEqual(unstake.args, {
+      hotkey: validator,
+      netuid: 0,
+      amount_unstaked: "10000000000",
+      limit_price: "1000000000",
+      allow_partial: false,
+    });
+    assert.equal(unstake.tolerance_percent, undefined, "root has no price to tolerate");
+    assert.match(textOf(result), /\nAmounts are in rao\. .* fails when the position holds less than the amount/);
     await session.close();
   });
 
