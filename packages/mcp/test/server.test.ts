@@ -331,6 +331,10 @@ describe("MCP server", () => {
         ["call_api", { path: "/portfolio-balance/", params: { account: wrong } }],
         ["call_api", { path: `/portfolio-balance/?accounts=${coldkey},${encodeURIComponent(wrong)}` }],
         ["call_api", { path: `/v2/validators/${encodeURIComponent(wrong)}/` }],
+        ["call_api", { path: "/v2/extrinsics/", params: { signer: wrong } }],
+        ["call_api", { path: "/v2/extrinsics/", params: { target: wrong } }],
+        ["call_api", { path: "/v1/gamma/", params: { service: wrong } }],
+        ["call_api", { path: "/v1/lending/positions/", params: { holder: wrong } }],
       ] as const) {
         const result = await session.call(tool, args);
         assert.equal(result.isError, true, `${tool} ${JSON.stringify(args)}: ${textOf(result)}`);
