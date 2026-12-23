@@ -30,6 +30,7 @@ def main() -> None:
         tao_usd: float | None = None
         tao_usd_read_at = float("-inf")
         previous: float | None = None
+        first_block: int | None = None
         while True:
             try:
                 if time.monotonic() - tao_usd_read_at > TAO_USD_REFRESH_SECONDS:
@@ -40,6 +41,9 @@ def main() -> None:
                 # Network failures and timeouts arrive as TaoswapError too, with the httpx error as __cause__.
                 print(f"read skipped: {error}", flush=True)
             else:
+                if subnet["first_block"] != first_block:
+                    # Another subnet took the number: its price is another token's.
+                    previous, first_block = None, subnet["first_block"]
                 price = subnet["price"]
                 usd = f"${price * tao_usd:,.4f}" if tao_usd else "USD unknown"
                 since = f"since last read {(price / previous - 1) * 100:+.2f}%" if previous else "first read"

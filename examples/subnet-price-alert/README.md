@@ -17,10 +17,12 @@ import { Taoswap, TaoswapError } from "taoswap";
 
 const api = new Taoswap({ userAgent: "subnet-price-alert-example" });
 let baseline;
+let firstBlock;
 for (;;) {
   try {
     const subnet = await api.get("/v2/subnets/{netuid}/", { path: { netuid: 64 }, query: { omit: "neurons,conviction,hyperparameters" } });
-    baseline ??= subnet.price;
+    // Another subnet can take the number: its price is another token's.
+    if (subnet.first_block !== firstBlock) [baseline, firstBlock] = [subnet.price, subnet.first_block];
     const move = (subnet.price / baseline - 1) * 100;
     if (Math.abs(move) >= 5) {
       await notify(
@@ -36,10 +38,10 @@ for (;;) {
 }
 ```
 
-`alert.mjs` adds the arguments and `notify()`, which posts to Discord or Telegram.
+`notify()` is yours to write: let it throw when nothing was delivered, so that the next read tells the whole move. `alert.mjs` adds the arguments and posts to Discord and Telegram, keeping for each the price of the last alert it took.
 
 ## What it calls
 
-- `GET https://api.taoswap.org/v2/subnets/64/?omit=neurons,conviction,hyperparameters` on every read: `price` is in TAO per alpha.
+- `GET https://api.taoswap.org/v2/subnets/64/?omit=neurons,conviction,hyperparameters` on every read: `price` is in TAO per alpha, and `first_block` changes when another subnet takes the netuid.
 
 No API key. The `taoswap` client paces requests and waits out a `429`. Keep the webhook URL and the bot token out of the code: they are secrets.
