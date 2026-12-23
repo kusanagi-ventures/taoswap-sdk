@@ -497,8 +497,8 @@ function registerCallApi(registry: Registry): void {
   );
 }
 
-/** Parameters that name an account by its address, in the path or in the query. */
-const ACCOUNTS = new Set(["account", "accounts", "coldkey", "hotkey", "signer", "validator"]);
+/** Parameters that name an account by its address, in the path or in the query. The API checks itself those that take any SS58 prefix. */
+const ACCOUNTS = new Set(["account", "accounts", "coldkey", "holder", "hotkey", "service", "signer", "target", "validator"]);
 
 /** What is wrong with an address given to an operation, checked here as the named tools check theirs. */
 function wrongAccount({ path: template, pattern }: ApiOperation, path: string, query: Record<string, unknown>): string | undefined {
