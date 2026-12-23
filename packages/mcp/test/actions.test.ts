@@ -356,6 +356,25 @@ describe("prepare_trade's call", () => {
     await session.close();
   });
 
+  it("prepares nothing from an answer about another subnet than the one asked", async () => {
+    // One path answers with subnet 18's body, the others with their own.
+    const mixed = (path: string) => (request: Request) => {
+      const { origin, pathname } = new URL(request.url);
+      return api(pathname === path ? new Request(origin + path.replace("/64/", "/18/")) : request);
+    };
+    for (const [path, tool, args] of [
+      ["/v2/subnets/64/", "prepare_trade", { sell: "tao", buy: 64, amount: 1 }],
+      ["/v2/subnets/64/validators/", "prepare_trade", { sell: "tao", buy: 64, amount: 1, hotkey: validator }],
+      ["/v2/subnets/64/", "prepare_limit_order", { side: "sell", netuid: 64, amount: 1, price: 0.07 }],
+    ] as const) {
+      const session = await mockServer(mixed(path));
+      const result = await session.call(tool, args);
+      assert.equal(result.isError, true, `${path}: ${textOf(result)}`);
+      assert.match(textOf(result), /^GET \S+\/v2\/subnets\/64\/\S* answered about subnet 18, not subnet 64: .* No link was prepared\.$/);
+      await session.close();
+    }
+  });
+
   it("prepares no stake and no swap under the chain's minimum, and warns of an unstake under it", async () => {
     const session = await mockServer(api);
     const prices = new Map([18, 64].map((netuid) => [netuid, Number(subnets[netuid]?.price)]));

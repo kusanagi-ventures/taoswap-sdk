@@ -85,6 +85,13 @@ export async function refusingMissingSubnet<T>(netuid: number, url: string, read
   }
 }
 
+/** Stops at an answer that is not about the subnet asked, whose figures would pass for that subnet's; it ends on `consequence`. */
+export function ensureAbout(netuid: number, answered: unknown, url: string, consequence = ""): void {
+  if (answered === netuid) return;
+  const about = typeof answered === "number" ? `subnet ${answered}` : "no subnet it names";
+  throw new Refused(`GET ${url} answered about ${about}, not subnet ${netuid}: nothing is read from it.${consequence}`);
+}
+
 export interface Candle extends Bar {
   /** Its start, in UNIX seconds. */
   time: number;
@@ -97,17 +104,25 @@ export interface Candle extends Bar {
 export async function readCandles(
   { client, signal }: Reads,
   query: { netuid: number; resolution: Resolution; limit: number; from?: string; to?: string },
+  consequence = "",
 ): Promise<{ url: string; candles: Candle[]; registered: number | undefined }> {
-  const { netuid } = query;
+  const { netuid, resolution } = query;
+  const url = client.url("/subnet-price-history/", query);
   const subnet = client.url(`/v2/subnets/${netuid}/`, SUBNET_QUERY);
   const [answer, row] = await Promise.all([
     client.get("/subnet-price-history/", { query, signal }),
     refusingMissingSubnet(netuid, subnet, () => client.get("/v2/subnets/{netuid}/", { path: { netuid }, query: SUBNET_QUERY, signal })),
   ]);
+  ensureAbout(netuid, row.id, subnet, consequence);
+  ensureAbout(netuid, answer.netuid, url, consequence);
+  if (answer.resolution !== resolution)
+    throw new Refused(
+      `GET ${url} answered candles of width ${JSON.stringify(answer.resolution)}, not "${resolution}": nothing is read from them.${consequence}`,
+    );
   const since = row.registered_at ? Math.floor(Date.parse(row.registered_at) / 1000) : Number.NEGATIVE_INFINITY;
   const whole = answer.results.filter((candle) => candle.open > 0 && candle.close > 0);
   const candles = whole.filter((candle) => candle.time >= since);
-  return { url: client.url("/subnet-price-history/", query), candles, registered: candles.length < whole.length ? since : undefined };
+  return { url, candles, registered: candles.length < whole.length ? since : undefined };
 }
 
 /** Why a history starts where it does. */

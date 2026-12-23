@@ -31,10 +31,10 @@ const closes = (...values: number[]): Candle[] =>
 const candlesOf =
   (rows: Candle[], registered = "2025-02-13T18:00:00Z") =>
   (request: Request) => {
-    const { pathname } = new URL(request.url);
-    if (/^\/v2\/subnets\/\d+\/$/.test(pathname)) return json({ id: 64, registered_at: registered });
-    assert.equal(pathname, "/subnet-price-history/");
-    return json({ netuid: 64, resolution: "240", count: rows.length, results: rows });
+    const { pathname, searchParams } = new URL(request.url);
+    const [, netuid = searchParams.get("netuid")] = /^\/v2\/subnets\/(\d+)\/$/.exec(pathname) ?? [];
+    if (pathname !== "/subnet-price-history/") return json({ id: Number(netuid), registered_at: registered });
+    return json({ netuid: Number(netuid), resolution: searchParams.get("resolution"), count: rows.length, results: rows });
   };
 
 const RULES = "fast = ema(close, 5); slow = ema(close, 12); entry = crossover(fast, slow); exit = crossunder(fast, slow)";
@@ -175,6 +175,24 @@ describe("prepare_indicator", () => {
     assert.equal(test.from, new Date((history[at + 5]?.time ?? 0) * 1000).toISOString());
     assert.match(textOf(result), /Subnet 64 registered on .*: earlier candles are left out/);
     assert.doesNotMatch(textOf(wanted), /registered on/);
+  });
+
+  it("draws on no candle of another subnet or of another width", async () => {
+    for (const [other, why] of [
+      [{ netuid: 18 }, /answered about subnet 18, not subnet 64: nothing is read from it\. No link was prepared\.$/],
+      [{ resolution: "60" }, /answered candles of width "60", not "240": nothing is read from them\. No link was prepared\.$/],
+    ] as const) {
+      const session = await mockServer(async (request) => {
+        const answer = candlesOf(history)(request);
+        return new URL(request.url).pathname === "/subnet-price-history/"
+          ? json({ ...((await answer.json()) as object), ...other })
+          : answer;
+      });
+      const result = await session.call("prepare_indicator", { netuid: 64, formula: RULES });
+      assert.equal(result.isError, true, textOf(result));
+      assert.match(textOf(result), why);
+      await session.close();
+    }
   });
 
   it("refuses a formula whose tidy text no link can carry, before any request", async () => {

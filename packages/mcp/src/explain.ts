@@ -6,6 +6,7 @@ import {
   type ComputedTool,
   cutAt,
   DAY,
+  ensureAbout,
   type Reads,
   Refused,
   readCandles,
@@ -351,6 +352,7 @@ export const explainMetric: ComputedTool = {
       const omit = OPTIONAL.filter((block) => !own.some(({ field }) => field.path.split(".")[0] === block)).join(",");
       url = client.url(`/v2/subnets/${netuid}/`, { omit });
       const answer = await refusingMissingSubnet(netuid, url, () => client.request(`/v2/subnets/${netuid}/`, { omit }, { signal }));
+      ensureAbout(netuid, read(answer.data, ["id"]), url);
       const capped = capChainText(
         pick(
           answer.data,
@@ -477,11 +479,13 @@ async function largeTrades({ client, signal }: Reads, netuid: number, from: numb
     min_value_rao: Math.max(1, Math.ceil(least * 1e9)),
     page_size: TRADES_A_PAGE,
   } as const;
+  const url = client.url("/trades/", query);
   const trades: Trade[] = [];
   let before: string | undefined;
   let oldest = Number.POSITIVE_INFINITY;
   for (let page = 0; page < TRADE_PAGES; page++) {
     const answer = await client.get("/trades/", { query: { ...query, ...(before ? { before } : {}) }, signal });
+    ensureAbout(netuid, answer.filters.netuid, url);
     for (const row of answer.results) {
       if (!row.timestamp) continue;
       const time = Math.floor(Date.parse(row.timestamp) / 1000);
@@ -500,7 +504,7 @@ async function largeTrades({ client, signal }: Reads, netuid: number, from: numb
     if (!before || oldest < from) break;
   }
   const cut = before && oldest >= from ? { cut: { at: oldest, before } } : {};
-  return { url: client.url("/trades/", query), trades: trades.sort((a, b) => b.tao - a.tao), ...cut };
+  return { url, trades: trades.sort((a, b) => b.tao - a.tao), ...cut };
 }
 
 /** Who did what in a trade, with the subnet at its other end. */
