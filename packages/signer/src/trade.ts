@@ -389,9 +389,13 @@ async function plan(
   const limit = floor(ratio);
   const sold = await measure(() => chain.simulateUnstake(sell, amount, at));
   largeEnough("swap", sold.tao, minimum + 1n);
-  const bought = await measure(() => chain.simulateStake(buy, sold.tao, at));
+  // A swap pays the fee of the pool it leaves alone, where a simulated stake pays one too: simulated on what leaves `sold.tao`
+  // once that fee is off, the stake buys what the swap receives.
+  const charged = await measure(() => chain.simulateStake(buy, sold.tao, at));
+  const paid = (sold.tao * sold.tao + charged.tao - 1n) / charged.tao;
+  const bought = await measure(() => chain.simulateStake(buy, paid, at));
   const fromAfter = await priceAfterUnstake(chain, at, sell, amount, from, sold);
-  const toAfter = await priceAfterStake(chain, at, buy, sold.tao, bought);
+  const toAfter = await priceAfterStake(chain, at, buy, paid, bought);
   const after = (fromAfter * RAO) / toAfter;
   return {
     kind: "swap",
