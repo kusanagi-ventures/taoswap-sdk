@@ -127,6 +127,15 @@ export async function readCandles(
   return { url, candles, registered: candles.length < whole.length ? since : undefined };
 }
 
+/** How long after its end a candle can still change, in seconds: the API indexes a block within about a minute. */
+const SETTLES_AFTER = 120;
+
+/** A history without its last candle while that one can still change. A bucket without a price has no candle, so the last can be over. */
+export function wholeCandles(candles: Candle[], resolution: Resolution, now: number): Candle[] {
+  const last = candles.at(-1);
+  return last && last.time + WIDTHS[resolution].seconds + SETTLES_AFTER > now ? candles.slice(0, -1) : candles;
+}
+
 /** Why a history starts where it does. */
 export const cutAt = (netuid: number, registered: number): string =>
   `Subnet ${netuid} registered on ${stamp(registered)}: earlier candles are left out, since they can price another token, that of the subnet which held the number before.`;

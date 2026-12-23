@@ -25,7 +25,7 @@ export interface Backtest {
   holdPercent: number;
   /** The deepest fall from a peak, on closes. */
   worstDropPercent: number;
-  /** The share of the candles spent in a position. */
+  /** The share of the time spent in a position. */
   exposurePercent: number;
   /** The result had its best trade never happened, once two trades or more closed. */
   withoutBestPercent: number | undefined;
@@ -40,10 +40,13 @@ export interface Replay {
 
 const percent = (ratio: number) => (ratio - 1) * 100;
 
-/** One pass, since a shared server answers everyone on one thread. The last candle only fills an order: it may still be open. */
-export function replay(formula: Formula, candles: Candle[], feeRate: number): Replay {
+/**
+ * One pass over whole candles of `width` seconds, since a shared server answers everyone on one thread. The test ends when the last one
+ * does: what that one signals would fill later, and is left out.
+ */
+export function replay(formula: Formula, candles: Candle[], feeRate: number, width: number): Replay {
   const first = candles[formula.settles];
-  const last = candles.at(-2);
+  const last = candles.at(-1);
   const run = formula.start();
   const trades: TestedTrade[] = [];
   let latest: number[] = [];
@@ -53,16 +56,20 @@ export function replay(formula: Formula, candles: Candle[], feeRate: number): Re
   let peak = 1;
   let drop = 0;
   let inside = 0;
-  for (let i = 0; i < candles.length - 1; i++) {
-    const candle = candles[i] as Candle;
-    const next = candles[i + 1] as Candle;
+  let elapsed = 0;
+  for (const [i, candle] of candles.entries()) {
+    const next = candles[i + 1];
     const { values, entry, exit } = run.at(i, candle);
     latest = values;
     if (i < formula.settles) continue;
-    if (held) inside++;
+    // A bucket without a price has no candle: the time runs on to the next one.
+    const lasted = next ? next.time - candle.time : width;
+    elapsed += lasted;
+    if (held) inside += lasted;
     marked = held ? (worth * candle.close) / held.paid : worth;
     peak = Math.max(peak, marked);
     drop = Math.max(drop, 1 - marked / peak);
+    if (!next) break;
     if (entry) held = { time: next.time, price: next.open, paid: next.open / (1 - feeRate) };
     else if (exit && held) {
       const gain = (next.open * (1 - feeRate)) / held.paid;
@@ -73,21 +80,20 @@ export function replay(formula: Formula, candles: Candle[], feeRate: number): Re
   }
   if (!formula.entry || !formula.exit || !first || !last || last.time <= first.time) return { latest, test: undefined };
   const best = trades.length > 1 ? Math.max(...trades.map((trade) => trade.resultPercent)) : undefined;
-  const count = candles.length - 1 - formula.settles;
   const result = held ? (worth * last.close) / held.paid : worth;
   return {
     latest,
     test: {
       from: first.time,
       to: last.time,
-      candles: count,
+      candles: candles.length - formula.settles,
       trades,
       won: trades.filter((trade) => trade.resultPercent > 0).length,
       open: held !== undefined,
       resultPercent: percent(result),
       holdPercent: percent(last.close / first.open),
       worstDropPercent: drop * 100,
-      exposurePercent: (inside / count) * 100,
+      exposurePercent: (inside / elapsed) * 100,
       withoutBestPercent: best === undefined ? undefined : percent(result / (1 + best / 100)),
     },
   };
