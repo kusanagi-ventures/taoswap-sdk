@@ -115,6 +115,20 @@ describe("Pacer", () => {
     assert.deepEqual(started, []);
   });
 
+  it("holds for the whole wait of a 429 that follows a success within a pause, and doubles from there", () => {
+    const pacer = new Pacer(4, 10);
+    // Three requests out together: a 429 that asks for a second, a success, then a 429 that asks for ten.
+    now = 1000;
+    pacer.rateLimited(1000, 60_000);
+    now = 1100;
+    pacer.succeeded();
+    now = 1200;
+    assert.equal(pacer.rateLimited(10_000, 60_000), 10_000);
+    assert.equal(now + pacer.pausedFor, 11_200);
+    now = 11_200;
+    assert.equal(pacer.rateLimited(10_000, 60_000), 20_000, "the second in a row");
+  });
+
   it("passes the place of a request aborted in the meantime to the next one, without running it", async () => {
     const pacer = new Pacer(1000, 1);
     let finish: () => void = () => undefined;

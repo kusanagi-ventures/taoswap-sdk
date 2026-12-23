@@ -64,7 +64,8 @@ export class Pacer {
    * A server wait above `maxMs` is held whole. Answers to requests already in flight during a pause do not lengthen the streak.
    */
   rateLimited(serverMs: number, maxMs: number): number {
-    if (this.pausedFor === 0) this.#streak++;
+    // A success can end the streak within a pause: the next 429 starts one.
+    if (this.pausedFor === 0 || this.#streak === 0) this.#streak++;
     const waitMs = serverMs > maxMs ? serverMs : Math.min(serverMs * 2 ** Math.min(this.#streak - 1, 30), maxMs);
     this.#pausedUntil = Math.max(this.#pausedUntil, clock.now() + waitMs);
     this.#startNext();
