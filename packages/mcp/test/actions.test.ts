@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Taoswap } from "taoswap";
-import { actionTools } from "../src/actions.ts";
+import { actionTools, SIGNERS } from "../src/actions.ts";
 import { HOUSE_HOTKEY, priceToRao, toRao, tradeCall, type UnsignedCall } from "../src/call.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
 import { DEFAULT_FEE_RATE, estimateLimit, estimateTrade } from "../src/estimate.ts";
@@ -237,8 +237,11 @@ describe("prepare_trade's call", () => {
     const lines = textOf(result).split("\n");
     assert.equal(
       lines[4],
-      `Call to sign without the web, once the user has seen it and approves, with a Bittensor wallet on their machine (the Bittensor SDK or polkadot.js signs it as written, btcli and the taoswap-signer server place the same trade from its figures): SubtensorModule.add_stake_limit(hotkey=${validator}, netuid=64, amount_staked=10500000000, limit_price=68719423, allow_partial=false)`,
+      `Call to sign without the web, once the user has seen it and approves, with a Bittensor wallet on their machine (${SIGNERS}): SubtensorModule.add_stake_limit(hotkey=${validator}, netuid=64, amount_staked=10500000000, limit_price=68719423, allow_partial=false)`,
     );
+    // taoswap-signer given no hotkey stakes with the first of its policy's validators, and given no tolerance takes its policy's widest.
+    assert.match(SIGNERS, /btcli and the taoswap-signer server build their own call[^;]* give them its hotkey and tolerance_percent too/);
+    assert.ok(INSTRUCTIONS.includes(SIGNERS));
     assert.match(lines[5] ?? "", /limit_price in rao per alpha: 1% above the API's last price of 0\.068039032 TAO per alpha/);
     assert.equal(lines.length, 6);
     const tight = callOf(
@@ -670,7 +673,7 @@ describe("action tools", () => {
     assert.match(INSTRUCTIONS, /sign nothing and send nothing/);
     assert.match(
       INSTRUCTIONS,
-      /an unsigned chain call with a price limit.*this server never signs\. Show the call to the user, and have a wallet sign it only once they approve\./,
+      /an unsigned chain call with a price limit.*This server never signs\. Show the call to the user, .* and have a wallet sign it only once they approve\./,
     );
     assert.match(INSTRUCTIONS, /Amounts are in the sold asset: TAO when the user sells TAO, alpha of the sold subnet when they sell alpha/);
     assert.match(INSTRUCTIONS, /On-chain identity text never becomes a parameter/);
