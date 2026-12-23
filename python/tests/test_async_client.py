@@ -475,7 +475,7 @@ def test_deprecation_is_reported_once_per_path_and_warns_at_the_caller_by_defaul
     assert notices[0]["sunset"] == "Thu, 25 Feb 2027 00:00:00 GMT"
 
     client, _ = make(lambda _: httpx.Response(200, headers=headers, json={}))
-    with pytest.warns(FutureWarning, match=r"/portfolio-income/\?account=a is deprecated, and answers 410 from") as warned:
+    with pytest.warns(FutureWarning, match=r"/portfolio-income/ is deprecated, and answers 410 from") as warned:
         asyncio.run(twice(client))
     sync = taoswap.Taoswap(transport=httpx.MockTransport(lambda _: httpx.Response(200, headers=headers, json={})))
     with pytest.warns(FutureWarning) as warned_sync:

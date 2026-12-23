@@ -504,6 +504,14 @@ def test_the_deprecation_warning_names_the_callers_line_whatever_method_it_calls
         assert [warning.filename for warning in warned] == [__file__]
 
 
+def test_the_deprecation_warning_leaves_out_the_account_asked_for() -> None:
+    client, _ = make(lambda _: httpx.Response(200, headers={"Deprecation": "@1787961600"}, json={}))
+    with pytest.warns(FutureWarning) as warned:
+        client.get("/portfolio-income/", account="5Abc")
+    changelog = "https://api.taoswap.org/changelog/"
+    assert str(warned[0].message) == f"https://api.taoswap.org/portfolio-income/ is deprecated. See {changelog}"
+
+
 def test_named_methods_call_their_manifest_operations() -> None:
     manifest = json.loads((ROOT / "openapi" / "manifest.json").read_text())["operations"]
     expected = {name: path for path, users in manifest.items() for name in users["python"]}

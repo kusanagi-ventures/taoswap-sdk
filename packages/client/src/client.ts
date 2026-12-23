@@ -396,5 +396,6 @@ function errorText(error: unknown): string {
 
 function warnDeprecation(notice: DeprecationNotice): void {
   const sunset = notice.sunset ? `, and answers 410 from ${notice.sunset}` : "";
-  console.warn(`taoswap: ${notice.url} is deprecated${sunset}. See https://api.taoswap.org/changelog/`);
+  // The query names whose account was asked for, which a log has no use for: a callback gets it whole.
+  console.warn(`taoswap: ${notice.url.split("?")[0]} is deprecated${sunset}. See https://api.taoswap.org/changelog/`);
 }
