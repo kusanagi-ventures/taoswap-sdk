@@ -228,7 +228,7 @@ export function createSignerServer(options: SignerOptions): McpServer {
         openWorldHint: true,
       },
     },
-    async (args) => {
+    async (args, context) => {
       try {
         const result = await executeTrade(deps, {
           sell: args.sell,
@@ -237,6 +237,7 @@ export function createSignerServer(options: SignerOptions): McpServer {
           hotkey: args.hotkey,
           tolerancePercent: args.tolerance_percent,
           dryRun: args.dry_run,
+          signal: context.mcpReq.signal,
         });
         const { trade } = result;
         const what =
