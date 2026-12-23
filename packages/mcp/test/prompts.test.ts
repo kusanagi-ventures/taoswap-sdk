@@ -149,7 +149,7 @@ describe("prompts", () => {
     assert.doesNotMatch(phrase, /abandon/);
     assert.match(await refusal("review_portfolio", { coldkey: " " }), /coldkey: must be a Bittensor SS58 address, and this one is empty/);
     const second = await refusal("compare_validators", { netuid: "64", hotkeys: `${validator},${corrupt(stranger)}` });
-    assert.match(second, /hotkeys: each must be a Bittensor SS58 address, and hotkey 2 fails its checksum/);
+    assert.match(second, /hotkeys: hotkey 2 must be a Bittensor SS58 address, and this one fails its checksum/);
     const many = Array.from({ length: MAX_HOTKEYS + 1 }, (_, n) => `5Key${n}`).join(",");
     assert.match(
       await refusal("compare_validators", { netuid: "64", hotkeys: many }),

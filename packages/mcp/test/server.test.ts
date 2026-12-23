@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
 import { DOCUMENT_OPERATIONS } from "../src/documents.ts";
-import { CLIENT_OPTIONS, computedTools, createServer, ICONS, MIN_MAX_CHARS, VERSION } from "../src/server.ts";
+import { CLIENT_OPTIONS, computedTools, createServer, defaultClient, ICONS, MIN_MAX_CHARS, VERSION } from "../src/server.ts";
 import { curatedTools } from "../src/tools.ts";
 import { example, json, manifest, mockServer, schema, textOf } from "./helpers.ts";
 
@@ -64,6 +64,21 @@ describe("tool catalog", () => {
     assert.equal(server.name, pkg.mcpName);
     assert.deepEqual(server.icons, ICONS, "the registry shows the icons the server announces");
     assert.ok(server.description.length <= 100, `${server.description.length} characters`);
+  });
+
+  it("names a deprecated operation in its log, and not the account it was asked for", async (t) => {
+    const logged = t.mock.method(console, "error", () => {});
+    const headers = { "content-type": "application/json", deprecation: "@1787961600", sunset: "Thu, 25 Feb 2027 00:00:00 GMT" };
+    const client = defaultClient({ fetch: async () => new Response("{}", { headers }) });
+    await client.request("/portfolio-income/", { account: coldkey });
+    assert.deepEqual(
+      logged.mock.calls.map((call) => call.arguments),
+      [
+        [
+          "taoswap-mcp: https://api.taoswap.org/portfolio-income/ is deprecated (sunset Thu, 25 Feb 2027 00:00:00 GMT); update taoswap-mcp.",
+        ],
+      ],
+    );
   });
 
   it("bounds the client's retries so a request to the API ends within a 60-second MCP request timeout", () => {
@@ -293,6 +308,43 @@ describe("MCP server", () => {
     assert.match(textOf(loose), /sort_dir needs sort_by/);
     assert.equal(generic.isError, true);
     assert.equal(session.requests.length, 0);
+    await session.close();
+  });
+
+  it("refuses an address that is none before any request, and never repeats it", async () => {
+    const session = await mockServer(() => json({ results: [] }));
+    const words = "zebra ".repeat(12).trim();
+    const typo = `${coldkey.slice(0, -1)}5`;
+    for (const wrong of [words, "5F4", typo])
+      for (const [tool, args] of [
+        ["get_portfolio", { coldkey: wrong }],
+        ["get_portfolio_pnl", { coldkey: wrong }],
+        ["get_account_ledger", { coldkey: wrong }],
+        ["get_account_transactions", { coldkey: wrong }],
+        ["get_validator", { hotkey: wrong }],
+        ["get_validator_history", { hotkey: wrong }],
+        ["list_trades", { coldkey: wrong }],
+        ["list_trades", { hotkey: wrong }],
+        ["list_trades", { validator: wrong }],
+        ["prepare_trade", { sell: "tao", buy: 64, amount: 1, hotkey: wrong }],
+        ["prepare_transfer", { to: wrong, amount: 1 }],
+        ["call_api", { path: "/portfolio-balance/", params: { account: wrong } }],
+        ["call_api", { path: `/portfolio-balance/?accounts=${coldkey},${encodeURIComponent(wrong)}` }],
+        ["call_api", { path: `/v2/validators/${encodeURIComponent(wrong)}/` }],
+      ] as const) {
+        const result = await session.call(tool, args);
+        assert.equal(result.isError, true, `${tool} ${JSON.stringify(args)}: ${textOf(result)}`);
+        assert.ok(!textOf(result).includes(wrong), textOf(result));
+      }
+    assert.equal(session.requests.length, 0);
+    assert.match(
+      textOf(await session.call("get_portfolio", { coldkey: typo })),
+      /must be a Bittensor SS58 address, and this one fails its checksum: a character is wrong/,
+    );
+    assert.match(
+      textOf(await session.call("call_api", { path: `/v2/validators/${typo}/` })),
+      /^hotkey must be a Bittensor SS58 address, and this one fails its checksum: a character is wrong\. No request was sent\.$/,
+    );
     await session.close();
   });
 

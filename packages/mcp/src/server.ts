@@ -31,6 +31,7 @@ import type { Metrics } from "./metrics.ts";
 import { registerPrompts, type SubnetName } from "./prompts.ts";
 import { error, failure, structured, text } from "./results.ts";
 import { CHAIN_TEXT_MAX, capChainText, fit, ShapeError, type ShapeOptions, shape, UNTRUSTED } from "./shape.ts";
+import { wrongAddress } from "./ss58.ts";
 import { curatedTools, FIELD_LENGTH, FIELDS_LENGTH, type ToolCall } from "./tools.ts";
 
 export const VERSION = "0.5.6";
@@ -131,8 +132,9 @@ export function defaultClient(overrides: TaoswapOptions = {}): Taoswap {
   return new Taoswap({
     userAgent: `taoswap-mcp/${VERSION}`,
     ...CLIENT_OPTIONS,
-    onDeprecation: (notice) =>
-      console.error(`taoswap-mcp: ${notice.url} is deprecated (sunset ${notice.sunset ?? "unknown"}); update taoswap-mcp.`),
+    // The query names whose account was asked for, which a log has no use for.
+    onDeprecation: ({ url, sunset }) =>
+      console.error(`taoswap-mcp: ${url.split("?")[0]} is deprecated (sunset ${sunset ?? "unknown"}); update taoswap-mcp.`),
     ...overrides,
   });
 }
@@ -453,6 +455,8 @@ function registerCallApi(registry: Registry): void {
       const operation = matchOperation(operations, target.path);
       if (!operation) return error(`No GET operation of the schema matches ${target.path}. ${suggest(operations, target.path)}`);
       const query = { ...target.query, ...params };
+      const wrong = wrongAccount(operation, target.path, query);
+      if (wrong) return error(wrong);
       const known = new Set(operation.parameters.map((p) => p.name));
       const unknown = Object.keys(query).filter((name) => !known.has(name));
       const notes = [
@@ -471,6 +475,24 @@ function registerCallApi(registry: Registry): void {
       );
     }),
   );
+}
+
+/** Parameters that name an account by its address, in the path or in the query. */
+const ACCOUNTS = new Set(["account", "accounts", "coldkey", "hotkey", "signer", "validator"]);
+
+/** What is wrong with an address given to an operation, checked here as the named tools check theirs. */
+function wrongAccount({ path: template, pattern }: ApiOperation, path: string, query: Record<string, unknown>): string | undefined {
+  const values = (pattern.exec(path) ?? []).slice(1);
+  const inPath = [...template.matchAll(/\{([^{}]+)\}/g)].map(([, name = ""], i) => [name, values[i]] as const);
+  for (const [name, value] of [...inPath, ...Object.entries(query)]) {
+    if (!ACCOUNTS.has(name)) continue;
+    const given = String(value);
+    for (const address of name === "accounts" ? given.split(",") : [given]) {
+      const wrong = wrongAddress(address.trim());
+      if (wrong) return `${name} ${wrong}. No request was sent.`;
+    }
+  }
+  return undefined;
 }
 
 /** The operations as list_api_operations lists them, within `limit` characters. */
