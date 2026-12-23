@@ -394,7 +394,7 @@ describe("an unstake and a swap", () => {
 
 describe("a trade too small for the chain", () => {
   const tooSmall =
-    /^The chain takes no (stake|swap|unstake of part of a position) worth under 0\.002 TAO, the pool's fee taken off, and keeps the transaction fee of one it fails: nothing was signed\. Raise the amount\.$/;
+    /^The chain takes no (stake|swap|unstake of part of a position) worth under 0\.002 TAO, the pool's fee taken off, and keeps the transaction fee of one it fails: nothing was signed\. Raise the amount(, or sell it whole with "all")?\.$/;
 
   it("is refused before it is signed, by the minimum the runtime states", async () => {
     const { node, address, trade } = setup();
@@ -422,7 +422,9 @@ describe("a trade too small for the chain", () => {
   it("still sells a whole position, which the chain takes at any size, and swaps none", async () => {
     const { node, address, trade } = setup();
     node.positions.set(address, [{ hotkey: VALIDATOR, netuid: 64, stake: TAO / 50n }]);
-    for (const amount of ["all", "0.02"]) assert.equal((await trade({ sell: 64, buy: "tao", amount, dryRun: true })).status, "dry_run");
+    assert.equal((await trade({ sell: 64, buy: "tao", amount: "all", dryRun: true })).status, "dry_run");
+    // Named, the same amount leaves what the position earns until the block: a sale in part, which the minimum holds.
+    assert.match(await refusal(trade({ sell: 64, buy: "tao", amount: "0.02", dryRun: true })), /or sell it whole with "all"\.$/);
     assert.match(await refusal(trade({ sell: 64, buy: 18, amount: "all", dryRun: true })), tooSmall);
   });
 
@@ -437,7 +439,7 @@ describe("a trade too small for the chain", () => {
     const { node, address, home, trade } = setup({ max_tao_per_trade: 100, max_tao_per_day: 100 });
     assert.equal(
       await refusal(trade({ sell: "tao", buy: 64, amount: "3" })),
-      `${address} holds 3 free TAO and pays the transaction fee from it: stake 2.998 at most.`,
+      `${address} holds 3 free TAO and pays the transaction fee from it: leave 0.002 of it for the fee.`,
     );
     assert.equal((await trade({ sell: "tao", buy: 64, amount: "2.998" })).status, "included");
     // Behind a proxy the signer's wallet pays, and the account can stake all it holds.

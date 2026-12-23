@@ -290,11 +290,15 @@ async function plan(
   };
   // The chain fails a smaller trade in its block and keeps the fee, which no cap counts.
   const minimum = await chain.minimumTrade();
-  const largeEnough = (kind: string, tao: bigint, least = minimum) => {
+  const largeEnough = (kind: string, tao: bigint, least = minimum, orElse = "") => {
     if (tao < least)
       throw new Refused(
-        `The chain takes no ${kind} worth under ${fromRao(minimum)} TAO, the pool's fee taken off, and keeps the transaction fee of one it fails: nothing was signed. Raise the amount.`,
+        `The chain takes no ${kind} worth under ${fromRao(minimum)} TAO, the pool's fee taken off, and keeps the transaction fee of one it fails: nothing was signed. Raise the amount${orElse}.`,
       );
+  };
+  // Only "all" sells whole: a named amount leaves behind what the position earns until its block, however close to the whole it is.
+  const largeEnoughPart = (tao: bigint) => {
+    if (!whole) largeEnough("unstake of part of a position", tao, minimum, ', or sell it whole with "all"');
   };
   // What the caps count a sale as: its TAO at the pool's price, or what it simulates to where that is more.
   const worth = (amount: bigint, price: bigint, simulated: Simulation) => {
@@ -348,11 +352,10 @@ async function plan(
       `The position with ${position.hotkey} on subnet ${sell} holds ${fromRao(position.stake)}, less than the ${fromRao(amount)} to sell.`,
     );
   const hotkey = decodeAddress(position.hotkey);
-  const part = amount < position.stake;
 
   if (buy === "tao") {
     if (sell === 0) {
-      if (part) largeEnough("unstake of part of a position", amount);
+      largeEnoughPart(amount);
       return {
         kind: "unstake",
         hotkey: position.hotkey,
@@ -366,13 +369,12 @@ async function plan(
     const price = await priced(sell);
     const limit = floor(price);
     const simulated = await measure(() => chain.simulateUnstake(sell, amount, at));
-    if (part) largeEnough("unstake of part of a position", simulated.tao);
+    largeEnoughPart(simulated.tao);
     const after = await priceAfterUnstake(chain, at, sell, amount, price, simulated);
     return {
       kind: "unstake",
       hotkey: position.hotkey,
       amount,
-      // The whole position goes with what it earns until inclusion, where a named amount would leave that behind.
       call: whole
         ? { method: "remove_stake_full_limit", hotkey, netuid: sell, limit }
         : { method: "remove_stake_limit", hotkey, netuid: sell, amount, limit },
@@ -583,7 +585,7 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
       throw new Refused(`${account} holds ${fromRao(free)} free TAO, less than the ${fromRao(planned.spends)} to stake.`);
     if (!viaProxy && free < planned.spends + FEE_ROOM)
       throw new Refused(
-        `${account} holds ${fromRao(free)} free TAO and pays the transaction fee from it: stake ${fromRao(free - FEE_ROOM)} at most.`,
+        `${account} holds ${fromRao(free)} free TAO and pays the transaction fee from it: leave ${fromRao(FEE_ROOM)} of it for the fee.`,
       );
   }
 
