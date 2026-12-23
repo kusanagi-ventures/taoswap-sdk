@@ -384,7 +384,10 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
         page_size: pageSize(100, "Rows per page, 25 by default, 100 at most."),
         kinds: z.string().optional().describe("Comma-separated kinds, such as alpha_buy,alpha_sell,tao_transfer_out."),
         netuid: netuid.optional(),
-        include_rewards: z.boolean().optional().describe("Add alpha_reward rows, which outnumber every other kind."),
+        include_rewards: z
+          .boolean()
+          .optional()
+          .describe("Add alpha_reward rows, to the kinds named if any: they outnumber every other kind."),
         success: z.boolean().optional().describe("true drops movements the chain rejected."),
         min_value_rao: z.number().int().min(0).optional().describe("Keep movements whose TAO leg is at least this many rao."),
       }),
@@ -394,7 +397,8 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
           account: a.coldkey,
           page: a.page,
           page_size: a.page_size,
-          kinds: a.kinds,
+          // The API reads include_rewards only where no kind is named.
+          kinds: a.kinds && a.include_rewards && !/\balpha_reward\b/.test(a.kinds) ? `${a.kinds},alpha_reward` : a.kinds,
           netuid: a.netuid,
           include_rewards: a.include_rewards,
           success: a.success,
