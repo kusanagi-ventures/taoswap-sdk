@@ -484,6 +484,30 @@ describe("MCP server", () => {
     await session.close();
   });
 
+  it("keeps an answer within the cap whatever the arguments, and sends no URL the API would refuse for its length", async () => {
+    const session = await mockServer(() => json({ id: 64, price: 0.05, results: [] }), 4000);
+    const long = "9".repeat(50_000);
+    for (const [tool, args] of [
+      ["get_subnet_candles", { netuid: 64, from: long }],
+      ["list_trades", { before: long }],
+      ["get_account_ledger", { coldkey, kinds: long }],
+      ["call_api", { path: "/blocks/", params: { page_size: 1, colour: long } }],
+      ["call_api", { path: `/v2/${"su/".repeat(660)}` }],
+      ["prepare_trade", { sell: "tao", buy: 64, amount: long }],
+      ["prepare_limit_order", { side: "buy", netuid: 64, amount: 1, price: `x${long}` }],
+      ["prepare_transfer", { to: coldkey, amount: long }],
+    ] as const) {
+      const result = await session.call(tool, args);
+      assert.equal(result.isError, true, tool);
+      assert.ok(textOf(result).length <= 4000, `${tool}: ${textOf(result).length} characters`);
+    }
+    assert.deepEqual(
+      session.requests.map((request) => request.url.length).filter((length) => length > 8000),
+      [],
+    );
+    await session.close();
+  });
+
   it("cuts the list of operations under the cap and says how to narrow it", async () => {
     const session = await mockServer(() => json({}), MIN_MAX_CHARS);
     const listing = textOf(await session.call("list_api_operations", {}));

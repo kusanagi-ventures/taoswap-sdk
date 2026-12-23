@@ -15,6 +15,7 @@ export const UPSTREAM_DEFAULTS = {
   maxQueued: 40,
   maxEntries: 2000,
   maxBytes: 64 * 1024 * 1024,
+  maxAnswerBytes: 16 * 1024 * 1024,
 } as const;
 
 export interface UpstreamOptions {
@@ -30,6 +31,8 @@ export interface UpstreamOptions {
   maxEntries?: number;
   /** Bytes of answers kept, 64 MiB by default; an answer over a quarter of it is not kept. */
   maxBytes?: number;
+  /** Bytes read of one answer, 16 MiB by default: a longer one fails. */
+  maxAnswerBytes?: number;
   /** Per request once it starts, the client's 20 seconds by default. */
   timeoutMs?: number;
   /** The clock of the cache times, in milliseconds; the pacing keeps the real one. */
@@ -83,6 +86,7 @@ export class Upstream {
   readonly #maxQueued: number;
   readonly #maxEntries: number;
   readonly #maxBytes: number;
+  readonly #maxAnswerBytes: number;
   readonly #timeoutMs: number;
   readonly #now: () => number;
   readonly #metrics: Metrics | undefined;
@@ -102,6 +106,7 @@ export class Upstream {
     this.#maxQueued = options.maxQueued ?? UPSTREAM_DEFAULTS.maxQueued;
     this.#maxEntries = options.maxEntries ?? UPSTREAM_DEFAULTS.maxEntries;
     this.#maxBytes = options.maxBytes ?? UPSTREAM_DEFAULTS.maxBytes;
+    this.#maxAnswerBytes = options.maxAnswerBytes ?? UPSTREAM_DEFAULTS.maxAnswerBytes;
     this.#timeoutMs = options.timeoutMs ?? CLIENT_OPTIONS.timeoutMs;
     this.#now = options.now ?? (() => performance.now());
     this.#metrics = options.metrics;
@@ -214,13 +219,13 @@ export class Upstream {
       this.#metrics?.upstream("sent");
       const signal = AbortSignal.timeout(this.#timeoutMs);
       const response = await this.#send(new Request(request, { signal }));
-      const body = await response.arrayBuffer().catch((cause: unknown) => {
+      const body = await readBody(response, this.#maxAnswerBytes, request.url).catch((cause: unknown) => {
         // Cut while it arrives, an answer fails as its request would, which the client tries again.
-        throw signal.aborted ? cause : new TypeError("fetch failed", { cause });
+        throw signal.aborted || cause instanceof TaoswapError ? cause : new TypeError("fetch failed", { cause });
       });
       if (response.status !== 429) {
         const headers = [...response.headers].filter(([name]) => !DROPPED_HEADERS.has(name));
-        return { status: response.status, statusText: response.statusText, headers, body: Buffer.from(body) };
+        return { status: response.status, statusText: response.statusText, headers, body };
       }
       const seconds = Math.min(Math.max(1, Number(response.headers.get("retry-after")) || 1), MAX_RETRY_AFTER_SECONDS);
       this.#heldUntil = Math.max(this.#heldUntil, performance.now() + seconds * 1000);
@@ -245,9 +250,8 @@ export class Upstream {
   }
 
   #keep(key: string, url: string, answer: Answer): void {
-    if (!isJsonSuccess(answer)) return;
     const bytes = answer.body.length + key.length + answer.headers.reduce((sum, [n, v]) => sum + n.length + v.length, 0);
-    if (this.#maxEntries === 0 || bytes > this.#maxBytes / 4) return;
+    if (this.#maxEntries === 0 || bytes > this.#maxBytes / 4 || !isJsonSuccess(answer)) return;
     const previous = this.#entries.get(key);
     if (previous) this.#forget(key, previous);
     this.#entries.set(key, { answer, expires: this.#now() + cacheSeconds(url) * 1000, bytes });
@@ -262,6 +266,23 @@ export class Upstream {
     this.#entries.delete(key);
     this.#bytes -= entry.bytes;
   }
+}
+
+/** An answer's body, decoded. One past `most` bytes is left where it stands: many users share the memory that reads it. */
+async function readBody(response: Response, most: number, url: string): Promise<Buffer<ArrayBuffer>> {
+  const reader = response.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (let read = await reader?.read(); read?.value; read = await reader?.read()) {
+    size += read.value.length;
+    if (size > most) {
+      void reader?.cancel();
+      const message = `the answer passes ${most.toLocaleString("en-US")} bytes, more than this server reads: narrow the query`;
+      throw new TaoswapError(response.status, "ANSWER_TOO_LARGE", message, null, url);
+    }
+    chunks.push(read.value);
+  }
+  return Buffer.concat(chunks);
 }
 
 /** The client of a server that many users share: one per process, its requests answered by `upstream`. */
