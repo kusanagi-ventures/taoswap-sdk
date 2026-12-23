@@ -1,4 +1,4 @@
-/** Indicative trade figures from the API's price and pool reserves, by taoswap-web's swap math: a weighted pool, the fee taken off the input. */
+/** Indicative trade figures from the API's price and pool reserves, by the chain's own swap: a weighted pool, the fee taken off the input. */
 
 /** One subnet's pool as the API reads it: price in TAO per alpha, reserves in TAO and in alpha. */
 export interface Pool {
@@ -37,12 +37,29 @@ export interface LimitEstimate {
   receiveAtLimit: number | undefined;
 }
 
-/** w_base / w_quote, read back from price = (w_base / w_quote) x tao / alpha. */
-const weightRatio = (pool: Pool) => (pool.price * pool.alpha) / pool.tao;
+const RAO = 1e9;
+const inRao = (amount: number): bigint => BigInt(Math.round(amount * RAO));
+const fromRao = (rao: bigint): number => Number(rao) / RAO;
 
-const alphaOut = (pool: Pool, tao: number) => pool.alpha * (1 - (pool.tao / (pool.tao + tao)) ** (1 / weightRatio(pool)));
+/** The default fee rate as the chain holds it, a fraction of 64 bits, which floors the fee. */
+const FEE_BITS = (33n << 64n) / 65535n;
+const afterFee = (rao: bigint): bigint => rao - ((rao * FEE_BITS) >> 64n);
 
-const taoOut = (pool: Pool, alpha: number) => pool.tao * (1 - (pool.alpha / (pool.alpha + alpha)) ** weightRatio(pool));
+/**
+ * w_base / w_quote, read back from price = (w_base / w_quote) x tao / alpha. The API serves the price in whole rao: within one of them
+ * of the reserves' own ratio, it cannot tell the weights from even ones.
+ */
+const weightRatio = ({ price, tao, alpha }: Pool): number => (Math.abs(price - tao / alpha) < 1 / RAO ? 1 : (price * alpha) / tao);
+
+/** What a pool pays for `paid`, in whole rao, `exponent` being the weight of the asset paid in over the other's. */
+function swapOut(paid: bigint, reserveIn: number, reserveOut: number, exponent: number): bigint {
+  const [held, left] = [inRao(reserveIn), inRao(reserveOut)];
+  if (exponent === 1) return (left * paid) / (held + paid);
+  return BigInt(Math.floor(Number(left) * -Math.expm1(-exponent * Math.log1p(Number(paid) / Number(held)))));
+}
+
+const alphaOut = (pool: Pool, tao: bigint): bigint => swapOut(tao, pool.tao, pool.alpha, 1 / weightRatio(pool));
+const taoOut = (pool: Pool, alpha: bigint): bigint => swapOut(alpha, pool.alpha, pool.tao, weightRatio(pool));
 
 /**
  * What selling `amount` of `sell` for `buy` receives: free TAO and root both count as TAO, one for one, and a swap between two
@@ -59,19 +76,20 @@ export function estimateTrade(
   const to = buy === "tao" || buy === 0 ? null : pools.get(buy);
   if (from === undefined || to === undefined) return undefined;
   if (from === null && to === null) return { receive: amount, spot: amount, priceImpactPercent: 0, feePercent: 0 };
-  const net = amount * (1 - DEFAULT_FEE_RATE);
-  let receive: number;
+  const net = afterFee(inRao(amount));
+  let bought: bigint;
   let spot: number;
   if (from === null && to !== null) {
-    receive = alphaOut(to, net);
+    bought = alphaOut(to, net);
     spot = amount / to.price;
   } else if (from !== null && to === null) {
-    receive = taoOut(from, net);
+    bought = taoOut(from, net);
     spot = amount * from.price;
   } else if (from !== null && to !== null) {
-    receive = alphaOut(to, taoOut(from, net));
+    bought = alphaOut(to, taoOut(from, net));
     spot = (amount * from.price) / to.price;
   } else return undefined;
+  const receive = fromRao(bought);
   return { receive, spot, priceImpactPercent: ((spot - receive) / spot) * 100, feePercent: DEFAULT_FEE_RATE * 100 };
 }
 
@@ -80,11 +98,12 @@ export function estimateTrade(
  * brings, or what passes between the two halves of a swap. Undefined when the subnet sold has no pool in `pools`.
  */
 export function taoMoved(sell: "tao" | number, buy: "tao" | number, amount: number, pools: ReadonlyMap<number, Pool>): number | undefined {
-  const net = amount * (1 - DEFAULT_FEE_RATE);
-  if (sell === "tao") return buy === 0 ? amount : net;
-  if (sell === 0) return amount;
+  if (!Number.isFinite(amount)) return undefined;
+  if (sell === 0 || (sell === "tao" && buy === 0)) return amount;
+  const net = afterFee(inRao(amount));
+  if (sell === "tao") return fromRao(net);
   const from = pools.get(sell);
-  return from && taoOut(from, net);
+  return from && fromRao(taoOut(from, net));
 }
 
 /**
@@ -101,12 +120,14 @@ export function priceMovePercent(
   if (!Number.isFinite(amount) || amount <= 0) return undefined;
   const from = sell === "tao" || sell === 0 ? undefined : pools.get(sell);
   const to = buy === "tao" || buy === 0 ? undefined : pools.get(buy);
-  const net = amount * (1 - DEFAULT_FEE_RATE);
+  const paid = afterFee(inRao(amount));
+  const net = fromRao(paid);
   if (sell === "tao" && to) {
-    const left = to.alpha - alphaOut(to, net);
+    const left = to.alpha - fromRao(alphaOut(to, paid));
     return left > 0 ? ((weightRatio(to) * (to.tao + net)) / left / to.price - 1) * 100 : undefined;
   }
-  if (buy === "tao" && from) return (1 - (weightRatio(from) * (from.tao - taoOut(from, net))) / (from.alpha + net) / from.price) * 100;
+  if (buy === "tao" && from)
+    return (1 - (weightRatio(from) * (from.tao - fromRao(taoOut(from, paid)))) / (from.alpha + net) / from.price) * 100;
   if (from && to) {
     const rate = (to.alpha * from.tao) / (to.tao * from.alpha + amount * (from.tao + to.tao));
     return (1 - rate / (from.price / to.price)) * 100;
@@ -119,8 +140,9 @@ export const buysAboveMarket = (limitPrice: number, currentPrice: number): boole
 
 /** A limit order's type and distance from the market, by the limit page's own rule, on prices scaled by 1e9. */
 export function estimateLimit(side: "buy" | "sell", limitPrice: number, currentPrice: number, amount: number | undefined): LimitEstimate {
-  const limit = Math.round(limitPrice * 1e9);
-  const current = Math.round(currentPrice * 1e9);
+  const limit = Math.round(limitPrice * RAO);
+  const current = Math.round(currentPrice * RAO);
+  const rao = amount === undefined || !Number.isFinite(amount) ? undefined : inRao(amount);
   const orderType: LimitOrderType = side === "buy" ? "LimitBuy" : limit >= current * (1 - AT_MARKET) ? "TakeProfit" : "StopLoss";
   return {
     orderType,
@@ -128,6 +150,6 @@ export function estimateLimit(side: "buy" | "sell", limitPrice: number, currentP
     // A buy triggers at or below its limit, a take-profit at or above it, a stop-loss at or below it.
     triggersNow: orderType === "LimitBuy" ? current <= limit : orderType === "TakeProfit" ? current >= limit : current <= limit,
     receiveAtLimit:
-      amount === undefined || !Number.isFinite(amount) ? undefined : side === "buy" ? amount / limitPrice : amount * limitPrice,
+      rao === undefined ? undefined : fromRao(side === "buy" ? (rao * BigInt(RAO)) / BigInt(limit) : (rao * BigInt(limit)) / BigInt(RAO)),
   };
 }
