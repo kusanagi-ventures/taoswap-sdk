@@ -37,10 +37,10 @@ def run(monkeypatch: pytest.MonkeyPatch, example: str, handler: Handler, *argume
     return 0
 
 
-def movement(block: int, timestamp: str | None, tao_rao: int = 1_000_000_000) -> dict[str, Any]:
+def movement(block: int, timestamp: str | None, tao_rao: int = 1_000_000_000, event_idx: int = 3) -> dict[str, Any]:
     return {
         "block": block,
-        "event_idx": 3,
+        "event_idx": event_idx,
         "extrinsic_idx": 1,
         "timestamp": timestamp,
         "kind": "tao_transfer_in",
@@ -83,9 +83,11 @@ def blocks(path: Path) -> list[int]:
 def test_the_export_writes_each_movement_once_while_new_ones_arrive(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     out = tmp_path / "ledger.csv"
     rows = [movement(block, "2025-12-18T12:00:00+00:00") for block in range(101, 0, -1)]
+    # A swap's two legs: one block, two events.
+    rows.insert(rows.index(movement(50, "2025-12-18T12:00:00+00:00")), movement(50, "2025-12-18T12:00:00+00:00", event_idx=4))
     handler = ledger(rows, arrives=movement(102, "2026-01-02T09:00:00+00:00"))
     assert run(monkeypatch, "coldkey-tax-export/export.py", handler, "5F", "--year", "2025", "--out", str(out)) == 0
-    assert blocks(out) == list(range(101, 0, -1))
+    assert blocks(out) == [*range(101, 50, -1), 50, *range(50, 0, -1)]
 
 
 def test_the_exported_values_add_up_to_what_the_movements_were_worth(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

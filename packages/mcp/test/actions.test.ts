@@ -4,7 +4,7 @@ import { Taoswap } from "taoswap";
 import { actionTools, SIGNERS } from "../src/actions.ts";
 import { HOUSE_HOTKEY, priceToRao, toRao, tradeCall, type UnsignedCall } from "../src/call.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
-import { DEFAULT_FEE_RATE, estimateLimit, estimateTrade } from "../src/estimate.ts";
+import { DEFAULT_FEE_RATE, estimateLimit, estimateTrade, priceMovePercent } from "../src/estimate.ts";
 import { createServer, INSTRUCTIONS } from "../src/server.ts";
 import { addressProblem } from "../src/ss58.ts";
 import { onChain } from "./chain.ts";
@@ -790,6 +790,17 @@ describe("estimates", () => {
     assert.ok(tiny && Math.abs(tiny.receive / tiny.spot - (1 - DEFAULT_FEE_RATE)) < 1e-5);
     const back = estimateTrade(2, "tao", 0.001, pools);
     assert.ok(back && Math.abs(back.receive / back.spot - (1 - DEFAULT_FEE_RATE)) < 1e-5);
+  });
+
+  it("size a trade on an uneven pool by its weights: what it pays, and how far its price moves", () => {
+    // Weights of 1.2 to one, since 0.024 is 1.2 x 50,000 / 2,500,000. The figures are worked out apart, to fifty digits.
+    const uneven = new Map([[1, { price: 0.024, tao: 50_000, alpha: 2_500_000 }]]);
+    const near = (got: number | undefined, expected: number) =>
+      assert.ok(got !== undefined && Math.abs(got / expected - 1) < 1e-9, `${got} for ${expected}`);
+    near(estimateTrade("tao", 1, 2000, uneven)?.receive, 80_349.898028631);
+    near(priceMovePercent("tao", 1, 2000, uneven), 7.45147172764);
+    near(estimateTrade(1, "tao", 100_000, uneven)?.receive, 2_297.615291507);
+    near(priceMovePercent(1, "tao", 100_000, uneven), 8.26286809813);
   });
 
   it("charge one fee on a swap between subnets, none between free TAO and root, and skip a subnet without a pool", () => {
