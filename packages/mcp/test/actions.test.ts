@@ -445,9 +445,31 @@ describe("prepare_limit_order", () => {
     assert.equal(stop.estimate?.order_type, "StopLoss");
     assert.equal(stop.estimate?.receive_at_limit, 5);
     assert.equal(stop.estimate?.receive_unit, "TAO");
-    const above = await session.call("prepare_limit_order", { side: "buy", netuid: 64, amount: 1, price: 0.08 });
-    assert.equal(structured(above).estimate?.triggers_now, true);
-    assert.match(textOf(above), /The price already meets the limit, so the order would execute at once\./);
+    // The market is 0.068039032: 0.04% under it a sell still takes profit, and a buy 0.04% over it is still at the market.
+    const sell = await session.call("prepare_limit_order", { side: "sell", netuid: 64, amount: 10, price: "0.068011816" });
+    assert.equal(structured(sell).estimate?.order_type, "TakeProfit");
+    const buy = await session.call("prepare_limit_order", { side: "buy", netuid: 64, amount: 1, price: "0.068066247" });
+    for (const met of [sell, buy]) {
+      assert.equal(structured(met).estimate?.triggers_now, true);
+      assert.match(textOf(met), /The price already meets the limit: once signed, the order can fill at any moment\./);
+    }
+    assert.match(textOf(sell), /The page types a sell again, on the price it reads then/);
+    assert.doesNotMatch(textOf(buy), /The page types a sell/);
+    await session.close();
+  });
+
+  it("refuses a buy above the market, as the limit page does", async () => {
+    const session = await mockServer(api);
+    const above = await session.call("prepare_limit_order", { side: "buy", netuid: 64, amount: 10, price: 0.08 });
+    assert.equal(above.isError, true, textOf(above));
+    assert.match(
+      textOf(above),
+      /^A limit buy waits for the price to come down to its limit, and 0\.08 is 17\.6% above the market, 0\.068039032 TAO per alpha \(GET \S+\/v2\/subnets\/64\/\S*\)/,
+    );
+    assert.match(textOf(above), /prepare_trade buys now\. No link was prepared\.$/);
+    assert.equal(above.structuredContent, undefined);
+    const edge = await session.call("prepare_limit_order", { side: "buy", netuid: 64, amount: 10, price: "0.068073052" });
+    assert.equal(edge.isError, true, "0.05% above, and a rao");
     await session.close();
   });
 
@@ -638,8 +660,16 @@ describe("estimates", () => {
     assert.equal(estimateLimit("buy", 0.1, 0.1, 10).triggersNow, true);
     assert.equal(estimateLimit("sell", 0.2, 0.1, 10).orderType, "TakeProfit");
     assert.equal(estimateLimit("sell", 0.100000001, 0.1, 10).orderType, "TakeProfit");
-    assert.equal(estimateLimit("sell", 0.099999999, 0.1, 10).orderType, "StopLoss");
     assert.equal(estimateLimit("sell", 0.1, 0.1, 10).triggersNow, true);
+    // Within 0.05% of the market, on a price of 10,000,000 rao: 9,995,000 is at it, and one rao less stops a loss.
+    for (const [limit, orderType, triggersNow] of [
+      [0.009998, "TakeProfit", true],
+      [0.009995, "TakeProfit", true],
+      [0.009994999, "StopLoss", false],
+    ] as const) {
+      const sell = estimateLimit("sell", limit, 0.01, 500);
+      assert.deepEqual([sell.orderType, sell.triggersNow], [orderType, triggersNow], String(limit));
+    }
     assert.equal(estimateLimit("sell", 0.05, 0.1, undefined).receiveAtLimit, undefined);
     assert.equal(estimateLimit("sell", 0.05, 0.1, Number.POSITIVE_INFINITY).receiveAtLimit, undefined);
   });

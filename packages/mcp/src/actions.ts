@@ -2,7 +2,7 @@ import { limitOrderLink, tradeLink, transferLink, walletCreationLink } from "tao
 import { z } from "zod";
 import { callLine, DEFAULT_TOLERANCE_PERCENT, type TradeCall, tradeCall } from "./call.ts";
 import { type ComputedTool, type Reads, Refused, refusingMissingSubnet, round, SUBNET_QUERY } from "./computed.ts";
-import { estimateLimit, estimateTrade, type Pool, priceMovePercent } from "./estimate.ts";
+import { buysAboveMarket, estimateLimit, estimateTrade, type Pool, priceMovePercent } from "./estimate.ts";
 import { addressProblem } from "./ss58.ts";
 
 export interface Check {
@@ -319,7 +319,7 @@ const prepareLimitOrder: ComputedTool = {
   title: "Prepare a limit order",
   operations: ["/v2/subnets/{netuid}/"],
   description:
-    "Prepares a limit order as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. A buy spends TAO on the subnet's alpha once the price falls to the limit; a sell sells alpha once the price reaches it, above the market to take profit, below it to stop a loss. Checks that the subnet exists and compares the limit with its current price.",
+    "Prepares a limit order as a taoswap.org link that the user opens, reviews and signs in their own wallet; it signs and sends nothing. A buy spends TAO on the subnet's alpha once the price falls to the limit, so one above the market is refused, as the page refuses it. A sell sells alpha once the price reaches the limit: at the market or above it to take profit, below it to stop a loss. Checks that the subnet exists and compares the limit with its current price.",
   input: z.strictObject({
     side: z.enum(["buy", "sell"]).describe("buy spends TAO on alpha, sell sells alpha for TAO."),
     netuid: z.number().int().min(1).max(65535).describe("The subnet traded, 1 or more: limit orders refuse root."),
@@ -369,6 +369,10 @@ const prepareLimitOrder: ComputedTool = {
     const linkPrice = params.get("price") ?? "";
     const subnet = await readSubnet(context, netuid);
     const current = subnet.price;
+    if (side === "buy" && current !== undefined && buysAboveMarket(Number(linkPrice), current))
+      throw new Refused(
+        `A limit buy waits for the price to come down to its limit, and ${linkPrice} is ${percent((Number(linkPrice) / current - 1) * 100)} above the market, ${current} TAO per alpha (GET ${subnet.check.url}): taoswap.org refuses it. Set the limit at the market or under it; prepare_trade buys now.${NO_LINK}`,
+      );
     const received = side === "buy" ? unitOf(netuid) : "TAO";
     const figures =
       current === undefined
@@ -396,8 +400,12 @@ const prepareLimitOrder: ComputedTool = {
       const where = distance === 0 ? "at" : `${percent(Math.abs(distance))} ${distance > 0 ? "above" : "below"}`;
       const receive =
         estimate.receive_at_limit === undefined ? "" : `, for about ${estimate.receive_at_limit} ${received} at the limit price`;
-      const now = estimate.triggers_now ? " The price already meets the limit, so the order would execute at once." : "";
+      const now = estimate.triggers_now ? " The price already meets the limit: once signed, the order can fill at any moment." : "";
       lines.push(`${kind} ${where} the current price of ${current} TAO per alpha${receive}.${now} ${APP_SHOWS}`);
+      if (side === "sell")
+        lines.push(
+          "The page types a sell again, on the price it reads then: at the market, within 0.05%, or above it, a take-profit; lower, a stop-loss, which sells at any price once met.",
+        );
     } else lines.push(`No estimate: the API serves no price for subnet ${netuid}. ${APP_SHOWS}`);
     lines.push(`Checked: ${subnet.check.check}.`);
     return {
