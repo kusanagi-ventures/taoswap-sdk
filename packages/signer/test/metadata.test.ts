@@ -261,6 +261,15 @@ describe("pins", () => {
     call(lost, "remove_stake_full_limit").name = "remove_stake_full";
     assert.throws(() => verifyPins(lost), /the runtime has no SubtensorModule\.remove_stake_full_limit/);
 
+    const unstated = copy();
+    const least = palletNamed(unstated, "SubtensorModule").constants.find((constant) => constant.name === "InitialMinStake");
+    const [, u16] = call(unstated, "add_stake").fields;
+    assert.ok(least && u16);
+    least.type = u16.type;
+    assert.throws(() => verifyPins(unstated), RuntimeMismatch, "the least stake in another type");
+    least.name = "MinStake";
+    assert.throws(() => verifyPins(unstated), /the runtime has no SubtensorModule\.InitialMinStake constant.*update taoswap-signer/);
+
     const shifted = copy();
     palletNamed(shifted, "Proxy").index = 17;
     assert.throws(() => verifyPins(shifted), /the index of pallet Proxy is pinned as 16, and the node says "17"/);

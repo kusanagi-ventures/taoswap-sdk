@@ -450,6 +450,12 @@ export function storageNamed(metadata: Metadata, pallet: string, name: string): 
   return entry;
 }
 
+export function constantNamed(metadata: Metadata, pallet: string, name: string): Constant {
+  const constant = palletNamed(metadata, pallet).constants.find((c) => c.name === name);
+  if (!constant) throw new Error(`the runtime has no ${pallet}.${name} constant`);
+  return constant;
+}
+
 /** A module error's name, `SubtensorModule.SlippageTooHigh`, from the pallet's index and the error's first byte. */
 export function moduleErrorName(metadata: Metadata, palletIndex: number, error: number): string {
   const pallet = metadata.pallets.find((p) => p.index === palletIndex);

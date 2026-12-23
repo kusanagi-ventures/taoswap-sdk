@@ -99,6 +99,8 @@ const STORAGE: readonly (readonly [pallet: string, name: string, hashers: string
   ["Proxy", "Proxies", "Twox64Concat", ACCOUNT],
 ];
 
+const CONSTANTS: readonly (readonly [pallet: string, name: string, type: string])[] = [["SubtensorModule", "InitialMinStake", "u64"]];
+
 export class RuntimeMismatch extends Error {
   override readonly name = "RuntimeMismatch";
   constructor(what: string) {
@@ -106,7 +108,7 @@ export class RuntimeMismatch extends Error {
   }
 }
 
-/** Throws unless the runtime describes every pinned call, extension, API and storage exactly as pinned. */
+/** Throws unless the runtime describes every pinned call, extension, API, storage and constant exactly as pinned. */
 export function verifyPins(metadata: Metadata): void {
   const differs = (what: string, found: unknown, pinned: unknown) =>
     new RuntimeMismatch(`${what} is pinned as ${String(pinned)}, and ${said(String(found))}`);
@@ -176,6 +178,12 @@ export function verifyPins(metadata: Metadata): void {
     const foundKey = entry.key === undefined ? undefined : shape(metadata, entry.key);
     if (entry.hashers.join(",") !== hashers || foundKey !== key)
       throw differs(`the key of ${pallet}.${name}`, `${entry.hashers.join(",")}(${foundKey})`, `${hashers}(${key})`);
+  }
+  for (const [pallet, name, type] of CONSTANTS) {
+    const constant = palletNamed(metadata, pallet).constants.find((each) => each.name === name);
+    if (!constant) throw new RuntimeMismatch(`the runtime has no ${pallet}.${name} constant`);
+    const found = shape(metadata, constant.type);
+    if (found !== type) throw differs(`the constant ${pallet}.${name}`, found, type);
   }
 }
 

@@ -51,10 +51,14 @@ async function connect(server: McpServer) {
       if (reply.error) throw new Error(JSON.stringify(reply.error));
       return reply.result as ToolResult;
     },
+    last: () => id,
+    /** Takes a request back, as a client does when its user stops it: it then gets no answer. */
+    cancel: (requestId: number) => client.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId } }),
   };
 }
 
-function start() {
+/** A signer on a node of its own; `reads` hears each method before the node answers it. */
+function start(reads: (method: string) => void | Promise<void> = () => {}) {
   const home = tempHome();
   const node = new FakeNode();
   node.prices.set(64, 68_039_032n);
@@ -62,7 +66,14 @@ function start() {
     network: "finney",
     home,
     rpcUrl: "https://node.test",
-    rpc: { fetch: node.fetch, spacingMs: 0, sleep: async () => {} },
+    rpc: {
+      fetch: async (url, init) => {
+        await reads((JSON.parse(init.body) as { method: string }).method);
+        return node.fetch(url, init);
+      },
+      spacingMs: 0,
+      sleep: async () => {},
+    },
     watchMs: 2000,
   });
   return { home, node, server };
@@ -219,6 +230,26 @@ describe("the signer's server", () => {
       wallet.recent_trades.map((trade) => [trade.status, trade.kind, trade.amount, trade.block]),
       [["included", "stake", "0.5", 1001]],
     );
+  });
+
+  it("signs nothing for a trade the client cancels while it is checked", async () => {
+    let takeBack: (() => Promise<void>) | undefined;
+    const { node, server } = start(async (method) => {
+      if (method !== "system_accountNextIndex") return;
+      await takeBack?.();
+      takeBack = undefined;
+    });
+    const session = await connect(server);
+    const address = ((await session.call("create_wallet")).structuredContent as { address: string }).address;
+    node.free.set(address, 3_000_000_000n);
+    void session.call("execute_trade", { sell: "tao", buy: 64, amount: "0.5" });
+    const first = session.last();
+    takeBack = () => session.cancel(first);
+    // A trade waits for the one asked before it.
+    const next = await session.call("execute_trade", { sell: "tao", buy: 64, amount: "0.4", dry_run: true });
+    assert.equal(next.structuredContent?.status, "dry_run", textOf(next));
+    assert.equal(takeBack, undefined, "the first trade was taken back while it was checked");
+    assert.equal(node.submitted.length, 0);
   });
 
   it("answers a refusal as an error the model can relay, and shows the proxy it trades through", async () => {

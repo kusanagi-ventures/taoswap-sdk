@@ -190,7 +190,7 @@ describe("the chain", () => {
     assert.equal(await chain.minimumTrade(), 2_000_000n);
     const { constants } = palletNamed((await chain.runtime()).metadata, "SubtensorModule");
     constants.splice(0);
-    assert.equal(await chain.minimumTrade(), 0n, "a runtime that states none leaves the chain to decide");
+    await assert.rejects(chain.minimumTrade(), /the runtime has no SubtensorModule\.InitialMinStake constant/);
   });
 
   it("trusts no runtime once one fails its checks, and none of another transaction version", async () => {

@@ -1,12 +1,12 @@
 /** What the signer reads from a Bittensor node and sends to it. */
 import { blake2b128, decodeAddress, encodeAddress, twox64, twox128 } from "./hash.ts";
 import {
+  constantNamed,
   type Decoded,
   decodeAll,
   isEnum,
   type Metadata,
   moduleErrorName,
-  palletNamed,
   parseMetadata,
   type StorageEntry,
   storageNamed,
@@ -263,11 +263,11 @@ export class Chain {
     return amount(await this.api("SwapRuntimeApi_current_alpha_price", u16(netuid), at), "the price");
   }
 
-  /** The least TAO the chain takes in a stake, a swap or the sale of part of a position, in rao; 0 when the runtime states none. */
+  /** The least TAO the chain takes in a stake, a swap or the sale of part of a position, in rao. */
   async minimumTrade(): Promise<bigint> {
     const { metadata } = await this.runtime();
-    const stated = palletNamed(metadata, "SubtensorModule").constants.find((constant) => constant.name === "InitialMinStake");
-    return stated === undefined ? 0n : amount(decodeAll(metadata, stated.type, stated.value), "the minimum stake");
+    const stated = constantNamed(metadata, "SubtensorModule", "InitialMinStake");
+    return amount(decodeAll(metadata, stated.type, stated.value), "the minimum stake");
   }
 
   private async simulate(name: string, netuid: number, paid: bigint, at: string): Promise<Simulation> {
