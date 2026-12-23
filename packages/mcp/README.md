@@ -108,15 +108,15 @@ Amounts are in the sold asset: TAO to stake or to buy with a limit order, alpha 
 
 `prepare_trade` also returns the trade as `call`, the unsigned call of the chain's `SubtensorModule`, for a Bittensor wallet on the user's machine. The Bittensor SDK or polkadot.js signs it as written. btcli and the [`taoswap-signer`](https://github.com/kusanagi-ventures/taoswap-sdk/tree/main/packages/signer) server, which keeps a wallet locally and trades under caps the user sets, place the same trade from its figures. The text tells the model to show the call to the user and to have it signed only once they approve. This server still signs nothing and holds no key.
 
-| Trade                    | `call.method`        | `limit_price`                                                                                    |
-| ------------------------ | -------------------- | ------------------------------------------------------------------------------------------------ |
-| Stake into a subnet      | `add_stake_limit`    | The highest price paid, `tolerance_percent` above the price                                      |
-| Unstake from a subnet    | `remove_stake_limit` | The lowest price received, `tolerance_percent` under the price                                   |
-| Swap between two subnets | `swap_stake_limit`   | The least alpha received per alpha sold                                                          |
-| Stake on root            | `add_stake`          | None: root trades one TAO for one                                                                |
-| Unstake from root        | `remove_stake_limit` | That same rate, one for one, so that the call fails when the position holds less than the amount |
+| Trade                    | `call.method`        | `limit_price`                                                                                                                    |
+| ------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Stake into a subnet      | `add_stake_limit`    | The highest the pool's price may end, `tolerance_percent` above the price read                                                   |
+| Unstake from a subnet    | `remove_stake_limit` | The lowest the pool's price may end, `tolerance_percent` under the price read                                                    |
+| Swap between two subnets | `swap_stake_limit`   | The least average rate, alpha bought per alpha sold before the pool's fee, `tolerance_percent` under the ratio of the two prices |
+| Stake on root            | `add_stake`          | None: root trades one TAO for one                                                                                                |
+| Unstake from root        | `remove_stake_limit` | That same rate, one for one, so that the call fails when the position holds less than the amount                                 |
 
-`call.args` carries the arguments by the names the runtime gives them, amounts in rao as decimal text, with `allow_partial` off, so the call fills whole within its limit or fails. `tolerance_percent` (1 by default, from 0.01 to 50) sets how far the limit sits from the price the API last read, returned as `reference_price` with its unit: the trade's own price impact counts against it, and the text says when a trade is too large for its tolerance, which a swap meets at about half the size its average rate suggests. Without a `hotkey`, a stake goes to Taoswap's validator, the app's default, and the text and `call.note` say so.
+`call.args` carries the arguments by the names the runtime gives them, amounts in rao as decimal text, with `allow_partial` off, so the call fills whole within its limit or fails. `tolerance_percent` (1 by default, from 0.01 to 50) sets how far the limit sits from the price the API last read, returned as `reference_price` with its unit: the trade's own price impact counts against it, and the text says when a trade is too large for its tolerance. The pool's fee, 0.05% by default, does not count: no limit guarantees a net amount, and a swap can bring that much less than its least rate. Without a `hotkey`, a stake goes to Taoswap's validator, the app's default, and the text and `call.note` say so.
 
 A call differs from the link in two ways. A swap's call carries one hotkey, so the stake stays with the same validator on the subnet bought, where the link lets the app pick one. And nothing checks the call against the user's positions: the wallet that signs must hold the position sold, or the call fails on chain and its fee is paid.
 

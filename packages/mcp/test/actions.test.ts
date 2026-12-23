@@ -21,9 +21,16 @@ const utm = "utm_source=taoswap-mcp&utm_medium=mcp";
 
 const subnets: Record<string, Record<string, unknown>> = {
   "0": { id: 0, price: 1, root_in_pool: null, alpha_in_pool: null },
-  "18": { id: 18, price: 0.024, root_in_pool: 50_000, alpha_in_pool: 2_500_000 },
+  "18": { id: 18, price: 0.024, root_in_pool: 60_000, alpha_in_pool: 2_500_000 },
   "64": { id: 64, price: 0.068039032, root_in_pool: 200927.437081432, alpha_in_pool: 2953120.18368987 },
 };
+/** The same pools in rao, as the chain holds them. */
+const reserves = Object.fromEntries(
+  [18, 64].map((netuid) => {
+    const { root_in_pool, alpha_in_pool } = subnets[netuid] as Record<string, number>;
+    return [netuid, { tao: BigInt(Math.round((root_in_pool ?? 0) * 1e9)), alpha: BigInt(Math.round((alpha_in_pool ?? 0) * 1e9)) }];
+  }),
+);
 const notFound = { error: true, code: "RESOURCE_NOT_FOUND", message: "Not found", detail: null };
 
 /** Subnets 0, 18 and 64, and the validators of 64; any other subnet answers 404, as the API does. */
@@ -349,18 +356,52 @@ describe("prepare_trade's call", () => {
   it("warns when the trade's own impact passes the tolerance, and refuses a tolerance out of range", async () => {
     const session = await mockServer(api);
     const heavy = await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 2000 });
-    assert.match(textOf(heavy), /the trade itself moves the price by about 7\.45%, past the tolerance: the call would fail/);
+    assert.match(textOf(heavy), /the trade itself moves the price by about 6\.77%, past the tolerance: the call would fail/);
     const light = await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 10 });
     assert.doesNotMatch(textOf(light), /the call would fail/);
     const wide = await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 2000, tolerance_percent: 10 });
     assert.doesNotMatch(textOf(wide), /the call would fail/);
-    // A swap's limit holds against the two pools' prices once it has gone through, which move about twice as far as its average rate.
-    const swap = await session.call("prepare_trade", { sell: 18, buy: 64, amount: 10000, hotkey: validator });
-    assert.match(textOf(swap), /price impact 0\.606%/);
-    assert.match(textOf(swap), /the trade itself moves the price by about 1\.11%, past the tolerance: the call would fail/);
-    assert.doesNotMatch(textOf(await session.call("prepare_trade", { sell: 18, buy: 64, amount: 1000, hotkey: validator })), /would fail/);
     for (const tolerance_percent of [0, 51, -1])
       assert.equal((await session.call("prepare_trade", { sell: "tao", buy: 18, amount: 1, tolerance_percent })).isError, true);
+    await session.close();
+  });
+
+  it("says a call would fail at the sizes the chain refuses, and at no other", async () => {
+    const session = await mockServer(api);
+    const refused: string[] = [];
+    for (const [sell, buy, amounts] of [
+      ["tao", 18, [298, 299, 300, 301]],
+      [18, "tao", [12_000, 12_500, 12_600, 12_700]],
+      // A swap's limit holds its average rate, which moves half as far as the two pools' prices.
+      [18, 64, [10_000, 15_000, 19_400, 19_500]],
+    ] as const)
+      for (const amount of amounts) {
+        const result = await session.call("prepare_trade", { sell, buy, amount, hotkey: buy === 18 ? undefined : validator });
+        const call = callOf(result);
+        assert.ok(call);
+        const fails = onChain(call, toRao("1000000"), reserves) === "SlippageTooHigh";
+        assert.equal(/the call would fail/.test(textOf(result)), fails, `${sell} to ${buy}, ${amount}: ${textOf(result)}`);
+        if (fails) refused.push(`${sell} to ${buy}, ${amount}`);
+      }
+    assert.deepEqual(refused, ["tao to 18, 300", "tao to 18, 301", "18 to tao, 12700", "18 to 64, 19500"]);
+    const heavy = await session.call("prepare_trade", { sell: 18, buy: 64, amount: 19_500, hotkey: validator });
+    assert.match(textOf(heavy), /At this size the trade itself lowers the rate by about 1%, past the tolerance: the call would fail\./);
+    await session.close();
+  });
+
+  it("says a swap's limit leaves out the pool's fee, which what arrives bears", async () => {
+    const session = await mockServer(api);
+    const result = await session.call("prepare_trade", { sell: 18, buy: 64, amount: 500, hotkey: validator, tolerance_percent: 0.05 });
+    const call = callOf(result);
+    assert.ok(call);
+    const received = onChain(call, toRao("500"), reserves);
+    const least = 500n * BigInt(call.args.limit_price as string);
+    assert.ok(typeof received === "bigint" && received < least, `${received} rao for a limit of ${least}`);
+    assert.ok(Number(received) > Number(least) * (1 - DEFAULT_FEE_RATE));
+    assert.match(
+      textOf(result),
+      /limit_price is the least average rate, alpha of subnet 64 per alpha of subnet 18 sold, times 1e9: 0\.05% under the 0\.352739 .*\. The pool's fee, 0\.0504% by default, is left out: what arrives can be that much under it\./,
+    );
     await session.close();
   });
 
