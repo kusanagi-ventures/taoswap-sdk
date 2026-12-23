@@ -13,14 +13,25 @@ import {
   operationLine,
 } from "./catalog.ts";
 import { type ComputedTool, Refused } from "./computed.ts";
-import { documentSource, fetchInput, fetchOutput, hitsOf, searchDocuments, searchInput, searchKind, searchOutput } from "./documents.ts";
+import {
+  documentSource,
+  fetchInput,
+  fetchOutput,
+  hitsOf,
+  LOOKUP_HITS,
+  MAX_RESULTS,
+  searchDocuments,
+  searchInput,
+  searchKind,
+  searchOutput,
+} from "./documents.ts";
 import { explainMetric, explainPriceMove, type GlossaryEntry } from "./explain.ts";
 import { prepareIndicator } from "./indicator.ts";
 import type { Metrics } from "./metrics.ts";
 import { registerPrompts, type SubnetName } from "./prompts.ts";
 import { error, failure, structured, text } from "./results.ts";
 import { CHAIN_TEXT_MAX, capChainText, fit, ShapeError, type ShapeOptions, shape, UNTRUSTED } from "./shape.ts";
-import { curatedTools, FIELD_LENGTH, FIELDS_LENGTH } from "./tools.ts";
+import { curatedTools, FIELD_LENGTH, FIELDS_LENGTH, type ToolCall } from "./tools.ts";
 
 export const VERSION = "0.5.6";
 export const API_ORIGIN = "https://api.taoswap.org";
@@ -216,10 +227,12 @@ async function answer(
   signal: AbortSignal,
   shaping: ShapeOptions = {},
   extra: string[] = [],
+  partial?: ToolCall["partial"],
 ): Promise<CallToolResult> {
   try {
     const { data, url } = await client.request(path, query, { signal });
-    return text(present(data, url, shaping, extra, maxChars));
+    const left = partial?.(data);
+    return text(present(data, url, shaping, left ? [...extra, left] : extra, maxChars));
   } catch (caught) {
     if (caught instanceof ShapeError) return error(caught.message);
     return failure(caught, client.url(path, query));
@@ -257,8 +270,8 @@ function registerNamedTools(registry: Registry): void {
       observed(metrics, tool.name, async (args: unknown, signal) => {
         const input = args as Record<string, unknown>;
         if (input.sort_dir !== undefined && input.sort_by === undefined && !tool.sortDirAlone) return error(SORT_DIR_ALONE);
-        const { path, query, shape: shaping } = tool.call(input);
-        return answer(registry, path, query, signal, { ...shaping, narrow: tool.narrow ?? narrowing(tool.input) });
+        const { path, query, shape: shaping, partial } = tool.call(input);
+        return answer(registry, path, query, signal, { ...shaping, narrow: tool.narrow ?? narrowing(tool.input) }, [], partial);
       }),
     );
   }
@@ -269,8 +282,7 @@ function registerSearch({ server, client, metrics }: Registry): void {
     "search",
     {
       title: "Search",
-      description:
-        "Finds subnets (netuid or name), validators (name or address), coldkeys (address), blocks (number or hash) and extrinsics (hash) through GET /search/, and the collections a question needs: every subnet, the validators, the TAO price, the network's stats. Plain words work too: it searches the whole query, then its terms. Returns ids, titles and taoswap.org pages; fetch reads one whole.",
+      description: `Finds subnets (netuid or name), validators (name or address), coldkeys (address), blocks (number or hash) and extrinsics (hash) through GET /search/, and the collections a question needs: every subnet, the validators, the TAO price, the network's stats. Plain words work too: it searches the whole query, then its terms. Each search reads ${LOOKUP_HITS} hits of each kind at most, and the ${MAX_RESULTS} most useful are kept, subnets first: a narrower query finds the others. Returns ids, titles and taoswap.org pages; fetch reads one whole.`,
       inputSchema: searchInput,
       outputSchema: searchOutput,
       annotations: { title: "Search", ...ANNOTATIONS },
@@ -279,8 +291,9 @@ function registerSearch({ server, client, metrics }: Registry): void {
       let last = "/search/";
       try {
         const { results, found } = await searchDocuments(query, async (term) => {
-          last = client.url("/search/", { q: term, limit: 5 });
-          return hitsOf((await client.request("/search/", { q: term, limit: 5 }, { signal })).data);
+          const asked = { q: term, limit: LOOKUP_HITS };
+          last = client.url("/search/", asked);
+          return hitsOf((await client.request("/search/", asked, { signal })).data);
         });
         metrics?.search(searchKind(query), found);
         return structured({ results });

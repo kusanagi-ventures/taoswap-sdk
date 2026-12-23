@@ -1,13 +1,15 @@
 import type { QueryValue } from "taoswap";
 import { z } from "zod";
 import type { ApiOperation } from "./catalog.ts";
-import type { ShapeOptions } from "./shape.ts";
+import { findList, type ShapeOptions } from "./shape.ts";
 
 /** What a curated tool asks of the API, and how its answer is shaped before it reaches the model. */
 export interface ToolCall {
   path: string;
   query: Record<string, QueryValue>;
   shape?: ShapeOptions;
+  /** What to say above an answer that can leave out a part of what was asked. */
+  partial?: (data: unknown) => string | undefined;
 }
 
 export interface CuratedTool {
@@ -56,6 +58,8 @@ const date = (what: string) => z.string().optional().describe(`${what}: YYYY-MM-
 const page = (description: string) => z.number().int().min(1).optional().describe(description);
 const pageSize = (max: number, description: string) => z.number().int().min(1).max(max).optional().describe(description);
 const mechid = (description: string) => z.number().int().min(0).optional().describe(description);
+/** The candles a window gives without a limit, which the API alone would stop at 260 to 720, by width. */
+const WINDOW_CANDLES = 1000;
 /** The rows a tool asks for by default, unless the caller bounded the window itself. */
 const recent = <T>(given: T | undefined, bounded: unknown, fallback: number): T | number | undefined =>
   given ?? (bounded ? undefined : fallback);
@@ -145,7 +149,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Subnet price candles",
       operation: "/subnet-price-history/",
       description:
-        "OHLCV candles of one subnet's alpha price from GET /subnet-price-history/: open, high, low and close in TAO per alpha, volume in TAO, oldest first, each starting at `time` in UNIX seconds. Daily candles by default, the last 30; with from, the first ones from it. With from or to and no limit, the API answers at most 365 daily candles, or 720 at most minute widths: pass limit, up to 10,000, for a longer window.",
+        "OHLCV candles of one subnet's alpha price from GET /subnet-price-history/: open, high, low and close in TAO per alpha, volume in TAO, oldest first, each starting at `time` in UNIX seconds. Daily candles by default, the last 30; with from, the first ones from it. With from or to and no limit, 1,000 candles at most: pass limit, up to 10,000, for a longer window.",
       input: z.strictObject({
         netuid,
         resolution: choices(operations, "/subnet-price-history/", "resolution")
@@ -158,12 +162,9 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
           .max(10000)
           .optional()
           .describe(
-            "Candles to return, the newest, or the oldest from `from` when it is given: 30 by default, or the API's own default (365 daily, 720 at minute widths) when from or to is given.",
+            "Candles to return, the newest, or the oldest from `from` when it is given: 30 by default, 1,000 when from or to is given.",
           ),
-        from: z
-          .string()
-          .optional()
-          .describe("Lower bound: ISO date or datetime, or UNIX seconds. Without limit, the API stops at 365 daily or 720 minute candles."),
+        from: z.string().optional().describe("Lower bound: ISO date or datetime, or UNIX seconds."),
         to: z.string().optional().describe("Upper bound, same formats."),
       }),
       call: (a) => ({
@@ -171,11 +172,15 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
         query: {
           netuid: a.netuid,
           resolution: a.resolution ?? "D",
-          limit: recent(a.limit, a.from || a.to, 30),
+          limit: a.limit ?? (a.from || a.to ? WINDOW_CANDLES : 30),
           from: a.from,
           to: a.to,
         },
         shape: { listKey: "results", keepLast: a.from === undefined },
+        partial: (data) =>
+          a.from && a.limit === undefined && (findList(data, "results")?.items.length ?? 0) >= WINDOW_CANDLES
+            ? "These are the first 1,000 candles of the window, which can hold more: pass limit, 10,000 at most, or a later from."
+            : undefined,
       }),
     }),
     define({
