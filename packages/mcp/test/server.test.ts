@@ -167,6 +167,29 @@ describe("MCP server", () => {
     await session.close();
   });
 
+  it("adds a coldkey's rewards to the kinds asked, which the API reads include_rewards without", async () => {
+    // As the API does: a kind named is a kind served, and include_rewards counts only where none is.
+    const rows = ["alpha_buy", "alpha_reward", "tao_transfer_in"].map((kind) => ({ kind }));
+    const session = await mockServer((request) => {
+      const { searchParams } = new URL(request.url);
+      const kinds = searchParams.get("kinds")?.split(",");
+      const rewards = searchParams.get("include_rewards") === "true";
+      const results = rows.filter(({ kind }) => (kinds ? kinds.includes(kind) : rewards || kind !== "alpha_reward"));
+      return json({ results, pagination: { page: 1, page_size: 25, has_next: false } });
+    });
+    const served = async (args: object) => {
+      const [, body] = textOf(await session.call("get_account_ledger", { coldkey, ...args })).split("\n\n");
+      return JSON.parse(body ?? "{}").results.map((row: { kind: string }) => row.kind);
+    };
+    assert.deepEqual(await served({ kinds: "alpha_buy", include_rewards: true }), ["alpha_buy", "alpha_reward"]);
+    assert.deepEqual(await served({ kinds: "alpha_buy" }), ["alpha_buy"]);
+    assert.deepEqual(await served({ include_rewards: true }), ["alpha_buy", "alpha_reward", "tao_transfer_in"]);
+    assert.deepEqual(await served({}), ["alpha_buy", "tao_transfer_in"]);
+    await served({ kinds: "alpha_reward, alpha_buy", include_rewards: true });
+    assert.equal(new URL(session.requests.at(-1)?.url ?? "").searchParams.get("kinds"), "alpha_reward, alpha_buy", "named already");
+    await session.close();
+  });
+
   it("sends the API's own default limit when a date bound is given", async () => {
     const session = await mockServer(() => json({ results: [] }));
     await session.call("get_subnet_candles", { netuid: 64 });
