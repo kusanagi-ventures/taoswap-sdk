@@ -55,14 +55,14 @@ type Row = JsonObject;
 const str = (row: Row, key: string) => (typeof row[key] === "string" ? (row[key] as string) : undefined);
 const num = (row: Row, key: string) => (Number.isInteger(row[key]) ? (row[key] as number) : undefined);
 
-/** Text written on chain, made fit for a title: one line, without control characters, at most 60 characters. */
+/** Text written on chain, made fit for a title: one line, without control characters, and too short to hold a whole address. */
 export function label(text: string | undefined): string | undefined {
   const flat = text
     ?.replace(/[\p{Cc}\p{Cf}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!flat) return undefined;
-  return ellipsis(flat, 60);
+  return ellipsis(flat, 40);
 }
 
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
