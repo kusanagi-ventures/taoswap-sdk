@@ -288,9 +288,22 @@ describe("explain_metric", () => {
     }
   });
 
+  it("reads a name that a validator's figure and a subnet's share as the subnet's, once a netuid is given", async () => {
+    const { answer, said, requests } = await ask({ metric: "alpha stake", netuid: 64 }, { alpha_stake: 5 });
+    assert.equal(requests.length, 1, said);
+    assert.equal(answer?.metric, "Stake (α)");
+    assert.deepEqual(
+      answer?.fields.map(({ name, value }) => [name, value]),
+      [["alpha_stake", 5]],
+    );
+    assert.match(said, /- alpha_stake: 5 \(In alpha/);
+    assert.match(said, /\nSee also: .*Root stake \/ Alpha stake \(validator\)/);
+    assert.equal((await ask({ metric: "alpha stake" })).answer?.metric, "Root stake / Alpha stake (validator)");
+  });
+
   it("gives a subnet's value only for a figure that is the subnet's", async () => {
     const row = { alpha_stake: 5, conviction: { holders: [] }, hyperparameters: { tempo: 360 }, flow_credited_tao: -2 };
-    for (const metric of ["alpha stake", "Holders (basket)", "Root registration", "Dominance"]) {
+    for (const metric of ["Holders (basket)", "Root registration", "Dominance"]) {
       const { answer, requests } = await ask({ metric, netuid: 64 }, row);
       assert.deepEqual([requests.length, answer?.values_url], [0, undefined], metric);
     }

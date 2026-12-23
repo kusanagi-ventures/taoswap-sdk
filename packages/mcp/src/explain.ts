@@ -309,7 +309,17 @@ export const explainMetric: ComputedTool = {
     const room = Math.floor(context.maxChars / 4);
     const glossary = context.glossary();
     const found = find(metric, figuresOf(glossary, context));
-    const figure = sure(metric, found);
+    const isAsked = (field: ResponseField) => namesOf(bare(field.path)).some((name) => plain(name) === asField(metric));
+    const served = subnetFields(schema, operations);
+    /** Where a subnet's own answer holds a figure: the glossary reads some elsewhere, for the whole network, that it holds too. */
+    const ownOf = ({ entry, title, uses }: Figure): Use[] =>
+      entry && entry.request !== SUBNETS_URL
+        ? served.filter((field) => isNamedBy(title, field.path)).map((field) => ({ operation: SUBNET, field }))
+        : uses.filter((use) => use.operation === SUBNET && !use.field.path.includes("[]"));
+    const named = sure(metric, found);
+    // One name can be a validator's figure and a subnet's field: a netuid says which.
+    const asked = named && netuid !== undefined && ownOf(named).length === 0 ? served.find(isAsked) : undefined;
+    const figure = (asked && found.find((one) => ownOf(one.figure).some(({ field }) => field.path === asked.path))?.figure) ?? named;
     const names = (list: { figure: Figure }[]) => [...new Set(list.map((one) => one.figure.title))];
     if (!figure) {
       const close = names(found.slice(0, 8));
@@ -321,15 +331,7 @@ export const explainMetric: ComputedTool = {
       throw new Refused(`${start}${ellipsis(known, context.maxChars - start.length - end.length)}${end}`);
     }
     const { entry, uses } = figure;
-    const isAsked = (field: ResponseField) => namesOf(bare(field.path)).some((name) => plain(name) === asField(metric));
-    // The glossary reads some figures elsewhere, for the whole network, that a subnet's own answer holds too.
-    const held = (field: ResponseField) => isNamedBy(figure.title, field.path);
-    const own =
-      entry && entry.request !== SUBNETS_URL
-        ? subnetFields(schema, operations)
-            .filter(held)
-            .map((field) => ({ operation: SUBNET, field }))
-        : uses.filter((use) => use.operation === SUBNET && !use.field.path.includes("[]"));
+    const own = ownOf(figure);
     // The field asked comes first: a short answer keeps it.
     const first = ({ field }: Use) => Number(isAsked(field) || sameWords(words(last(field.path)), words(metric)));
     const all = (netuid !== undefined && own.length ? own : uses).toSorted((a, b) => first(b) - first(a));
