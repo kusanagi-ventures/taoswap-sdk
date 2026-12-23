@@ -6,6 +6,7 @@ import {
   isEnum,
   type Metadata,
   moduleErrorName,
+  palletNamed,
   parseMetadata,
   type StorageEntry,
   storageNamed,
@@ -260,6 +261,13 @@ export class Chain {
   /** TAO per alpha of a subnet's pool, times 1e9; 0 for a subnet without a price. */
   async price(netuid: number, at: string): Promise<bigint> {
     return amount(await this.api("SwapRuntimeApi_current_alpha_price", u16(netuid), at), "the price");
+  }
+
+  /** The least TAO the chain takes in a stake, a swap or the sale of part of a position, in rao; 0 when the runtime states none. */
+  async minimumTrade(): Promise<bigint> {
+    const { metadata } = await this.runtime();
+    const stated = palletNamed(metadata, "SubtensorModule").constants.find((constant) => constant.name === "InitialMinStake");
+    return stated === undefined ? 0n : amount(decodeAll(metadata, stated.type, stated.value), "the minimum stake");
   }
 
   private async simulate(name: string, netuid: number, paid: bigint, at: string): Promise<Simulation> {

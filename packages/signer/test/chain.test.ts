@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
 import { NETWORKS, refusalText } from "../src/chain.ts";
+import { palletNamed } from "../src/metadata.ts";
 import { RuntimeMismatch } from "../src/pins.ts";
 import { Rpc, RpcError } from "../src/rpc.ts";
 import { blockHash, DEV_ADDRESS, FakeNode, metadataAnswer, OTHER, VALIDATOR } from "./helpers.ts";
@@ -182,6 +183,14 @@ describe("the chain", () => {
     assert.deepEqual(read("state_getRuntimeVersion"), [final]);
     assert.deepEqual(read("state_getStorageHash"), ["0x3a636f6465", final]);
     assert.deepEqual(read("state_call", "Metadata_metadata_at_version"), ["Metadata_metadata_at_version", "0x0f000000", final]);
+  });
+
+  it("reads the least the chain trades from the runtime's own constant", async () => {
+    const chain = new FakeNode().chain();
+    assert.equal(await chain.minimumTrade(), 2_000_000n);
+    const { constants } = palletNamed((await chain.runtime()).metadata, "SubtensorModule");
+    constants.splice(0);
+    assert.equal(await chain.minimumTrade(), 0n, "a runtime that states none leaves the chain to decide");
   });
 
   it("trusts no runtime once one fails its checks, and none of another transaction version", async () => {

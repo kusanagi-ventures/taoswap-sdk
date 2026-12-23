@@ -172,14 +172,20 @@ const stepPast = (amount: bigint, raoPerUnit: bigint) => {
 const UNMEASURED =
   "The node could not simulate this trade, so where its size takes the price is unknown: nothing was signed. Try again in a moment.";
 
-/** The runtime's simulation of a trade, or a refusal: a trade whose own price impact cannot be measured is not signed. */
+/**
+ * The runtime's simulation of a trade, or a refusal: a trade whose own price impact cannot be measured is not signed. The runtime
+ * answers zeros for a swap its pool cannot make.
+ */
 async function measure(simulate: () => Promise<Simulation>): Promise<Simulation> {
+  let simulated: Simulation;
   try {
-    return await simulate();
+    simulated = await simulate();
   } catch (caught) {
     if (caught instanceof RuntimeMismatch || caught instanceof UnknownBlock) throw caught;
     throw new Refused(UNMEASURED);
   }
+  if (simulated.tao <= 0n || simulated.alpha <= 0n) throw new Refused(UNMEASURED);
+  return simulated;
 }
 
 /** The pool's price just past a trade, times 1e9: TAO per alpha between the simulated trade and one a step larger. */
@@ -280,6 +286,14 @@ async function plan(
     if (limit <= 0n || limit >= price) throw noRoom();
     return limit;
   };
+  // The chain fails a smaller trade in its block and keeps the fee, which no cap counts.
+  const minimum = await chain.minimumTrade();
+  const largeEnough = (kind: string, tao: bigint, least = minimum) => {
+    if (tao < least)
+      throw new Refused(
+        `The chain takes no ${kind} worth under ${fromRao(minimum)} TAO, the pool's fee taken off, and keeps the transaction fee of one it fails: nothing was signed. Raise the amount.`,
+      );
+  };
   // What the caps count a sale as: its TAO at the pool's price, or what it simulates to where that is more.
   const worth = (amount: bigint, price: bigint, simulated: Simulation) => {
     const atPrice = (amount * price) / RAO;
@@ -295,7 +309,8 @@ async function plan(
     if (!policy.validators.includes(hotkey))
       throw new Refused(`The policy does not allow staking to ${hotkey}: its validators are ${policy.validators.join(", ")}.`);
     const amount = toRao(request.amount);
-    if (buy === 0)
+    if (buy === 0) {
+      largeEnough("stake", amount);
       return {
         kind: "stake",
         hotkey,
@@ -306,9 +321,11 @@ async function plan(
         taoValue: amount,
         spends: amount,
       };
+    }
     const price = await priced(buy);
     const limit = ceiling(price);
     const simulated = await measure(() => chain.simulateStake(buy, amount, at));
+    largeEnough("stake", simulated.tao);
     const after = await priceAfterStake(chain, at, buy, amount, simulated);
     return {
       kind: "stake",
@@ -329,9 +346,11 @@ async function plan(
       `The position with ${position.hotkey} on subnet ${sell} holds ${fromRao(position.stake)}, less than the ${fromRao(amount)} to sell.`,
     );
   const hotkey = decodeAddress(position.hotkey);
+  const part = amount < position.stake;
 
   if (buy === "tao") {
-    if (sell === 0)
+    if (sell === 0) {
+      if (part) largeEnough("unstake of part of a position", amount);
       return {
         kind: "unstake",
         hotkey: position.hotkey,
@@ -341,9 +360,11 @@ async function plan(
         expected: { receive: amount, unit: "TAO" },
         taoValue: amount,
       };
+    }
     const price = await priced(sell);
     const limit = floor(price);
     const simulated = await measure(() => chain.simulateUnstake(sell, amount, at));
+    if (part) largeEnough("unstake of part of a position", simulated.tao);
     const after = await priceAfterUnstake(chain, at, sell, amount, price, simulated);
     return {
       kind: "unstake",
@@ -367,6 +388,7 @@ async function plan(
   const ratio = (from * RAO) / to;
   const limit = floor(ratio);
   const sold = await measure(() => chain.simulateUnstake(sell, amount, at));
+  largeEnough("swap", sold.tao, minimum + 1n);
   const bought = await measure(() => chain.simulateStake(buy, sold.tao, at));
   const fromAfter = await priceAfterUnstake(chain, at, sell, amount, from, sold);
   const toAfter = await priceAfterStake(chain, at, buy, sold.tao, bought);
@@ -493,6 +515,9 @@ export function executeTrade(deps: TradeDeps, request: TradeRequest): Promise<Tr
   return next;
 }
 
+/** Left in the wallet by a stake of its own TAO, for the transaction fee: twice what a trade pays. */
+const FEE_ROOM = 2_000_000n;
+
 /** A cap of the policy, in rao. */
 const capOf = (tao: number) => BigInt(Math.round(tao * 1e9));
 
@@ -550,6 +575,10 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
     const free = await chain.free(account);
     if (free < planned.spends)
       throw new Refused(`${account} holds ${fromRao(free)} free TAO, less than the ${fromRao(planned.spends)} to stake.`);
+    if (!viaProxy && free < planned.spends + FEE_ROOM)
+      throw new Refused(
+        `${account} holds ${fromRao(free)} free TAO and pays the transaction fee from it: stake ${fromRao(free - FEE_ROOM)} at most.`,
+      );
   }
 
   // A stake's limit is a ceiling, a sale's a floor: either way the price must not end on the far side of it.
