@@ -296,10 +296,7 @@ async function plan(
         `The chain takes no ${kind} worth under ${fromRao(minimum)} TAO, the pool's fee taken off, and keeps the transaction fee of one it fails: nothing was signed. Raise the amount${orElse}.`,
       );
   };
-  // Only "all" sells whole: a named amount leaves behind what the position earns until its block, however close to the whole it is.
-  const largeEnoughPart = (tao: bigint) => {
-    if (!whole) largeEnough("unstake of part of a position", tao, minimum, ', or sell it whole with "all"');
-  };
+  const largeEnoughPart = (tao: bigint) => largeEnough("unstake of part of a position", tao, minimum, ', or sell it whole with "all"');
   // What the caps count a sale as: its TAO at the pool's price, or what it simulates to where that is more.
   const worth = (amount: bigint, price: bigint, simulated: Simulation) => {
     const atPrice = (amount * price) / RAO;
@@ -355,7 +352,7 @@ async function plan(
 
   if (buy === "tao") {
     if (sell === 0) {
-      largeEnoughPart(amount);
+      if (amount < position.stake) largeEnoughPart(amount);
       return {
         kind: "unstake",
         hotkey: position.hotkey,
@@ -369,7 +366,8 @@ async function plan(
     const price = await priced(sell);
     const limit = floor(price);
     const simulated = await measure(() => chain.simulateUnstake(sell, amount, at));
-    largeEnoughPart(simulated.tao);
+    // A named amount leaves behind what the position earns until its block, however close to the whole it is.
+    if (!whole) largeEnoughPart(simulated.tao);
     const after = await priceAfterUnstake(chain, at, sell, amount, price, simulated);
     return {
       kind: "unstake",
