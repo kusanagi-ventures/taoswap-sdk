@@ -124,3 +124,19 @@ def test_the_export_past_the_depth_of_the_pages_says_how_to_reach_every_movement
     assert "one subnet at a time with --netuid (0 is root), then the TAO transfers, which belong to none, with --transfers." in said
     assert run(monkeypatch, "coldkey-tax-export/export.py", serve, *arguments, "--transfers") == 1
     assert asked == [None, "tao_transfer_in,tao_transfer_out"]
+
+
+def test_the_yields_say_whether_they_compound_and_what_is_staked(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    row = {"identity": None, "hotkey": "5F" * 24, "take": 18.0, "apy_7d": 3.65, "apy_30d": 3.65, "nominator_return_7d_tao": 7.0}
+    answer = {"yields_as_of": "2026-12-22", "results": [{**row, "stake": 11_800.0, "stake_weight_tao": 10_000.0, "vtrust": None}]}
+    said = {}
+    for netuid in ("0", "64"):
+        assert run(monkeypatch, "validator-yields/compare.py", lambda _: httpx.Response(200, json=answer), netuid) == 0
+        said[netuid] = capsys.readouterr().out
+    # On root the stake weight counts the stake once as the subnet's own and again by the TAO weight.
+    assert "stake (TAO)" in said["0"] and " 10,000 " in said["0"]
+    assert "stake (alpha)" in said["64"] and " 11,800 " in said["64"]
+    assert "the yield of TAO staked on root with the validator, after its take: it does not compound, so it equals the APR." in said["0"]
+    assert "the yield of alpha staked to the validator on this subnet, after its take, compounded every epoch." in said["64"]
