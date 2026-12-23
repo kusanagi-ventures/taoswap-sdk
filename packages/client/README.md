@@ -44,7 +44,7 @@ try {
 
 ## Pagination
 
-`paginate(path, init, options)` yields the rows of an answer's list across pages: it walks `page`, follows the `before` cursor on `/trades/`, and on `/account-transactions/` steps `offset` by the rows received until a short or empty page, whatever `limit` the server honours; `listKey` picks `transfers` or `stake_transfers` there.
+`paginate(path, init, options)` yields the rows of an answer's list across pages: it follows the list's cursor where the API serves one (`before` on `/trades/`; `after` on a validator's or a subnet's `delegators` and on a fund's deposits and swaps), which a row that arrives meanwhile does not shift, else walks `page`, and on `/account-transactions/` steps `offset` by the rows received until a short or empty page, whatever `limit` the server honours; `listKey` picks `transfers` or `stake_transfers` there, and `delegators` on a validator or a subnet.
 
 The API serves pages that start at most 10,000 rows deep (`pagination.reachable_count` says how many rows a walk can reach). When that cap ends a walk before the list does, `paginate` first yields every reachable row, then throws a `TaoswapError` with the code `LIST_TRUNCATED`: narrow the query (a date range, one netuid, fewer kinds), or pass `allowTruncated: true` to accept the cut. A walk also stops with `PAGE_LIMIT` after 1,000 pages unless you set `maxPages`, and with `PAGINATION_STALLED` if the API ever pointed back to a page already read.
 

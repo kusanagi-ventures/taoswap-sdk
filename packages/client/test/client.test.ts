@@ -499,6 +499,44 @@ describe("Taoswap client", () => {
     assert.equal(last.get("page"), null);
   });
 
+  it("follows the cursor of a list that has one, in the envelope that list is paged by", async () => {
+    // Served as the API does: newest first, `after` naming the last row read, and `page` ignored beside it.
+    const deposits = [5, 4, 3, 2, 1];
+    const { client, calls } = mock((request) => {
+      const { pathname, searchParams } = new URL(request.url);
+      const after = searchParams.get("after");
+      const page = after ? 1 : Number(searchParams.get("page") ?? 1);
+      const start = after ? deposits.indexOf(Number(after)) + 1 : (page - 1) * 2;
+      const rows = deposits.slice(start, start + 2);
+      const next = start + 2 < deposits.length ? String(rows.at(-1)) : null;
+      // One more arrives once the first page is out, and moves every page number.
+      if (calls.length === 1) deposits.unshift(6);
+      const paged = { page, page_size: 2, total_count: 5, has_next: next !== null, has_previous: false, next_cursor: next };
+      if (pathname.startsWith("/v1/")) return json({ results: rows.map((n) => ({ n })), pagination: paged });
+      return json({ delegators: rows.map((n) => ({ n })), delegators_pagination: paged });
+    });
+    const numbers = async (walk: AsyncIterable<unknown>) => {
+      const rows: number[] = [];
+      for await (const row of walk) rows.push((row as { n: number }).n);
+      return rows;
+    };
+    const hotkey = "5GKH9FPPnWSUoeeTJp19wVtd84XqFW4pyK2ijV2GsFbhTrP1";
+    const init = { path: { hotkey }, query: { page: 1, page_size: 2 } };
+    assert.deepEqual(await numbers(client.paginate("/v1/beta-baskets/{hotkey}/deposits/", init)), [5, 4, 3, 2, 1]);
+    assert.deepEqual(
+      calls.map((request) => [new URL(request.url).searchParams.get("after"), new URL(request.url).searchParams.get("page")]),
+      [
+        [null, "1"],
+        ["4", null],
+        ["2", null],
+      ],
+    );
+    const delegators = client.paginate("/v2/validators/{hotkey}/", init, { listKey: "delegators" });
+    assert.deepEqual(await numbers(delegators), [6, 5, 4, 3, 2, 1], "a total that moved meanwhile cuts nothing");
+    const resumed = { path: { hotkey }, query: { after: "4", page_size: 2 } };
+    assert.deepEqual(await numbers(client.paginate("/v1/beta-baskets/{hotkey}/deposits/", resumed, { maxItems: 3 })), [3, 2, 1]);
+  });
+
   it("throws LIST_TRUNCATED once the depth cap ends a walk early, unless allowTruncated", async () => {
     const { client } = mock((request) => {
       const page = Number(new URL(request.url).searchParams.get("page") ?? 1);

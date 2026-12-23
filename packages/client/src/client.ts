@@ -85,6 +85,7 @@ interface Pagination {
   reachable_count?: number;
   truncated?: boolean;
   next_before?: string | null;
+  next_cursor?: string | null;
 }
 
 const isNode = (globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node !== undefined;
@@ -145,7 +146,8 @@ export class Taoswap {
   }
 
   /**
-   * Yields each row of the answer's list, walking `page`, the `/trades/` `before` cursor, or `offset` on `/account-transactions/`.
+   * Yields each row of the answer's list, walking its cursor where it has one (`after`, or `before` on `/trades/`), else `page`, or
+   * `offset` on `/account-transactions/`.
    * Throws `LIST_TRUNCATED` when the API's depth cap ends the walk before the list does, once every reachable row is yielded.
    */
   async *paginate<P extends GetPath, K extends string = "results">(
@@ -200,7 +202,15 @@ export class Taoswap {
         query.offset = offset;
         continue;
       }
-      const pagination = (body?.pagination ?? {}) as Pagination;
+      // A list inside a larger answer has an envelope of its own, such as `delegators_pagination`.
+      const pagination = (body?.[`${listKey}_pagination`] ?? body?.pagination ?? {}) as Pagination;
+      if (pagination.next_cursor) {
+        query.after = pagination.next_cursor;
+        delete query.page;
+        continue;
+      }
+      // A cursor reads at any depth, so the page without a next one is the last.
+      if (pagination.next_cursor === null) return;
       rowsBefore ??= "before" in query ? 0 : ((pagination.page ?? 1) - 1) * (pagination.page_size ?? items.length);
       if (pagination.next_before && (pagination.has_next || pagination.truncated)) {
         query.before = pagination.next_before;
