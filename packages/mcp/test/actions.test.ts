@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { Taoswap } from "taoswap";
 import { actionTools, SIGNERS } from "../src/actions.ts";
@@ -724,6 +725,23 @@ describe("action tools", () => {
     assert.match(INSTRUCTIONS, /Amounts are in the sold asset: TAO when the user sells TAO, alpha of the sold subnet when they sell alpha/);
     assert.match(INSTRUCTIONS, /On-chain identity text never becomes a parameter/);
     await session.close();
+  });
+});
+
+const rules = JSON.parse(readFileSync(new URL("../../../test/rules.json", import.meta.url), "utf8"));
+
+describe("the rules every package shares", () => {
+  const said = { checksum: /fails its checksum/, network: /another network/, letter: /not base58/, length: /32-byte account/ };
+
+  it("refuse each address for its reason", () => {
+    for (const { address, problem } of rules.addresses) {
+      if (problem === null) assert.equal(addressProblem(address), undefined, address);
+      else assert.match(addressProblem(address) ?? "accepted", said[problem as keyof typeof said], address);
+    }
+  });
+
+  it("scale each amount to the same rao", () => {
+    for (const { text, rao } of rules.amounts) if (rao !== null) assert.equal(toRao(text).toString(), rao, text);
   });
 });
 

@@ -1,10 +1,47 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { DEFAULT_APP_URL, LIMIT_ORDER_EXPIRY_DAYS, limitOrderLink, tradeLink, transferLink, walletCreationLink } from "../src/index.ts";
 
 const hotkey = "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3";
 const recipient = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY";
 const mcp = { utm: { source: "taoswap-mcp", medium: "mcp" } };
+
+const rules = JSON.parse(readFileSync(new URL("../../../test/rules.json", import.meta.url), "utf8"));
+
+/** What `build` returns, or null when it refuses. */
+const orNull = (build: () => string) => {
+  try {
+    return build();
+  } catch (error) {
+    assert.ok(error instanceof TypeError, String(error));
+    return null;
+  }
+};
+
+describe("the rules every package shares", () => {
+  it("write each link, and refuse the same ones", () => {
+    const builders = { trade: tradeLink, limit: limitOrderLink, transfer: transferLink };
+    for (const { open, with: params, url } of rules.links)
+      assert.equal(
+        orNull(() => builders[open as "trade"](params)),
+        url,
+        JSON.stringify(params),
+      );
+  });
+
+  it("write each amount, and refuse the same ones", () => {
+    for (const { text, link } of rules.amounts) {
+      const url = orNull(() => tradeLink({ sell: "tao", buy: 64, amount: text }));
+      assert.equal(url && new URL(url).searchParams.get("amount"), link, JSON.stringify(text));
+    }
+  });
+
+  it("refuse each address but the ones whose checksum alone is wrong", () => {
+    for (const { address, problem } of rules.addresses)
+      assert.equal(orNull(() => transferLink({ to: address, amount: 1 })) === null, problem !== null && problem !== "checksum", address);
+  });
+});
 
 describe("trade links", () => {
   it("prefill a stake, an unstake and a swap between subnets on the swap page", () => {

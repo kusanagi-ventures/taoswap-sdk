@@ -1,0 +1,61 @@
+{
+  "about": "The rules each package writes for itself, since none imports another. The client, the MCP server, the signer and the Python client all run these cases. An address with a wrong checksum passes the JavaScript client, which only knows its shape. `link` is how a taoswap.org link writes the amount, `null` when it is refused.",
+  "addresses": [
+    { "address": "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3", "problem": null },
+    { "address": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY", "problem": null },
+    { "address": "5CszMVts9ueMUSKdAwLFSLT7u4oyxN7fUBpo8Z3ETw1ggMUV", "problem": null },
+    { "address": "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc4", "problem": "checksum" },
+    { "address": "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZA3c", "problem": "checksum" },
+    { "address": "15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5", "problem": "network" },
+    { "address": "5F4t0yWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3", "problem": "letter" },
+    { "address": "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3\n", "problem": "letter" },
+    { "address": " 5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3", "problem": "letter" },
+    { "address": "", "problem": "letter" },
+    { "address": "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZA", "problem": "length" },
+    { "address": "555555555555555555555555555555555555555555555555555555555555555555", "problem": "length" }
+  ],
+  "amounts": [
+    { "text": "1.5", "rao": "1500000000", "link": "1.5" },
+    { "text": "007.500", "rao": "7500000000", "link": "7.5" },
+    { "text": "0.000001", "rao": "1000", "link": "0.000001" },
+    { "text": "21000000", "rao": "21000000000000000", "link": "21000000" },
+    { "text": "0.000000001", "rao": "1", "link": null },
+    { "text": "0.0000000001", "rao": null, "link": null },
+    { "text": "0", "rao": null, "link": null },
+    { "text": "0.000", "rao": null, "link": null },
+    { "text": "-1", "rao": null, "link": null },
+    { "text": "1,5", "rao": null, "link": null },
+    { "text": ".5", "rao": null, "link": null },
+    { "text": "5.", "rao": null, "link": null },
+    { "text": " 1", "rao": null, "link": null },
+    { "text": "1\n", "rao": null, "link": null },
+    { "text": "1e3", "rao": null, "link": null },
+    { "text": "0x10", "rao": null, "link": null },
+    { "text": "٣", "rao": null, "link": null },
+    { "text": "", "rao": null, "link": null }
+  ],
+  "links": [
+    { "open": "trade", "with": { "sell": "tao", "buy": 64, "amount": "10" }, "url": "https://taoswap.org/?sell=tao&buy=64&amount=10" },
+    {
+      "open": "trade",
+      "with": { "sell": 0, "buy": 64, "amount": "1", "hotkey": "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3" },
+      "url": "https://taoswap.org/?sell=root&buy=64&amount=1&hotkey=5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3"
+    },
+    { "open": "trade", "with": { "sell": "tao", "buy": "tao", "amount": "1" }, "url": null },
+    { "open": "trade", "with": { "sell": "tao", "buy": 65536, "amount": "1" }, "url": null },
+    {
+      "open": "limit",
+      "with": { "side": "sell", "netuid": 64, "amount": "all", "price": "0.000000005", "expiryDays": 7 },
+      "url": "https://taoswap.org/swap/limit?sell=64&amount=all&price=0.000000005&expiry=7"
+    },
+    { "open": "limit", "with": { "side": "buy", "netuid": 64, "usd": "25.5" }, "url": "https://taoswap.org/swap/limit?buy=64&usd=25.5" },
+    { "open": "limit", "with": { "side": "buy", "netuid": 64, "amount": "all" }, "url": null },
+    { "open": "limit", "with": { "side": "buy", "netuid": 0, "amount": "1" }, "url": null },
+    { "open": "limit", "with": { "side": "buy", "netuid": 64, "expiryDays": 2 }, "url": null },
+    {
+      "open": "transfer",
+      "with": { "to": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY", "amount": "1.5" },
+      "url": "https://taoswap.org/send?to=5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY&amount=1.5"
+    }
+  ]
+}
