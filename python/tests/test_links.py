@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -13,6 +15,34 @@ from taoswap import limit_order_link, trade_link, transfer_link, wallet_creation
 HOTKEY = "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3"
 RECIPIENT = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
 MCP: taoswap.Utm = {"source": "taoswap-mcp", "medium": "mcp"}
+
+
+RULES = json.loads((Path(__file__).parents[2] / "test" / "rules.json").read_text(encoding="utf-8"))
+
+
+def or_none(build: Any, **params: Any) -> str | None:
+    """The link, or None when it is refused."""
+    try:
+        return str(build(**params))
+    except ValueError:
+        return None
+
+
+def test_the_rules_every_package_shares() -> None:
+    builders = {"trade": trade_link, "limit": limit_order_link, "transfer": transfer_link}
+    for case in RULES["links"]:
+        params = {"expiry_days" if name == "expiryDays" else name: value for name, value in case["with"].items()}
+        assert or_none(builders[case["open"]], **params) == case["url"], params
+    for case in RULES["amounts"]:
+        url = or_none(trade_link, sell="tao", buy=64, amount=case["text"])
+        assert (url and parse_qs(urlsplit(url).query)["amount"][0]) == case["link"], case
+    said = {"checksum": "fails its checksum", "network": "another network", "letter": "is not base58", "length": "32-byte account"}
+    for case in RULES["addresses"]:
+        if case["problem"] is None:
+            assert or_none(transfer_link, to=case["address"], amount=1), case
+        else:
+            with pytest.raises(ValueError, match=said[case["problem"]]):
+                transfer_link(to=case["address"], amount=1)
 
 
 def test_trade_links_prefill_a_stake_an_unstake_and_a_swap() -> None:

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { verify } from "@scure/sr25519";
 import { blake2b128, blake2b256, decodeAddress, encodeAddress, twox64, twox128 } from "../src/hash.ts";
 import { isPhrase, keypairFromPhrase, newPhrase } from "../src/keys.ts";
 import { compact, concat, fromHex, Reader, toHex, u16, u32, u64 } from "../src/scale.ts";
+import { toRao } from "../src/trade.ts";
 import { DEV_ADDRESS, DEV_PHRASE } from "./helpers.ts";
 
 const text = (value: string) => new TextEncoder().encode(value);
@@ -77,6 +79,25 @@ describe("hashes and addresses", () => {
     assert.throws(() => decodeAddress(DEV_ADDRESS.slice(0, -3)), /not the address of a 32-byte account/);
     assert.throws(() => decodeAddress("0x1234"), /not a Bittensor address/);
     assert.throws(() => encodeAddress(new Uint8Array(31)), RangeError);
+  });
+});
+
+describe("the rules every package shares", () => {
+  const rules = JSON.parse(readFileSync(new URL("../../../test/rules.json", import.meta.url), "utf8"));
+
+  it("refuse each address for its reason", () => {
+    const said = { checksum: /fails its checksum/, network: /another network/, letter: /not a Bittensor address/, length: /./ };
+    for (const { address, problem } of rules.addresses) {
+      if (problem === null) assert.equal(encodeAddress(decodeAddress(address)), address);
+      else assert.throws(() => decodeAddress(address), said[problem as keyof typeof said], address);
+    }
+  });
+
+  it("read each amount as the same rao, and refuse the same ones", () => {
+    for (const { text, rao } of rules.amounts) {
+      if (rao === null) assert.throws(() => toRao(text), /amount must be/, JSON.stringify(text));
+      else assert.equal(toRao(text).toString(), rao, text);
+    }
   });
 });
 
