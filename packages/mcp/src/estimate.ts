@@ -1,23 +1,22 @@
 /** Indicative trade figures from the API's price and pool reserves, by the chain's own swap: a weighted pool, the fee taken off the input. */
 
-/** One subnet's pool as the API reads it: price in TAO per alpha, reserves in TAO and in alpha, swap fee over `FEE_SCALE`. */
+/** One subnet's pool as the API reads it: price in TAO per alpha, reserves in TAO and in alpha. */
 export interface Pool {
   price: number;
   tao: number;
   alpha: number;
-  fee: number;
 }
 
+/** A swap fee is a share of what the swap takes in, over this. */
 const FEE_SCALE = 65535;
 
 /** The chain's first default swap fee, for a subnet whose own the API has not read. */
 export const DEFAULT_FEE = 33;
 
-/** A swap fee the API serves, over `FEE_SCALE`. */
-export const poolFee = (served: unknown): number =>
-  typeof served === "number" && Number.isInteger(served) && served >= 0 && served < FEE_SCALE ? served : DEFAULT_FEE;
+/** The swap fee the API serves for a subnet, undefined when it has read none. */
+export const servedFee = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value < FEE_SCALE ? value : undefined;
 
-/** That fee as a share of what the swap takes in. */
 export const feeRate = (fee: number): number => fee / FEE_SCALE;
 
 /** The chain's least stake, `DefaultMinStake`, in TAO. */
@@ -71,12 +70,12 @@ const alphaOut = (pool: Pool, tao: bigint): bigint => swapOut(tao, pool.tao, poo
 const taoOut = (pool: Pool, alpha: bigint): bigint => swapOut(alpha, pool.alpha, pool.tao, weightRatio(pool));
 
 /**
- * The swap fee a trade pays, once: to the pool of the subnet sold, or of the one bought where free TAO or root pays. The default fee
- * where `pools` lacks that pool.
+ * The swap fee a trade pays, once: to the pool of the subnet sold, or of the one bought where free TAO or root pays. Undefined where
+ * `fees` holds none for that pool.
  */
-export function tradeFee(sell: "tao" | number, buy: "tao" | number, pools: ReadonlyMap<number, Pool>): number {
-  const pool = sell === "tao" || sell === 0 ? (buy === "tao" ? undefined : pools.get(buy)) : pools.get(sell);
-  return pool?.fee ?? DEFAULT_FEE;
+export function tradeFee(sell: "tao" | number, buy: "tao" | number, fees: ReadonlyMap<number, number>): number | undefined {
+  const payer = sell === "tao" || sell === 0 ? buy : sell;
+  return payer === "tao" ? undefined : fees.get(payer);
 }
 
 /**
@@ -88,13 +87,13 @@ export function estimateTrade(
   buy: "tao" | number,
   amount: number,
   pools: ReadonlyMap<number, Pool>,
+  fee = DEFAULT_FEE,
 ): TradeEstimate | undefined {
   if (!Number.isFinite(amount) || amount <= 0) return undefined;
   const from = sell === "tao" || sell === 0 ? null : pools.get(sell);
   const to = buy === "tao" || buy === 0 ? null : pools.get(buy);
   if (from === undefined || to === undefined) return undefined;
   if (from === null && to === null) return { receive: amount, spot: amount, priceImpactPercent: 0, feePercent: 0 };
-  const fee = tradeFee(sell, buy, pools);
   const net = afterFee(inRao(amount), fee);
   let bought: bigint;
   let spot: number;
@@ -119,10 +118,16 @@ export const leastStake = (fee: number): number => Math.ceil((MIN_STAKE_TAO / (1
  * The TAO a trade moves once the pool's fee is off, which the chain holds against its least stake: what a stake pays in, what an unstake
  * brings, or what passes between the two halves of a swap. Undefined when the subnet sold has no pool in `pools`.
  */
-export function taoMoved(sell: "tao" | number, buy: "tao" | number, amount: number, pools: ReadonlyMap<number, Pool>): number | undefined {
+export function taoMoved(
+  sell: "tao" | number,
+  buy: "tao" | number,
+  amount: number,
+  pools: ReadonlyMap<number, Pool>,
+  fee = DEFAULT_FEE,
+): number | undefined {
   if (!Number.isFinite(amount)) return undefined;
   if (sell === 0 || (sell === "tao" && buy === 0)) return amount;
-  const net = afterFee(inRao(amount), tradeFee(sell, buy, pools));
+  const net = afterFee(inRao(amount), fee);
   if (sell === "tao") return fromRao(net);
   const from = pools.get(sell);
   return from && fromRao(taoOut(from, net));
@@ -138,11 +143,12 @@ export function priceMovePercent(
   buy: "tao" | number,
   amount: number,
   pools: ReadonlyMap<number, Pool>,
+  fee = DEFAULT_FEE,
 ): number | undefined {
   if (!Number.isFinite(amount) || amount <= 0) return undefined;
   const from = sell === "tao" || sell === 0 ? undefined : pools.get(sell);
   const to = buy === "tao" || buy === 0 ? undefined : pools.get(buy);
-  const paid = afterFee(inRao(amount), tradeFee(sell, buy, pools));
+  const paid = afterFee(inRao(amount), fee);
   const net = fromRao(paid);
   if (sell === "tao" && to) {
     const left = to.alpha - fromRao(alphaOut(to, paid));
