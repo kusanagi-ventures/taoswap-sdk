@@ -165,7 +165,9 @@ describe("prepare_indicator", () => {
     assert.match(dear.method, /pays the pool's current fee of 1%\./);
     assert.ok(dear.said.includes(dear.method));
     assert.ok(dear.result_percent < usual.result_percent - 5, `${dear.result_percent} against ${usual.result_percent}`);
-    assert.deepEqual(unread, usual);
+    assert.equal(unread.result_percent, usual.result_percent);
+    assert.match(usual.method, /the pool's current fee of 0\.05%\./);
+    assert.match(unread.method, /the pool's default fee of 0\.05%\./);
   });
 
   it("returns the link the app reads, the lines' latest values and the test, stating its limits", async () => {

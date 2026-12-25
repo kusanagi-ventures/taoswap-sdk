@@ -1,7 +1,7 @@
 import { type Taoswap, TaoswapError } from "taoswap";
 import type { z } from "zod";
 import type { ApiOperation, OpenApiDocument } from "./catalog.ts";
-import { poolFee } from "./estimate.ts";
+import { servedFee } from "./estimate.ts";
 import type { GlossaryEntry } from "./explain.ts";
 import type { Bar } from "./formula.ts";
 
@@ -102,13 +102,14 @@ export interface Candle extends Bar {
 
 /**
  * A subnet's own candles, oldest first. A netuid changes hands and the API serves its whole history, where earlier candles price
- * another token: those that start before the subnet registered are left out, and `registered` says when it did. `fee` is its pool's.
+ * another token: those that start before the subnet registered are left out, and `registered` says when it did. `fee` is what its pool
+ * takes, undefined when the API has read none.
  */
 export async function readCandles(
   { client, signal }: Reads,
   query: { netuid: number; resolution: Resolution; limit: number; from?: string; to?: string },
   consequence = "",
-): Promise<{ url: string; candles: Candle[]; registered: number | undefined; fee: number }> {
+): Promise<{ url: string; candles: Candle[]; registered: number | undefined; fee: number | undefined }> {
   const { netuid, resolution } = query;
   const url = client.url("/subnet-price-history/", query);
   const subnet = client.url(`/v2/subnets/${netuid}/`, SUBNET_QUERY);
@@ -125,7 +126,7 @@ export async function readCandles(
   const since = row.registered_at ? Math.floor(Date.parse(row.registered_at) / 1000) : Number.NEGATIVE_INFINITY;
   const whole = answer.results.filter((candle) => candle.open > 0 && candle.close > 0);
   const candles = whole.filter((candle) => candle.time >= since);
-  return { url, candles, registered: candles.length < whole.length ? since : undefined, fee: poolFee(row.swap_fee_rate) };
+  return { url, candles, registered: candles.length < whole.length ? since : undefined, fee: servedFee(row.swap_fee_rate) };
 }
 
 /** How long after its end a candle can still change, in seconds: the API indexes a block within about a minute. */

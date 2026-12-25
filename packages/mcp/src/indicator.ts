@@ -16,7 +16,7 @@ import {
   WIDTHS,
   wholeCandles,
 } from "./computed.ts";
-import { feeRate } from "./estimate.ts";
+import { DEFAULT_FEE, feeRate } from "./estimate.ts";
 import { FORMULA_LENGTH, type Formula, FormulaError, MAX_BARS, MAX_LINES, MAX_WINDOWS, NAME_LENGTH, parseFormula } from "./formula.ts";
 
 /** The history a test reads: every 4-hour candle since alpha trades, and what keeps an answer of the API under a second. */
@@ -28,8 +28,8 @@ const RECENT_TRADES = 10;
 const EXAMPLE =
   "fast = ema(close, 21); slow = ema(close, 55); entry = crossover(fast, slow) and rsi(close, 14) > 50; exit = crossunder(fast, slow)";
 /** How a test trades, at the fee the pool takes now: the API keeps no history of it. */
-const method = (fee: number): string =>
-  `Each order fills at the open that follows its signal and pays the pool's current fee of ${Number((feeRate(fee) * 100).toPrecision(2))}%. Price impact, slippage and staking rewards are left out.`;
+const method = (fee: number | undefined): string =>
+  `Each order fills at the open that follows its signal and pays the pool's ${fee === undefined ? "default" : "current"} fee of ${Number((feeRate(fee ?? DEFAULT_FEE) * 100).toPrecision(2))}%. Price impact, slippage and staking rewards are left out.`;
 const CAVEAT =
   "What a rule did on past candles says nothing of what it will do: tell the user so, and give this as information, never as advice.";
 
@@ -53,7 +53,7 @@ function read(source: string): Formula {
 }
 
 /** What a test showed, in the order a reader needs it. */
-function verdict(test: Backtest, width: string, url: string, fee: number): string[] {
+function verdict(test: Backtest, width: string, url: string, fee: number | undefined): string[] {
   const closed = test.trades.length;
   const lines = [
     `Tested on ${test.candles.toLocaleString("en-US")} ${width} candles, ${stamp(test.from, true)} to ${stamp(test.to, true)} (GET ${url}): ${closed} ${closed === 1 ? "trade" : "trades"} closed, ${test.won} of them gaining${test.open ? ", one still open" : ""}. The rules gave ${signed(test.resultPercent)}, holding from the first candle ${signed(test.holdPercent)}. Deepest fall ${test.worstDropPercent.toFixed(1)}%, in a position ${test.exposurePercent.toFixed(0)}% of the time.`,
@@ -147,7 +147,7 @@ export const prepareIndicator: ComputedTool = {
       throw new Refused(
         [`Subnet ${netuid} has no whole ${width} candle to draw on: GET ${candlesUrl}.`, ...cut, "No link was prepared."].join(" "),
       );
-    const { latest: values, test } = replay(formula, candles, feeRate(fee), seconds);
+    const { latest: values, test } = replay(formula, candles, feeRate(fee ?? DEFAULT_FEE), seconds);
     const latest = Object.fromEntries(
       formula.lines.map((line, i) => [line.name, Number.isFinite(values[i]) ? (values[i] as number) : null]),
     );
