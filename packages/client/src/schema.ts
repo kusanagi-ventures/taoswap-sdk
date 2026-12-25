@@ -37,7 +37,7 @@ export interface paths {
         };
         /**
          * Accounts ranked by total TAO
-         * @description Every coldkey of the latest daily balance snapshot, ranked by total value: free TAO, plus the reserved balance (proxy and identity deposits), plus root stake, plus alpha valued in TAO, plus root rewards (the coldkey's shares in the root validators' funds, at what a claim would pay). The amounts are integers in rao and the USD values numbers. Rank ascending, page-number pagination.
+         * @description Every coldkey of the latest daily balance snapshot, ranked by total value: free TAO, plus the reserved balance (proxy and identity deposits), plus root stake, plus alpha valued in TAO, plus root rewards (the coldkey's shares in the root validators' funds, at pool prices). The amounts are integers in rao and the USD values numbers. Rank ascending, page-number pagination.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -301,7 +301,7 @@ export interface paths {
         };
         /**
          * One coldkey's under-performing delegations
-         * @description One coldkey's stake on hotkeys that are miners rather than validators on their subnet, which earn no validator dividends: per delegation, the alpha amount, its value in TAO, the subnet's validator APR and APY averaged by stake, in percent, and the TAO it forgoes per day at that APR.
+         * @description One coldkey's stake on hotkeys that are miners rather than validators on their subnet and earned no validator dividends there in 7 days, through a child included: per delegation, the alpha amount, its value in TAO, the subnet's validator APR and APY averaged by stake, in percent, and the TAO it forgoes per day at that APR.
          *
          *     **Rate limit**: 600 requests per minute per IP (scope `anon`).
          */
@@ -532,7 +532,7 @@ export interface paths {
         };
         /**
          * Root dividends per validator for one coldkey
-         * @description Per validator whose fund the coldkey's root stake earned shares of, or whose shares it bought, since its last claim of that fund: the shares, their value when paid, the stake held, and the purchases with the τ they held. With the position's value now they split its return into the dividends and the basket's move since, and state the whole position's return.
+         * @description Per validator whose fund the coldkey's root stake earned shares of, or whose shares it bought, since its last claim of that fund or sale of every share: the shares, their value when paid, the stake held, and the purchases with the τ they held. With the position's value now they split its return into the dividends and the basket's move since, and state the whole position's return.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -758,7 +758,7 @@ export interface paths {
         };
         /**
          * A wallet's bridge orders opened through Taoswap, newest first
-         * @description The 10 newest TAO.com bridge orders a coldkey or an EVM address opened through Taoswap, or either of them when both are given; 400 when neither is. An order the chains disproved, such as a revert or another signer, is left out.
+         * @description The 10 newest TAO.com bridge orders a coldkey or an EVM address opened through Taoswap, or either of them when both are given; 400 when neither is. An order the chains disproved, such as a revert or another signer, is left out. Of those still `open`, a claim until the chains judge it, only the 3 newest are given.
          *
          *     **Rate limit**: 600 requests per minute per IP (scope `anon`).
          */
@@ -898,7 +898,7 @@ export interface paths {
         };
         /**
          * Every τ and α movement of one coldkey, whatever wrapped it
-         * @description Every movement of TAO or alpha that changed what one coldkey holds, newest first by block and event: buys, sells, swaps, moves and transfers of alpha, burns, gamma mints paid in TAO, and TAO transfers. A row reads the same whether the movement was signed directly, batched or proxied; `kind` gives its direction, so `alpha_rao` and `tao_rao` are unsigned. Rewards are left out unless `include_rewards=true`, and `netuid` also leaves out TAO transfers. Page-number pagination.
+         * @description Every movement of TAO or alpha that changed what one coldkey holds, newest first by block and event: buys, sells, swaps, moves and transfers of alpha, burns, gamma mints paid in TAO, shares of a validator's basket bought and sold, and TAO transfers. A row reads the same whether the movement was signed directly, batched or proxied; `kind` gives its direction, so `alpha_rao` and `tao_rao` are unsigned. Rewards are left out unless `include_rewards=true`, and `netuid` also leaves out TAO transfers and basket shares. Page-number pagination.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          *
@@ -966,7 +966,7 @@ export interface paths {
         };
         /**
          * What one coldkey paid for the shares of a fund it still holds
-         * @description One coldkey's purchases of this fund since its last claim of it: a claim redeems bought shares and dividends whole, so only later purchases are still held. Dividends cost nothing and are not counted.
+         * @description One coldkey's purchases of this fund since its last claim of it: a claim redeems bought shares and dividends whole, so only later purchases are still held. A sale to the wallet (`redeem_basket`) of part of the shares takes the same part of each earlier purchase. Dividends cost nothing and are not counted.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -988,11 +988,33 @@ export interface paths {
         };
         /**
          * Purchases of one fund's shares, newest first
-         * @description Each purchase of the fund's shares, newest first: the TAO the buyer paid, what it added to the fund's NAV, the difference being the entry cost, and the shares received. `coldkey` keeps one buyer's; pages by `page` or `after`.
+         * @description Each purchase of the fund's shares, newest first: the TAO the buyer paid, what it added to the fund's NAV once the pools took their fees, and the shares received, which can be worth less. `coldkey` keeps one buyer's; pages by `page` or `after`.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
         get: operations["v1_beta_baskets_deposits_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/beta-baskets/{hotkey}/redemptions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sales of one fund's shares to the wallet, newest first
+         * @description Each sale of the fund's shares back to the seller's wallet (`redeem_basket`, runtime 602+), newest first: the shares sold, the TAO they paid once the pools took their fees, and the shares the seller still holds. `coldkey` keeps one seller's; pages by `page` or `after`. A claim, which redeems a whole position, is not in it.
+         *
+         *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
+         */
+        get: operations["v1_beta_baskets_redemptions_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1120,7 +1142,7 @@ export interface paths {
         };
         /**
          * Gamma mints and spends of one coldkey's deposits, one subnet's, one hotkey's or one service's
-         * @description The gamma minted into deposits, with TAO, with stake or from a subnet's emission share, and the gamma spent from them, newest first by block and event. `account` keeps one coldkey's deposits, `hotkey` the deposits one hotkey keys, `service` the spends at one service, `netuid` one subnet's, and none of them serves the whole network; `search` keeps the coldkeys whose address or identity name holds it. `changes=true` adds what the coldkeys did to those deposits besides: moves between two of them, closures and daily spend caps. `kind` gives the direction, so `gamma` is unsigned. Page-number pagination.
+         * @description The gamma minted into deposits, with TAO, with stake or from a subnet's emission share, and the gamma spent from them, newest first by block and event. `account` keeps one coldkey's deposits, `hotkey` the deposits one hotkey keys, `service` the spends at one service, `netuid` one subnet's, and none of them serves the whole network; `search` keeps the coldkeys whose address or identity name holds it. `changes=true` adds what the coldkeys did to those deposits besides: moves between two of them, closures and daily spend caps. `transfers=true` adds the gamma put in a deposit, taken out of one or sent to another coldkey, which `account` lists for both. `kind` gives the direction, so `gamma` is unsigned. Page-number pagination.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          */
@@ -1818,7 +1840,7 @@ export interface components {
             staked_alpha: number;
             /** @description In rao. What that alpha would fetch sold through its pools. */
             staked_alpha_in_tao: number;
-            /** @description In rao. What the coldkey's shares in the root validators' funds would pay if claimed: root staking rewards not claimed yet, plus any shares bought. */
+            /** @description In rao. What the coldkey's shares in the root validators' funds are worth, sold at pool prices: root staking rewards not claimed yet, plus any shares bought. */
             root_rewards: number;
             /** @description In rao, despite the name. The sum of `free`, `reserved`, `staked_tao`, `staked_alpha_in_tao` and `root_rewards`. */
             total_tao: number;
@@ -2001,7 +2023,7 @@ export interface components {
             staked_alpha?: number;
             /** @description In rao. What that alpha would fetch, each subnet's holding sold through its pool, slippage included. */
             staked_alpha_in_tao: number;
-            /** @description In rao. What the coldkey's shares in the root validators' funds would pay if claimed: root staking rewards not claimed yet, plus any shares bought. Zero before the chain introduced these funds. */
+            /** @description In rao. What the coldkey's shares in the root validators' funds are worth, sold at pool prices: root staking rewards not claimed yet, plus any shares bought. Zero before the chain introduced these funds. */
             root_rewards: number;
             /** @description In USD, as a decimal string. `free` at the day's last TAO price, or the hour's on an hourly row. */
             free_in_usd: string;
@@ -2109,7 +2131,7 @@ export interface components {
             nav_tao: number;
             /** @description Governance froze this fund's `swap_basket` (runtime 464). Deposits, claims and dividends are unaffected. */
             trading_frozen: boolean;
-            /** @description Every holding, dust included. */
+            /** @description Every holding, dust and the TAO cash (netuid 0) included. */
             holdings_count: number;
             /** @description Descending share, holdings under `min_share_pct` left out. */
             holdings: components["schemas"]["BasketCompositionHolding"][];
@@ -2120,31 +2142,34 @@ export interface components {
             other_pct: number;
         };
         /**
-         * @description `/v1/beta-baskets/{hotkey}/cost-basis/?coldkey=`: the coldkey's purchases of the fund since its last claim of it,
-         *     the shares it still holds by purchase. A claim redeems bought shares and root dividends whole; dividends cost nothing.
+         * @description `/v1/beta-baskets/{hotkey}/cost-basis/?coldkey=`: the coldkey's purchases of the fund since its last claim of it, the
+         *     shares it still holds by purchase. A claim redeems bought shares and root dividends whole, a sale to the wallet
+         *     (`redeem_basket`, runtime 602+) the same part of each; dividends cost nothing.
          */
         BasketCostBasis: {
             hotkey: string;
             coldkey: string;
             /**
              * Format: double
-             * @description TAO paid for those purchases. 0 when none since the last claim.
+             * @description TAO paid for those purchases, less the part sold since. 0 when none is still held.
              */
             paid_tao: number;
             /**
              * Format: double
-             * @description What they added to the fund's realizable NAV: `paid_tao - value_tao` is their entry cost.
+             * @description What they added to the fund's realizable NAV, which the shares received can be worth less than (see `deposits`).
              */
             value_tao: number;
-            /** @description Fund shares they received, in the units of the fund's `shares`. */
+            /** @description Fund shares they still hold, in the units of the fund's `shares`. */
             shares: number;
-            /** @description The purchases counted: those since the coldkey's last claim of this fund. */
+            /** @description The purchases counted: those still held, whole or in part. */
             purchases: number;
             /** @description Of the purchases counted; null when there is none. */
             first_purchase_block: number | null;
             /** @description The coldkey's last claim of this fund after its first purchase; null when there is none. */
             last_claim_block: number | null;
-            /** @description No purchase or claim up to this block is missing. It is the newest indexed block, or the one before the first block the index could not read, which holds it back a day at most. */
+            /** @description The coldkey's last sale of this fund's shares to its wallet after its first purchase; null when there is none. */
+            last_redemption_block: number | null;
+            /** @description No purchase, claim or sale up to this block is missing. It is the newest indexed block, or the one before the first block the index could not read, which holds it back a day at most. */
             as_of_block: number | null;
         };
         /** @description One day of the fund, from its daily snapshot. */
@@ -2183,7 +2208,7 @@ export interface components {
             deposited_tao: number;
             /**
              * Format: double
-             * @description In TAO. Everything claims redeemed from the fund up to the snapshot, as the chain counts it.
+             * @description In TAO. Everything claims and sales to a wallet took out of the fund up to the snapshot, as the chain counts it.
              */
             redeemed_tao: number;
         };
@@ -2217,7 +2242,7 @@ export interface components {
             tao: number;
             /**
              * Format: double
-             * @description What the deposit added to the fund's realizable NAV: `tao - value_tao` is the entry cost.
+             * @description What the deposit added to the fund's realizable NAV: `tao` less the pools' fees. The shares can be worth less, the chain minting no more than the holding the deposit covers least allows: what that leaves out goes to every holder.
              */
             value_tao: number;
             /** @description Fund shares received, in the units of the fund's `shares`. */
@@ -2257,7 +2282,7 @@ export interface components {
             deposited_tao: number;
             /**
              * Format: double
-             * @description In TAO. Everything claims redeemed from the fund over its life, as the chain counts it.
+             * @description In TAO. Everything claims and sales to a wallet took out of the fund over its life, as the chain counts it.
              */
             redeemed_tao: number;
             /**
@@ -2279,12 +2304,12 @@ export interface components {
             display_price: number | null;
             /**
              * Format: double
-             * @description What 1 TAO staked when the chain first saw the fund is worth now, claims restaked, on the scale of `stake_index`. Null until priced.
+             * @description The chain's figure for what 1 TAO staked when it first saw the fund is worth now, claims restaked, on the scale of `stake_index`: as incomplete as `staker_twr`. Null until priced.
              */
             stake_price: number | null;
             /**
              * Format: double
-             * @description The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it; the yields read its growth. Null until priced.
+             * @description The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it. Since runtime 488 it misses the dividends converted in batches, nearly all of them: `yield_daily` and `yield_apy` count them. Null until priced.
              */
             staker_twr: number | null;
             /** @description The chain's flag on its pricing of the fund: true for a provisional mark, not a settled one. Null until priced. */
@@ -2326,8 +2351,10 @@ export interface components {
             yield_apy: number | null;
             /** @description 30, 7, 1 or null: the widest window, in days, with enough history. */
             yield_window_days: number | null;
-            /** @description Every holding, dust included. */
+            /** @description Every holding, dust and the TAO cash (netuid 0) included. */
             holdings_count: number;
+            /** @description The subnets whose alpha the fund holds: `holdings_count` without the TAO cash. */
+            subnets_count?: number;
             /** @description Governance froze this fund's `swap_basket` (runtime 464). Deposits, claims and dividends are unaffected. */
             trading_frozen: boolean;
             /** @description The validator's rebalances (`swap_basket`) over the last 7 days. 0 means it did not trade. */
@@ -2347,7 +2374,7 @@ export interface components {
              * @description Percent of the fund's NAV its three largest holdings carry at realizable value, the cash slot (netuid 0) included; null without a NAV or holdings.
              */
             top3_pct: number | null;
-            /** @description Accounts with a claim on the fund: the validator's root stakers plus the buyers of its shares who stake no root on it. Null where not counted. */
+            /** @description Accounts the fund owes shares to: the validator's root stakers with dividends to claim, the buyers of its shares, and former stakers who left dividends unclaimed. Counted hourly on chain, null until counted. */
             holders_count: number | null;
             /** @description The block of the last chain read of this fund. */
             as_of_block: number;
@@ -2364,7 +2391,7 @@ export interface components {
             bag_index: number | null;
             /**
              * Format: double
-             * @description What 1 TAO staked in the average fund became, the line `stake_price` is read against. Null until read.
+             * @description What 1 TAO staked in the average fund became, the line `stake_price` is read against, as incomplete as `staker_twr`. Null until read.
              */
             stake_index: number | null;
             /** @description Null until the hourly sync has read the bucket (runtime 464), or when its read failed. */
@@ -2417,7 +2444,7 @@ export interface components {
             bag_index: number | null;
             /**
              * Format: double
-             * @description What 1 TAO staked in the average fund became, the line `stake_price` is read against. Null until read.
+             * @description What 1 TAO staked in the average fund became, the line `stake_price` is read against, as incomplete as `staker_twr`. Null until read.
              */
             stake_index: number | null;
             /** @description Null until the sync has run on a runtime that has the gates (464). */
@@ -2459,6 +2486,39 @@ export interface components {
             /** @description Funds whose step entered the point; on the first point, the funds priced there. */
             funds: number;
         };
+        /** @description `/v1/beta-baskets/{hotkey}/redemptions/`: newest first. `pagination.next_cursor` reads the next page at any depth. */
+        BasketRedemptionList: {
+            /** @description This page's sales, newest first. */
+            results: components["schemas"]["BasketRedemptionRow"][];
+            /** @description Where this page sits in the list, whether another follows, and the cursor that reads it. */
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** @description One sale of fund shares to the wallet. It takes bought shares and root dividends in the same part, the chain holding both as one balance. */
+        BasketRedemptionRow: {
+            block: number;
+            /**
+             * Format: date-time
+             * @description Block time; null when the block's time is unknown.
+             */
+            timestamp: string | null;
+            /** @description With `block`, the extrinsic's id `{block}-{extrinsic_idx}`. */
+            extrinsic_idx: number | null;
+            /** @description The account that signed: the coldkey itself, or a proxy acting for it. */
+            signer: string | null;
+            /** @description Proxied calls: whom it was submitted for. Null when the coldkey signed itself. */
+            delegate_for: string | null;
+            /** @description The seller. */
+            coldkey: string;
+            /**
+             * Format: double
+             * @description TAO received, the pools' fees taken.
+             */
+            tao: number;
+            /** @description Fund shares sold, in the units of the fund's `shares`. */
+            shares: number;
+            /** @description Fund shares the seller still holds after it, in the same units; 0 when it sold them all. */
+            remaining_shares: number;
+        };
         /** @description One validator's beta basket. */
         BasketRow: {
             /** @description The validator hotkey the fund belongs to. */
@@ -2489,7 +2549,7 @@ export interface components {
             deposited_tao: number;
             /**
              * Format: double
-             * @description In TAO. Everything claims redeemed from the fund over its life, as the chain counts it.
+             * @description In TAO. Everything claims and sales to a wallet took out of the fund over its life, as the chain counts it.
              */
             redeemed_tao: number;
             /**
@@ -2511,12 +2571,12 @@ export interface components {
             display_price: number | null;
             /**
              * Format: double
-             * @description What 1 TAO staked when the chain first saw the fund is worth now, claims restaked, on the scale of `stake_index`. Null until priced.
+             * @description The chain's figure for what 1 TAO staked when it first saw the fund is worth now, claims restaked, on the scale of `stake_index`: as incomplete as `staker_twr`. Null until priced.
              */
             stake_price: number | null;
             /**
              * Format: double
-             * @description The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it; the yields read its growth. Null until priced.
+             * @description The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it. Since runtime 488 it misses the dividends converted in batches, nearly all of them: `yield_daily` and `yield_apy` count them. Null until priced.
              */
             staker_twr: number | null;
             /** @description The chain's flag on its pricing of the fund: true for a provisional mark, not a settled one. Null until priced. */
@@ -2558,8 +2618,10 @@ export interface components {
             yield_apy: number | null;
             /** @description 30, 7, 1 or null: the widest window, in days, with enough history. */
             yield_window_days: number | null;
-            /** @description Every holding, dust included. */
+            /** @description Every holding, dust and the TAO cash (netuid 0) included. */
             holdings_count: number;
+            /** @description The subnets whose alpha the fund holds: `holdings_count` without the TAO cash. */
+            subnets_count?: number;
             /** @description Governance froze this fund's `swap_basket` (runtime 464). Deposits, claims and dividends are unaffected. */
             trading_frozen: boolean;
             /** @description The validator's rebalances (`swap_basket`) over the last 7 days. 0 means it did not trade. */
@@ -2579,7 +2641,7 @@ export interface components {
              * @description Percent of the fund's NAV its three largest holdings carry at realizable value, the cash slot (netuid 0) included; null without a NAV or holdings.
              */
             top3_pct: number | null;
-            /** @description Accounts with a claim on the fund: the validator's root stakers plus the buyers of its shares who stake no root on it. Null where not counted. */
+            /** @description Accounts the fund owes shares to: the validator's root stakers with dividends to claim, the buyers of its shares, and former stakers who left dividends unclaimed. Counted hourly on chain, null until counted. */
             holders_count: number | null;
             /** @description The block of the last chain read of this fund. */
             as_of_block: number;
@@ -3292,7 +3354,7 @@ export interface components {
         };
         /** @description A bare object, no envelope: every category is present, zero-filled. */
         ExtrinsicCounts: {
-            /** @description Stake added, removed, moved, swapped, burned or recycled, and fund purchases and rebalances; `transfer_stake` too, except on `/v2/`. */
+            /** @description Stake added, removed, moved, swapped, burned or recycled, and fund purchases, sales and rebalances; `transfer_stake` too, except on `/v2/`. */
             staking: number;
             /** @description TAO transfers (`Balances.transfer*`); on `/v2/`, `transfer_stake` too. */
             transfers: number;
@@ -3330,9 +3392,9 @@ export interface components {
              *     * `other` - other
              */
             category: components["schemas"]["CategoryEnum"];
-            /** @description The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. Null on an unsigned inherent. */
+            /** @description The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. A proxy the chain refused acted for nobody and reads as its sender's `Proxy.proxy`. Null on an unsigned inherent. */
             signer: string | null;
-            /** @description False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
+            /** @description False on `System.ExtrinsicFailed`, or when the call it carries failed: a proxy's, a multisig's, or an EVM transaction that reverted. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
             success: boolean;
             /** @description The name of the error that made `success` false. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when `success` is true, or when the error cannot be named. */
             error_name: string | null;
@@ -3399,9 +3461,9 @@ export interface components {
              *     * `other` - other
              */
             category: components["schemas"]["CategoryEnum"];
-            /** @description The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. Null on an unsigned inherent. */
+            /** @description The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. A proxy the chain refused acted for nobody and reads as its sender's `Proxy.proxy`. Null on an unsigned inherent. */
             signer: string | null;
-            /** @description False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
+            /** @description False on `System.ExtrinsicFailed`, or when the call it carries failed: a proxy's, a multisig's, or an EVM transaction that reverted. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
             success: boolean;
             /** @description The name of the error that made `success` false. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when `success` is true, or when the error cannot be named. */
             error_name: string | null;
@@ -3487,9 +3549,9 @@ export interface components {
             destination_netuid?: number | null;
             /** @description `unstake_all` only: how many subnets the call drained. */
             subnet_count?: number | null;
-            /** @description In rao: alpha on `remove_stake*`, `move_stake*`, `swap_stake*`, `transfer_stake*`, `burn_alpha`, `recycle_alpha` and `swap_basket` (TAO from netuid 0), TAO on any other call. Past 2^53, a decimal string. */
+            /** @description In rao: alpha on `remove_stake*`, `move_stake*`, `swap_stake*`, `transfer_stake*`, `burn_alpha`, `recycle_alpha` and `swap_basket` (TAO from netuid 0), TAO on any other call (what `redeem_basket` paid, null when refused). Past 2^53, a decimal string. */
             amount_rao?: (number | string) | null;
-            /** @description `move_stake*`, `swap_stake*`, `transfer_stake*` (runtime 469+): the call moved the whole position, so `amount_rao` is the α its legs took (null when refused), never the chain's sentinel. */
+            /** @description `move_stake*`, `swap_stake*`, `transfer_stake*` (runtime 469+): the call moved the whole position, so `amount_rao` is the α its legs took (null when refused), never the chain's sentinel. `redeem_basket`: it sold every share. */
             whole_position?: boolean;
             /** @description In alpha rao. `add_liquidity` and `remove_liquidity`: the alpha side, `amount_rao` holding the TAO side. */
             alpha_amount?: (number | string) | null;
@@ -3503,7 +3565,7 @@ export interface components {
             fee_tao?: (number | string) | null;
             /** @description In alpha rao. `remove_liquidity`: the alpha fees the position had earned. */
             fee_alpha?: (number | string) | null;
-            /** @description `swap_basket`: the floor the caller set on the destination side. */
+            /** @description The floor the caller set: on the destination side of `swap_basket`, on the TAO `redeem_basket` pays. */
             min_amount_out?: (number | string) | null;
             /** @description `swap_basket`: origin α sold (τ from netuid 0, the fund's cash slot). */
             alpha_sold_rao?: (number | string) | null;
@@ -3521,11 +3583,13 @@ export interface components {
             }[];
             /** @description `stake_into_basket`: what the deposit added to the fund's realizable NAV. */
             value_rao?: (number | string) | null;
-            /** @description `stake_into_basket`: fund shares received. */
+            /** @description Fund shares: received by `stake_into_basket`, sold by `redeem_basket` (asked for when it was refused, null for all of them). */
             shares?: (number | string) | null;
-            /** @description `claim_root*`, runtime 468+: fund rows the claim left unsold as dust. */
+            /** @description `redeem_basket`: fund shares the seller is still owed. */
+            remaining_shares?: (number | string) | null;
+            /** @description `claim_root*` (runtime 468+) and `redeem_basket`: fund rows left unsold as dust. */
             dust_rows?: number;
-            /** @description `claim_root*`: what the claimant's slices of those rows were worth; they stay in the fund. */
+            /** @description `claim_root*`, `redeem_basket`: what the holder's slices of those rows were worth; they stay in the fund. */
             dust_forfeited_rao?: number | string;
         };
         /** @description One extrinsic, v1 shape. The optional keys are decided by the call, not by the caller. */
@@ -3555,9 +3619,9 @@ export interface components {
              *     * `other` - other
              */
             category: components["schemas"]["CategoryEnum"];
-            /** @description The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. Null on an unsigned inherent. */
+            /** @description The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. A proxy the chain refused acted for nobody and reads as its sender's `Proxy.proxy`. Null on an unsigned inherent. */
             signer: string | null;
-            /** @description False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
+            /** @description False on `System.ExtrinsicFailed`, or when the call it carries failed: a proxy's, a multisig's, or an EVM transaction that reverted. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
             success: boolean;
             /** @description The name of the error that made `success` false. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when `success` is true, or when the error cannot be named. */
             error_name: string | null;
@@ -3620,9 +3684,9 @@ export interface components {
              *     * `other` - other
              */
             category: components["schemas"]["CategoryEnum"];
-            /** @description The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. Null on an unsigned inherent. */
+            /** @description The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. A proxy the chain refused acted for nobody and reads as its sender's `Proxy.proxy`. Null on an unsigned inherent. */
             signer: string | null;
-            /** @description False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
+            /** @description False on `System.ExtrinsicFailed`, or when the call it carries failed: a proxy's, a multisig's, or an EVM transaction that reverted. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`. */
             success: boolean;
             /** @description The name of the error that made `success` false. A pallet's error reads `SubtensorModule.NotEnoughBalanceToStake`, by the names of the runtime that ran its block, since the numbers the chain writes change meaning from one runtime to the next; any other reads as the chain writes it, `Token.FundsUnavailable` or `BadOrigin`. Null when `success` is true, or when the error cannot be named. */
             error_name: string | null;
@@ -3846,17 +3910,17 @@ export interface components {
              * @description Block time.
              */
             timestamp: string | null;
-            /** @description One of: mint (alpha bought with TAO from the coldkey's balance and burned), mint_with_stake (alpha the coldkey staked, burned), emission_mint (a subnet's gamma share of its emission, converted at an epoch), spend (gamma spent from the deposit, which the chain destroyed: by the deposit's spender up to runtime 492, by its hotkey at a service since 493). With `changes=true` also move (gamma moved to another deposit of the same coldkey), close (an empty deposit closed) and cap (the deposit's daily spend cap set or removed). A value never changes meaning. */
+            /** @description One of: mint (alpha bought with TAO from the coldkey's balance and burned), mint_with_stake (alpha the coldkey staked, burned), emission_mint (a subnet's gamma share of its emission, converted at an epoch), spend (gamma spent from the deposit, which the chain destroyed: by the deposit's spender up to runtime 492, by its hotkey at a service since 493). With `changes=true` also move (gamma moved to another deposit of the same coldkey), close (an empty deposit closed) and cap (the deposit's daily spend cap set or removed). With `transfers=true` also deposit (gamma moved from the coldkey's balance to its deposit), withdraw (the reverse) and transfer (gamma sent to another coldkey, `recipient`). A value never changes meaning. */
             kind: string;
             /** @description The subnet of the gamma and of its deposit. */
             netuid: number;
             /** @description On an emission mint, the subnet whose emission paid for it. Null otherwise. */
             source_netuid: number | null;
-            /** @description The coldkey that owns the deposit. */
+            /** @description The coldkey that owns the deposit. On a transfer, the one that sent the gamma. */
             coldkey: string;
-            /** @description The deposit's hotkey, the API key that signs the requests the deposit pays for. On a move, the deposit the gamma left. */
-            hotkey: string;
-            /** @description In units of 10⁻⁹ gamma, unsigned: what the row minted, spent or moved, 0 on a close and on a cap, which move none. A mint credits one gamma for each US dollar the burned alpha is worth. */
+            /** @description The deposit's hotkey, the API key that signs the requests the deposit pays for. On a move or a transfer, the deposit the gamma left. Null on a transfer that left the coldkey's balance alone. */
+            hotkey: string | null;
+            /** @description In units of 10⁻⁹ gamma, unsigned: what the row minted, spent, moved or sent, 0 on a close and on a cap, which move none. A mint credits one gamma for each US dollar the burned alpha is worth. */
             gamma: number;
             /** @description In rao. The TAO a mint took from the coldkey's balance; null on every other kind. */
             tao_rao: number | null;
@@ -3870,9 +3934,11 @@ export interface components {
             service: string | null;
             /** @description On a spend up to runtime 492, the entry's 32 bytes as 0x-hex, all zero when the spender gave none. Null on a mint and on a spend since 493. */
             reference: string | null;
-            /** @description On a move, the hotkey of the deposit the gamma went to. Null on every other kind. */
+            /** @description On a move or a transfer, the hotkey of the deposit the gamma went to. Null on a transfer to a balance and on every other kind. */
             destination: string | null;
-            /** @description On a cap, the deposit's new daily spend cap in units of 10⁻⁹ gamma: 0 pauses the deposit and null removes the cap. Null on every other kind. */
+            /** @description On a transfer, the coldkey that received the gamma. Null on every other kind. */
+            recipient: string | null;
+            /** @description On a cap, the deposit's new daily spend cap in units of 10⁻⁹ gamma: 0 pauses the deposit and null removes the cap. On a deposit, the cap it stands under, null for none. Null on every other kind. */
             daily_spend_cap: number | null;
         };
         /** @description A service sold for the subnet's gamma, set by a hotkey then holding a validator permit or by the owner's hotkey. */
@@ -4151,7 +4217,7 @@ export interface components {
              */
             estimated_daily_loss_tao: number;
         };
-        /** @description `/idle-stakes/lookup/`: one coldkey's delegations to hotkeys that mine rather than validate on their subnet, so they earn no validator dividends. */
+        /** @description `/idle-stakes/lookup/`: one coldkey's delegations to hotkeys that mine rather than validate on their subnet and earned no validator dividends in 7 days. */
         IdleStakesLookup: {
             coldkey: string;
             /**
@@ -4199,21 +4265,21 @@ export interface components {
              * @description Block time.
              */
             timestamp: string | null;
-            /** @description One of: alpha_buy, alpha_sell, alpha_swap_in, alpha_swap_out, alpha_move_in, alpha_move_out, alpha_transfer_in, alpha_transfer_out, alpha_reward, alpha_burn, alpha_recycle, gamma_mint (TAO paid for gamma, the alpha it bought burned at once), tao_transfer_in, tao_transfer_out. A value never changes meaning; a new kind of movement gets a new value. */
+            /** @description One of: alpha_buy, alpha_sell, alpha_swap_in, alpha_swap_out, alpha_move_in, alpha_move_out, alpha_transfer_in, alpha_transfer_out, alpha_reward, alpha_burn, alpha_recycle, gamma_mint (TAO paid for gamma, the alpha it bought burned at once), basket_buy and basket_sell (TAO paid for shares of a validator's basket, and paid back for them), tao_transfer_in, tao_transfer_out. A value never changes meaning; a new kind of movement gets a new value. */
             kind: string;
-            /** @description Null on a TAO transfer, which belongs to no subnet. */
+            /** @description Null on a TAO transfer and on basket shares, which belong to no subnet. */
             netuid: number | null;
             /** @description The other subnet of a cross-subnet swap, move or transfer: the origin on an incoming row, the destination on an outgoing one. */
             dest_netuid: number | null;
-            /** @description In alpha rao, unsigned. Null on a TAO transfer. */
+            /** @description In alpha rao, unsigned. Null on a TAO transfer and on basket shares. */
             alpha_rao: number | null;
-            /** @description In rao, unsigned. The TAO paid or received, or the alpha's spot value when no pool was used. Null when there is none, as on a reward or a burn. */
+            /** @description In rao, unsigned. The TAO paid or received, or the alpha's spot value when no pool was used, as on a burn that paid for gamma. Null when there is none, as on a reward or any other burn. */
             tao_rao: number | null;
             /** @description In rao per whole alpha: `tao_rao` times 10⁹ over `alpha_rao`, rounded down. Null when either is missing or zero. */
             unit_price_rao: number | null;
             /** @description The other coldkey on a transfer. Null on a swap or move, where the alpha stays with this coldkey. */
             counterparty: string | null;
-            /** @description The hotkey the alpha sits on, or the key of the deposit a gamma mint credits. Null on a TAO transfer. */
+            /** @description The hotkey the alpha sits on, the key of the deposit a gamma mint credits, or the validator whose basket the shares are of. Null on a TAO transfer. */
             hotkey: string | null;
             /** @description Whether the extrinsic that carried this movement succeeded; null when none did, as on a reward or a dissolution refund. */
             success: boolean | null;
@@ -4271,6 +4337,8 @@ export interface components {
             payload: {
                 [key: string]: unknown;
             };
+            /** @description `end_tao` of the position a buying long's end closed: of the `lifted_tao` and the interest it repaid, what its holder added in free TAO, below zero, which no attribute tells. Null when none, and on every other event. */
+            end_tao: string | null;
             /**
              * Format: double
              * @description TAO in USD at the block time: the hour holding it, else the closest hour before, and before the hourly series starts (February 2024) the day's close. Null without a price. Always null on the testnet, whose TAO has no market price.
@@ -4432,18 +4500,28 @@ export interface components {
             root_hotkey: string | null;
             /** @description Root stake the end of such a short left with its holder, which `refund` counts and the chain's own refund leaves out. Null while open, for any other position, and after a default, which draws all of it. */
             root_released: string | null;
-            /** @description TAO an ended position returned over its holder's collateral, burned interest and swap fees included, extrinsic fees not (`fees`): `refund - collateral` for a short; for a buying long that difference in alpha at its subnet's price at the end, or, once its subnet dissolved (`settled`), its TAO `refund` less its collateral at the price of that dissolution. Null while open, for a `long`, whose holder keeps the TAO it lifted, and when the index missed that price. */
+            /** @description TAO the end of a buying long moved in its holder's free balance beside `refund`, signed: below zero what the holder added to close it (`close_buy_long_v2`), above zero what the chain paid for stake no hotkey could take back. `pnl` counts it. Null when none. */
+            end_tao: string | null;
+            /** @description Conviction-locked alpha of a buying long's collateral that its interest or its end sold. Null when none. */
+            lock_taken: string | null;
+            /** @description TAO an ended position returned over its holder's collateral, burned interest and swap fees included, extrinsic fees not (`fees`): `refund - collateral` for a short, TAO others sent to its custody left out; for a buying long that difference in alpha at its subnet's price at the end, with its `end_tao`, or, once its subnet dissolved (`settled`), its TAO `refund` less its collateral at the price of that dissolution. Null while open, for a `long`, whose holder keeps the TAO it lifted, and when the index missed that price. */
             pnl: string | null;
-            /** @description TAO closing an open position would have returned over its holder's collateral at its latest quote (`quote_close_short`, `quote_close_buy_long`): `quote_refund - collateral` for a short; for a buying long that difference in alpha at its subnet's price then. Null when ended, for a `long`, before its first quote, or when the pallet refused that close for another reason than insolvency. */
+            /** @description TAO closing an open position would have returned over its holder's collateral at its latest quote (`quote_close_short`, `quote_close_buy_long`): `quote_refund - collateral` for a short, TAO others sent to its custody left out (at most `proceeds - quote_cost - quote_interest`); for a buying long that difference in alpha at its subnet's price then. Null when ended, for a `long`, before its first quote, or when the pallet refused that close for a reason that neither insolvency nor locked alpha explains. */
             latent_pnl: string | null;
             /** @description Block of that quote; null when ended, for a `long` or before its first quote. */
             quoted_block: number | null;
-            /** @description What that close would return to the holder: TAO for a short, with the root stake it would leave unlocked, alpha for a buying long; 0 when insolvent. Null where `quoted_block` is, and when the pallet refused the close for another reason. */
+            /** @description What that close would return to the holder: TAO for a short, with the root stake it would leave unlocked, alpha for a buying long; 0 when insolvent. The pallet refuses the close of a buying long whose collateral holds conviction-locked alpha while the rest does not repay its `lifted_tao`: this is then what the chain's own end would leave its holder. Null where `quoted_block` is, and when the pallet refused the close for another reason. */
             quote_refund: string | null;
-            /** @description What that close would spend, the pool's slippage included and the interest due left out: a short's TAO on its buy-back, the alpha a buying long would sell to put its `lifted_tao` back. Null where `quoted_block` is, and when the pallet refused the close. */
+            /** @description What that close would spend, the pool's slippage included and the interest due left out: a short's TAO on its buy-back, the alpha a buying long would sell to put its `lifted_tao` back, or that the chain's own end would keep for it. Null where `quoted_block` is, when insolvent, and when the pallet refused the close for another reason. */
             quote_cost: string | null;
-            /** @description The pallet refused that close as insolvent: `latent_pnl` counts the whole collateral as lost. */
+            /** @description All the interest a short had cost by `quoted_block`, in TAO: what it had burned by then and what that close would draw. Null for a long, and where `quote_cost` is. */
+            quote_interest: string | null;
+            /** @description The position no longer pays what it owes, a short its buy-back, a buying long its `lifted_tao` by the sale of all its alpha: `latent_pnl` counts the whole collateral as lost. */
             insolvent: boolean;
+            /** @description Alpha of an open buying long's collateral that its holder's conviction lock holds at `quoted_block`: closing it sells none of it. Null when none, for the other sides and once ended. */
+            locked_collateral: string | null;
+            /** @description Whether the chain refuses its holder's plain close of an open buying long at `quoted_block` because the alpha outside that lock does not repay the loan. The holder can add the TAO it lacks (`close_buy_long_v2`), or wait for the chain's own end, which `quote_refund` then counts. */
+            close_refused: boolean;
             /** @description TAO its own extrinsics paid in network fees: the one that opened it and, once its holder closed it, the one that closed it, whoever signed them; an extrinsic carrying several positions splits its fee, and the chain's ends cost none. Null on the testnet, and while one of them is not indexed yet. */
             fees: string | null;
         };
@@ -4553,7 +4631,7 @@ export interface components {
             type: string;
             /** @description `IMMUNE` while the neuron is inside its subnet's immunity period from registration, `ACTIVE` after. */
             status: string;
-            /** @description True for a staked hotkey setting weights, or a permit holder earning no miner incentive. */
+            /** @description True for a staked hotkey setting weights, a permit holder earning no miner incentive, and any seat on root. */
             is_validator: boolean;
             /** @description True when the subnet owner's coldkey or owner hotkey controls this uid. */
             is_owner: boolean;
@@ -4584,7 +4662,7 @@ export interface components {
             incentive: number;
             /**
              * Format: double
-             * @description In alpha per epoch. The emission paid to this uid at the last epoch, withheld owner incentive excluded.
+             * @description In alpha per epoch. What the last epoch paid for this uid: its miner incentive, and its validator dividends before the shares of its stakers and of its parents. Withheld owner incentive excluded.
              */
             emission: number;
             /**
@@ -5088,7 +5166,7 @@ export interface components {
             total_issuance_tao: number | null;
             /**
              * Format: double
-             * @description In TAO: every TAO the chain has burned up to the bucket's last block, since it counts them (runtime 508, 2026-12-16 20:41 UTC): most by the pool tax, the rest by lending and transaction fees. The issuance still counts them, so none is minted again. Null before.
+             * @description In TAO: every TAO the chain has burned up to the bucket's last block, since it counts them (runtime 508, 2026-12-16 20:41 UTC): most by the pool tax, the rest by lending and, until runtime 601 (2026-12-21), transaction fees. The issuance still counts them, so none is minted again. Null before.
              */
             burned_tao: number | null;
             /**
@@ -5153,7 +5231,7 @@ export interface components {
             pools_from_stakers_tao: number | null;
             /**
              * Format: double
-             * @description In TAO, below zero: what root claims sold alpha for, out of the pools, since Root Reborn (block 8,768,049); the chain's earlier sales of root dividends record no amount and sit in the protocol's part.
+             * @description In TAO, below zero: what root claims, and since runtime 602 the sales of fund shares to a wallet, sold alpha for, out of the pools, since Root Reborn (block 8,768,049); the chain's earlier sales of root dividends record no amount and sit in the protocol's part.
              */
             pools_from_root_claims_tao: number | null;
             /**
@@ -5562,6 +5640,8 @@ export interface components {
              *     * `action` - action
              */
             group?: components["schemas"]["GroupEnum"];
+            /** @description The `position` asked, whose events alone the list holds; absent without one. */
+            position?: string;
         };
         /** @description One page of positions, in the order the answer names. */
         PaginatedLendingPosition: {
@@ -6078,7 +6158,7 @@ export interface components {
         PortfolioSubnetPnlApy: {
             /** @description The subnet; 0 is root, whose line holds the root stake and the fund shares. */
             netuid: number;
-            /** @description This subnet's returns, from the nightly snapshot. Null when it has none, as for a position opened since the last one. On root (netuid 0) the position is the root stake plus the fund shares at what a claim would pay (`root_rewards` of `/portfolio-balance/`): `alpha` and `tao` are one rate wherever both are set, the funds' value moves included. Stake moved in or out and share purchases are flows; a claim, which moves shares into the stake, is neither flow nor yield. */
+            /** @description This subnet's returns, from the nightly snapshot. Null when it has none, as for a position opened since the last one. On root (netuid 0) the position is the root stake plus the value of the fund shares (`root_rewards` of `/portfolio-balance/`): `alpha` and `tao` are one rate wherever both are set, the funds' value moves included. Stake moved in or out and shares bought or sold to the wallet are flows; a claim, which moves shares into the stake, is neither flow nor yield. */
             apy: components["schemas"]["PortfolioApy"] | null;
             /** @description This subnet's profit and loss, its current occupant's only. Null when there is none, as on root, whose stake books none. */
             pnl: components["schemas"]["PortfolioPnl"] | null;
@@ -6098,7 +6178,7 @@ export interface components {
             as_of: string | null;
             /** @description `live`: `pnl` was replayed at request time and marked at spot. `snapshot`: the last stored replay, served when the coldkey is too large to replay per request, the box-wide replay budget is spent, or the replay failed. Null when `pnl` is null. */
             pnl_source: string | null;
-            /** @description This subnet's returns, from the nightly snapshot. Null when it has none. On root (netuid 0) the position is the root stake plus the fund shares at what a claim would pay (`root_rewards` of `/portfolio-balance/`): `alpha` and `tao` are one rate wherever both are set, the funds' value moves included. Stake moved in or out and share purchases are flows; a claim, which moves shares into the stake, is neither flow nor yield. */
+            /** @description This subnet's returns, from the nightly snapshot. Null when it has none. On root (netuid 0) the position is the root stake plus the value of the fund shares (`root_rewards` of `/portfolio-balance/`): `alpha` and `tao` are one rate wherever both are set, the funds' value moves included. Stake moved in or out and shares bought or sold to the wallet are flows; a claim, which moves shares into the stake, is neither flow nor yield. */
             apy: components["schemas"]["PortfolioApy"] | null;
             /** @description This subnet's profit and loss, its current occupant's only. Null when there is none. */
             pnl: components["schemas"]["PortfolioPnl"] | null;
@@ -6360,18 +6440,18 @@ export interface components {
          * @enum {string}
          */
         RoleEnum: "signer" | "recipient" | "hotkey" | "coldkey" | "sudo_target";
-        /** @description One fund the coldkey staked root on, holds root stake on, bought into or claimed from since runtime 441. */
+        /** @description One fund the coldkey staked root on, holds root stake on, bought into, claimed from or sold since runtime 441. */
         RootYieldFund: {
             /** @description The validator whose fund it is. */
             hotkey: string;
             /**
              * Format: date-time
-             * @description Window start: the coldkey's last claim of this fund, else the start of the rate history.
+             * @description Window start: the coldkey's last claim of this fund or its last sale of every share to its wallet (`redeem_basket`), else the start of the rate history. A sale of part of the shares keeps the window: what follows then counts the part not sold.
              */
             since: string;
-            /** @description Block of that claim. Null when the coldkey never claimed this fund. */
+            /** @description Block of the coldkey's last claim of this fund. Null when it never claimed it. */
             last_claim_block: number | null;
-            /** @description Fund shares its root stake earned since `since`, in raw `BasketShares` units. */
+            /** @description Fund shares its root stake earned since `since` and still owed, in raw `BasketShares` units. */
             dividend_shares: number;
             /**
              * Format: double
@@ -6380,7 +6460,7 @@ export interface components {
             dividends_tao: number;
             /**
              * Format: double
-             * @description Its root stake on this validator times the days held, over the same span (τ·days).
+             * @description Its root stake on this validator times the days held, over the same span (τ·days). A sale of part of the shares takes the same part of the days before it.
              */
             stake_tao_days: number;
             /**
@@ -6397,10 +6477,10 @@ export interface components {
             complete: boolean;
             /**
              * Format: double
-             * @description τ paid for shares of this fund since `since` (`stake_into_basket`); a claim redeems them with the dividends.
+             * @description τ paid for shares of this fund since `since` (`stake_into_basket`), less the part sold to the wallet since; a claim redeems them with the dividends.
              */
             bought_tao: number;
-            /** @description The shares those purchases received, in raw `BasketShares` units. */
+            /** @description The shares those purchases still hold, in raw `BasketShares` units. */
             bought_shares: number;
             /**
              * Format: double
@@ -6694,7 +6774,7 @@ export interface components {
             call: string;
             /** @description Its arguments, normalised like the extrinsic's `params`. Null where no normalised shape applies. */
             params: components["schemas"]["ExtrinsicParams"] | null;
-            /** @description True when `Utility.ItemCompleted` closed it, false on `ItemFailed` or the `BatchInterrupted` it caused. Null after an interruption, and in a `batch_all` that rolled back. */
+            /** @description True when `Utility.ItemCompleted` closed it, false on `ItemFailed`, on the `BatchInterrupted` it caused, or when the call it wraps failed (a proxied one's). Null after an interruption, and in a `batch_all` that rolled back. */
             success: boolean | null;
             /** @description Why it failed, named as the extrinsic's `error_name` is. Null unless `success` is false, or when the error cannot be named. */
             error_name: string | null;
@@ -6969,7 +7049,7 @@ export interface components {
             alpha_outstanding: number | null;
             /**
              * Format: double
-             * @description Alpha distribution ratio: alpha held by participants, burned and chain-held alpha left out, over alpha in the pool. Above 1, holders hold more than the pool backs. Null on an empty pool.
+             * @description Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool.
              */
             adr: number | null;
             /**
@@ -6995,6 +7075,8 @@ export interface components {
             alpha_recycled_inherited: number;
             /** @description In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root. */
             alpha_chain_owned: number | null;
+            /** @description In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one. */
+            alpha_lifted: number;
             /** @description Distinct hotkeys other than the owner's earning miner incentive. */
             active_miners: number | null;
             /** @description Distinct coldkeys holding stake on this subnet. */
@@ -7256,7 +7338,7 @@ export interface components {
             alpha_outstanding: number | null;
             /**
              * Format: double
-             * @description Alpha distribution ratio: alpha held by participants, burned and chain-held alpha left out, over alpha in the pool. Above 1, holders hold more than the pool backs. Null on an empty pool.
+             * @description Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool.
              */
             adr: number | null;
             /**
@@ -7282,6 +7364,8 @@ export interface components {
             alpha_recycled_inherited: number;
             /** @description In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root. */
             alpha_chain_owned: number | null;
+            /** @description In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one. */
+            alpha_lifted: number;
             /** @description Distinct hotkeys other than the owner's earning miner incentive. */
             active_miners: number | null;
             /** @description Distinct coldkeys holding stake on this subnet. */
@@ -7361,6 +7445,8 @@ export interface components {
             excess_tao_emission_percent: number | null;
             /** @description Whether the subnet receives TAO emission, which governance can switch off; null on root. */
             emission_is_enabled: boolean | null;
+            /** @description Over 65,535, so 33 is 0.05%. What the pool takes off the input of every swap: the subnet's own rate, else the default root sets for every other pool. Null on root and before the first read. */
+            swap_fee_rate: number | null;
             /** @description Whether gamma can be minted on this subnet; `gamma_context.gamma_enabled` must hold too. Null on root and before the first read. */
             gamma_enabled: boolean | null;
             /** @description Whether other subnets may pay shares of their alpha emission into this subnet's gamma. Null on root and before the first read. */
@@ -7569,7 +7655,7 @@ export interface components {
             alpha_stake: number | null;
             /**
              * Format: double
-             * @description A ratio: held alpha, net of burned and chain-held alpha, over the pool's alpha reserve.
+             * @description A ratio: held alpha, net of burned alpha, chain-held alpha and the alpha open longs took out of the pool, over the pool's alpha reserve.
              */
             adr: number | null;
             /**
@@ -7608,6 +7694,10 @@ export interface components {
             alpha_recycled_day: number | null;
             /** @description In alpha rao. Alpha the chain held at the snapshot, bought with excess TAO; null before the chain kept it. */
             alpha_chain_owned: number | null;
+            /** @description In alpha rao. The burned alpha `alpha_stake` still counts, which `market_cap` and `adr` take off: the chain's raw counter from 2026-12-16 on, `alpha_burned_all_time` before. */
+            alpha_burned_in_stake: number | null;
+            /** @description In alpha rao. Alpha the longs open at the day's end held out of the pool, inside `alpha_stake`, off `adr`. */
+            alpha_lifted: number;
         };
         /** @description One day of the subnet, a snapshot taken during that UTC day. Before dTAO most fields are null. */
         SubnetHistoryRowV2: {
@@ -7703,7 +7793,7 @@ export interface components {
             alpha_stake: number | null;
             /**
              * Format: double
-             * @description A ratio: held alpha, net of burned and chain-held alpha, over the pool's alpha reserve.
+             * @description A ratio: held alpha, net of burned alpha, chain-held alpha and the alpha open longs took out of the pool, over the pool's alpha reserve.
              */
             adr: number | null;
             /**
@@ -7742,6 +7832,10 @@ export interface components {
             alpha_recycled_day: number | null;
             /** @description In alpha rao. Alpha the chain held at the snapshot, bought with excess TAO; null before the chain kept it. */
             alpha_chain_owned: number | null;
+            /** @description In alpha rao. The burned alpha `alpha_stake` still counts, which `market_cap` and `adr` take off: the chain's raw counter from 2026-12-16 on, `alpha_burned_all_time` before. */
+            alpha_burned_in_stake: number | null;
+            /** @description In alpha rao. Alpha the longs open at the day's end held out of the pool, inside `alpha_stake`, off `adr`. */
+            alpha_lifted: number;
             /** @description Whether gamma could be minted on this subnet at the snapshot. Null before the chain kept it (2026-11-05) and for a day read before the column. */
             gamma_enabled: boolean | null;
             /** @description Whether other subnets could pay shares of their alpha emission into this subnet's gamma. Null before the chain kept it (2026-11-05) and for a day read before the column. */
@@ -7849,7 +7943,7 @@ export interface components {
             type: string;
             /** @description `IMMUNE` while the neuron is inside its subnet's immunity period from registration, `ACTIVE` after. */
             status: string;
-            /** @description True for a staked hotkey setting weights, or a permit holder earning no miner incentive. */
+            /** @description True for a staked hotkey setting weights, a permit holder earning no miner incentive, and any seat on root. */
             is_validator: boolean;
             /** @description True when the subnet owner's coldkey or owner hotkey controls this neuron. */
             is_owner: boolean;
@@ -7895,7 +7989,7 @@ export interface components {
             incentive: number;
             /**
              * Format: double
-             * @description In alpha per epoch. The emission paid to this uid, owner incentive the chain withholds excluded.
+             * @description In alpha per epoch. What an epoch pays for this uid: its miner incentive, and its validator dividends before the shares of its stakers and of its parents. Owner incentive the chain withholds excluded.
              */
             emission: number;
             /**
@@ -8231,7 +8325,7 @@ export interface components {
             alpha_outstanding: number | null;
             /**
              * Format: double
-             * @description Alpha distribution ratio: alpha held by participants, burned and chain-held alpha left out, over alpha in the pool. Above 1, holders hold more than the pool backs. Null on an empty pool.
+             * @description Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool.
              */
             adr: number | null;
             /**
@@ -8257,6 +8351,8 @@ export interface components {
             alpha_recycled_inherited: number;
             /** @description In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root. */
             alpha_chain_owned: number | null;
+            /** @description In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one. */
+            alpha_lifted: number;
             /** @description Distinct hotkeys other than the owner's earning miner incentive. */
             active_miners: number | null;
             /** @description Distinct coldkeys holding stake on this subnet. */
@@ -8512,7 +8608,7 @@ export interface components {
             alpha_outstanding: number | null;
             /**
              * Format: double
-             * @description Alpha distribution ratio: alpha held by participants, burned and chain-held alpha left out, over alpha in the pool. Above 1, holders hold more than the pool backs. Null on an empty pool.
+             * @description Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool.
              */
             adr: number | null;
             /**
@@ -8538,6 +8634,8 @@ export interface components {
             alpha_recycled_inherited: number;
             /** @description In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root. */
             alpha_chain_owned: number | null;
+            /** @description In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one. */
+            alpha_lifted: number;
             /** @description Distinct hotkeys other than the owner's earning miner incentive. */
             active_miners: number | null;
             /** @description Distinct coldkeys holding stake on this subnet. */
@@ -8617,6 +8715,8 @@ export interface components {
             excess_tao_emission_percent: number | null;
             /** @description Whether the subnet receives TAO emission, which governance can switch off; null on root. */
             emission_is_enabled: boolean | null;
+            /** @description Over 65,535, so 33 is 0.05%. What the pool takes off the input of every swap: the subnet's own rate, else the default root sets for every other pool. Null on root and before the first read. */
+            swap_fee_rate: number | null;
             /** @description Whether gamma can be minted on this subnet; `gamma_context.gamma_enabled` must hold too. Null on root and before the first read. */
             gamma_enabled: boolean | null;
             /** @description Whether other subnets may pay shares of their alpha emission into this subnet's gamma. Null on root and before the first read. */
@@ -8943,7 +9043,7 @@ export interface components {
             tao_rao: number;
             /** @description In alpha rao. The alpha received on a buy; on a sell, the alpha swapped net of the pool fee, so the seller parted with slightly more. */
             alpha: number | null;
-            /** @description In rao per whole alpha: `tao_rao` times 10⁹ over `alpha`, rounded down. On a sell it divides by the net alpha, so it reads about the pool fee high. Null when `alpha` is zero or unknown. */
+            /** @description In rao per whole alpha: `tao_rao` times 10⁹ over `alpha`, rounded down. On a sell it divides by the net alpha, so it reads about the pool fee high. Null when either is zero or unknown. */
             unit_price_rao: number | null;
             /**
              * @description `add` or `remove` on a plain leg; `swap`, `move` or `transfer` on a leg of a cross-subnet one, and `move` on a move within one subnet.
@@ -9032,6 +9132,14 @@ export interface components {
             /** @description In rao. The TAO paid for those shares, entry cost included. */
             buy_tao_rao: number;
         };
+        TradeSummaryBasketSell: {
+            /** @description Same format as a `results` bucket. */
+            bucket: string;
+            /** @description Sales of fund shares to the wallet in this bucket. */
+            sell_count: number;
+            /** @description In rao. The TAO those sales paid. */
+            sell_tao_rao: number;
+        };
         /** @description `?resolution=day|hour`: summed per bucket and netuid, folding at most 20,000 legs. */
         TradeSummaryBucket: {
             /**
@@ -9045,7 +9153,9 @@ export interface components {
             results: components["schemas"]["TradeSummaryBucketRow"][];
             /** @description Purchases of validator fund shares (`stake_into_basket`), per bucket. Empty under a `netuid` filter. */
             basket_buys: components["schemas"]["TradeSummaryBasketBuy"][];
-            /** @description True when the window held over 20,000 legs or share purchases: only the newest were summed, so the oldest buckets read low. */
+            /** @description Fund shares sold to the wallet (`redeem_basket`, runtime 602+), per bucket. Empty under a `netuid` filter. */
+            basket_sells: components["schemas"]["TradeSummaryBasketSell"][];
+            /** @description True when the window held over 20,000 legs, share purchases or share sales: only the newest were summed, so the oldest buckets read low. */
             truncated: boolean;
             /** @description The query, echoed back with its defaults filled in. */
             filters: components["schemas"]["TradeSummaryFilters"];
@@ -9148,7 +9258,7 @@ export interface components {
             alpha: number;
             /**
              * Format: double
-             * @description In TAO per alpha. `tao_rao` over `alpha`, rounded to 8 decimals; it reads about the pool fee high on a sell. Null when `alpha` is 0.
+             * @description In TAO per alpha. `tao_rao` over `alpha`, rounded to 8 decimals; it reads about the pool fee high on a sell. Null when either is 0.
              */
             price: number | null;
             /** @description The hotkey the alpha landed on, for a buy, or left, for a sell. */
@@ -9348,8 +9458,10 @@ export interface components {
             total_stake_spot?: string;
             /** @description In TAO, as a decimal string. `total_stake_root` times the network's TAO weight. */
             root_weight: string;
-            /** @description Percent, as a decimal string: the share of the total stake of every listed validator. */
+            /** @description Percent, as a decimal string: `total_stake` over the sum of every listed validator's. */
             dominance: string;
+            /** @description Percent, as a decimal string: the same share with `total_stake_spot`. */
+            dominance_spot?: string;
             /**
              * Format: double
              * @description In TAO. `root_weight` plus `total_stake_alpha`.
@@ -9522,7 +9634,7 @@ export interface components {
             incentive: number;
             /**
              * Format: double
-             * @description In alpha per epoch. The emission paid to this uid, owner incentive the chain withholds excluded.
+             * @description In alpha per epoch. What an epoch pays for this uid: its miner incentive, and its validator dividends before the shares of its stakers and of its parents. Owner incentive the chain withholds excluded.
              */
             emission: number;
             /**
@@ -9534,6 +9646,8 @@ export interface components {
             last_update: number | null;
             /** @description The block of this hotkey's last weight set; its registration block when it never set any. */
             last_update_block?: number;
+            /** @description The block this hotkey registered at on the subnet; 0 when unknown. */
+            block_at_registration?: number;
             /**
              * Format: double
              * @description In alpha. The alpha part of the stake weight, after childkey delegation.
@@ -9761,8 +9875,10 @@ export interface components {
             total_stake_spot?: string;
             /** @description In TAO, as a decimal string. `total_stake_root` times the network's TAO weight. */
             root_weight: string;
-            /** @description Percent, as a decimal string: the share of the total stake of every listed validator. */
+            /** @description Percent, as a decimal string: `total_stake` over the sum of every listed validator's. */
             dominance: string;
+            /** @description Percent, as a decimal string: the same share with `total_stake_spot`. */
+            dominance_spot?: string;
             /**
              * Format: double
              * @description In TAO. `root_weight` plus `total_stake_alpha`.
@@ -9786,6 +9902,11 @@ export interface components {
              * @description Percent: this subnet's share of the validator's stake, out of every row's `stake`.
              */
             percent: number;
+            /**
+             * Format: double
+             * @description Percent: the same share with each alpha at its subnet's spot price.
+             */
+            percent_spot?: number;
         };
         WealthBucket: {
             /** @description One of 1, 10, 100, 1000, 10000, 100000, 500000. */
@@ -9840,7 +9961,7 @@ export interface components {
              * @description A fraction from 0 to 1: how closely the voter's weights agree with consensus.
              */
             vtrust: number;
-            /** @description True for a staked hotkey setting weights, or a permit holder earning no miner incentive. */
+            /** @description True for a staked hotkey setting weights, a permit holder earning no miner incentive, and any seat on root. */
             is_validator: boolean;
             /** @description In blocks. Blocks since this voter last set weights. */
             last_update: number | null;
@@ -10358,7 +10479,7 @@ export interface operations {
                 max_value_rao?: number;
                 /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of a day (7,200 blocks) at most. */
                 min_value_rao?: number;
-                /** @description Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`) and answers 400 without one. */
+                /** @description Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`, 30 days apart at most on a `netuid` without `account`) and answers 400 without one. */
                 module?: string;
                 /** @description Filter to one subnet. 0 is root, a real subnet. 400 when not an integer. */
                 netuid?: number;
@@ -12046,7 +12167,7 @@ export interface operations {
                 kinds?: string;
                 /** @description Keep only movements whose τ leg is at least this many rao (τ × 1e9). Compared on the MAGNITUDE, so it reads the same on a buy and on a sell. Same parameter name as /trades/ and /extrinsics/. */
                 min_value_rao?: number;
-                /** @description Filter to one subnet, 0 being root; TAO transfers, which belong to none, drop out. 400 when not an integer. */
+                /** @description Filter to one subnet, 0 being root; TAO transfers and basket shares, which belong to none, drop out. 400 when not an integer. */
                 netuid?: number;
                 /** @description 1-based page number. Defaults to 1; an unparseable value falls back to it. */
                 page?: number;
@@ -12308,6 +12429,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BasketDepositList"];
+                };
+            };
+            /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `RESOURCE_NOT_FOUND`. Carries `Cache-Control: public, max-age=15`, short because a new block or extrinsic is indexed up to a minute late. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait. */
+            429: {
+                headers: {
+                    /** @description Seconds before the next request is accepted. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `QUERY_TIMEOUT`: the query exceeded its budget. `detail` carries `budget_ms`, `elapsed_ms`, `path` and `query`. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    v1_beta_baskets_redemptions_retrieve: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of a previous page: reads the page after it at any depth, `page` ignored. 400 when malformed. */
+                after?: string;
+                /** @description Only this seller's sales. */
+                coldkey?: string;
+                /** @description 1-based page number. Defaults to 1; an unparseable value falls back to it. */
+                page?: number;
+                /** @description Rows per page. Default 50, clamped to [1, 200]. */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Validator hotkey SS58 address. */
+                hotkey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of sales, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BasketRedemptionList"];
                 };
             };
             /** @description A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`. */
@@ -12651,6 +12842,8 @@ export interface operations {
                 search?: string;
                 /** @description SS58 address of a service's hotkey: the spends at it only. 400 when it contains a NUL byte. */
                 service?: string;
+                /** @description `true` adds the kinds deposit, withdraw and transfer, the last with a null `hotkey` when it left a balance. */
+                transfers?: boolean;
             };
             header?: never;
             path?: never;
@@ -12743,7 +12936,7 @@ export interface operations {
                 from_block?: number;
                 /** @description What a page counts, events or actions with all their events, 400 otherwise. Default `event`. */
                 group?: "action" | "event";
-                /** @description A coldkey SS58 address: its rows only. 400 when malformed. */
+                /** @description A coldkey SS58 address: its events, and the `PositionRekeyed` that took each of its positions to another coldkey. 400 when malformed. */
                 holder?: string;
                 /** @description One event name only, as the pallet spells it (`PositionOpened`). */
                 name?: string;
@@ -12755,6 +12948,8 @@ export interface operations {
                 page?: number;
                 /** @description Rows per page. Default 25, clamped to [1, 100]. */
                 page_size?: number;
+                /** @description One position, named by the event that opened it, `<opened_block>-<opened_event_idx>` of `positions/`: its events from its open to its end, under each coldkey a swap moved it through, `holder` then left aside. The answer names it. 400 when malformed. */
+                position?: string;
                 /** @description Events at this block or earlier only. 400 when not an integer. */
                 to_block?: number;
             };
@@ -13457,7 +13652,7 @@ export interface operations {
                 max_value_rao?: number;
                 /** @description Lower bound on the extrinsic's rao value. 400 when negative, not an integer, or above `max_value_rao`, and, like `action`, without a scope: an account, signer, target, netuid, block, or a from_block/to_block range of a day (7,200 blocks) at most. */
                 min_value_rao?: number;
-                /** @description Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`) and answers 400 without one. */
+                /** @description Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`, 30 days apart at most on a `netuid` without `account`) and answers 400 without one. */
                 module?: string;
                 /** @description Filter to one subnet. 0 is root, a real subnet. 400 when not an integer. */
                 netuid?: number;

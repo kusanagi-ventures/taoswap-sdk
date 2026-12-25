@@ -3,7 +3,7 @@
   "info": {
     "title": "Taoswap API",
     "version": "2026-12-07",
-    "description": "Bittensor network data as JSON: subnets and their prices, validators and their yields, accounts and portfolios, trades, blocks, extrinsics and events. It is the API taoswap.org runs on, open to anyone building a dashboard, a bot, a wallet, a tax report or research on Bittensor.\n\n## Quickstart\n\nThe base URL is `https://api.taoswap.org`. There is no key, no account and no sign-up: send a plain `GET`. This guide and every live operation also come as plain text at `https://api.taoswap.org/llms.txt`, for an AI agent or a reader without JavaScript. One call to `/v2/subnets/` returns every subnet: read lists whole rather than looping over netuids.\n\n```\ncurl \"https://api.taoswap.org/subnet-price-history/?netuid=64&resolution=D&limit=2\"\n```\n\n```json\n{\n  \"netuid\": 64,\n  \"resolution\": \"D\",\n  \"count\": 2,\n  \"results\": [\n    {\"time\": 1792627200, \"open\": 0.067109159, \"high\": 0.068240326, \"low\": 0.067109083, \"close\": 0.067867348, \"volume\": 6549.837576187999},\n    {\"time\": 1792713600, \"open\": 0.067867348, \"high\": 0.068061833, \"low\": 0.067867272, \"close\": 0.068039508, \"volume\": 398.21830664600003}\n  ]\n}\n```\n\nTwo daily candles of subnet 64's alpha price in TAO per alpha, each starting at a UNIX time in seconds, with the TAO swapped in the subnet's pool that day. The reference gives every operation its parameters, its rate limit and its response, with an example on the most used ones.\n\n## Units\n\nAmounts use three units, and each amount field's description names its own:\n\n- **rao**, the chain's base unit: 1 TAO is 10⁹ rao. As a rule an integer amount is in rao, even under a `_tao` name such as `total_tao` on `/accounts/`.\n- **TAO**: a floating-point amount of TAO, such as a market cap, is in whole TAO.\n- **alpha**, each subnet's own token: whole alpha as a floating-point number, or alpha rao (10⁻⁹ alpha) as an integer such as `alpha_rao`.\n\nPrices are in TAO per alpha, and `_usd` fields in US dollars. A few exact figures come as decimal strings, such as the stakes on `/v2/validators/`, the USD values on the portfolio routes and `burn_tao` on `/v2/subnets/{netuid}/registrations/`.\n\n## Time\n\nDatetimes are ISO 8601 in UTC, with fractional seconds only when they are not zero, and end in `Z` or `+00:00` depending on the route: parse the offset rather than match a suffix. Dates are UTC days, `YYYY-MM-DD`, and candles use UNIX seconds. Date bounds are inclusive, except `date_to` on `/trades/` and `/trades/summary/`, which ends the window at 00:00 UTC that day. A block lands about every 12 seconds.\n\n## Pagination\n\nLists page in one of five ways, and each operation says which:\n\n- **`page` and `page_size`**, `page` counting from 1, with a `pagination` object beside `results` that carries `has_next` and, on most lists, the totals. Its fields vary a little from route to route, as each documents. A page deeper than 10,000 rows answers `400`.\n- **`before`**, the cursor `/trades/` hands out as `pagination.next_before`, reads on past that depth.\n- **`after`**, the cursor handed out as `next_cursor`, does the same for the delegators of `/v2/subnets/{netuid}/` and `/v2/validators/{hotkey}/` and for a fund's swaps and deposits under `/v1/beta-baskets/`.\n- **`limit` and `offset`** on `/account-transactions/`, which pages two lists at once and carries no totals: a list shorter than `limit` is the last page.\n- **`limit` alone** keeps the most recent rows of a series, such as `/price-history/` and `/subnet-price-history/`.\n\nThe other lists answer whole: `/v2/subnets/`, `/v2/validators/`, `/identities/`, `/metagraph/{netuid}/`, and the daily histories, which `days` or a date range bound.\n\n## Errors\n\nEvery error the API itself returns is JSON, in one envelope:\n\n```json\n{\"error\": true, \"code\": \"VALIDATION_ERROR\", \"message\": \"netuid is required\", \"detail\": null}\n```\n\n| Status | `code`               | Meaning                                                                                     |\n| ------ | -------------------- | ------------------------------------------------------------------------------------------- |\n| 400    | `VALIDATION_ERROR`   | A parameter is missing or malformed, or the page is too deep. `detail` may name the fields. |\n| 404    | `RESOURCE_NOT_FOUND` | No such route or object. Cached for 15 seconds: a new block is indexed within a minute.     |\n| 405    | `METHOD_NOT_ALLOWED` | The route exists, but not for this HTTP method.                                             |\n| 410    | `ENDPOINT_REMOVED`   | The route was retired. `detail.replacement` names its successor, when it has one.           |\n| 429    | `RATE_LIMITED`       | Over the operation's rate limit. Retry after the `Retry-After` header's seconds.            |\n| 500    | `INTERNAL_ERROR`     | A server fault.                                                                             |\n| 503    | `QUERY_TIMEOUT`      | The query ran past its time budget. Narrow the filters or the window.                       |\n\nOther client errors carry the framework's code in capitals, such as `PARSE_ERROR`, and the testnet faucet lists its own codes on its operation. The proxy in front of the API answers its own `429` in this envelope too, and `502` or `504` as HTML when the API is unreachable.\n\n## Browsers and CORS\n\nA web page on any origin can call the GET operations from the browser: their answers, errors and redirects included, carry `Access-Control-Allow-Origin: *`, and a script reads their `Retry-After`, `Deprecation`, `Sunset` and `Link` headers. Send no credentials, as `fetch` does by default: no operation reads a cookie, and a browser refuses a `*` answer to a request made with `credentials: \"include\"`. Send no custom header on a GET either, `Content-Type: application/json` included: the browser then sends a preflight first for each distinct URL, and each one counts against the proxy's 10 requests a second. Each visitor's browser spends the limits of its own address.\n\n## Rate limits\n\nLimits are per IP address, and no key raises them. Each operation states its own, and this table groups them:\n\n| Scope          | Limit       | Applies to                                                                                                                                                                                                                                                              |\n| -------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `anon`         | 600/minute  | Every route without a tighter scope, the metagraph, network stats and TAO price among them.                                                                                                                                                                             |\n| `subnet_price` | 2000/minute | The subnet candles, `/subnet-price-history/`, which charts call in bursts.                                                                                                                                                                                              |\n| `explore`      | 300/minute  | Subnets, miner rewards, validators, blocks, events, extrinsics, trades, gamma, accounts, identities, search, beta baskets, multisigs, lending, the network metrics, the history before Finney, and the portfolio balance, ledger, PnL, root dividends and transactions. |\n| `og`           | 30/minute   | The Open Graph share images under `/og/`.                                                                                                                                                                                                                               |\n| `faucet`       | 3/minute    | The testnet faucet claim, `POST /testnet-faucet/`; its reads count against `anon`.                                                                                                                                                                                      |\n\nOver a limit, the API answers `429` with a `Retry-After` header in seconds. The proxy in front of it also caps each address at 10 requests a second, and an address it refuses 300 times within 10 minutes is blocked for 5 minutes, then for twice as long after fewer refusals at each repeat, up to 1 hour, so back off at the first `429`. [Both layers in full](https://api.taoswap.org/changelog/#rate-limits).\n\n## Versions\n\nEvery bare path of the reference is version 1, and `/v1/` aliases it: `/subnets/` and `/v1/subnets/` are the same route, listed here under the bare path. Newer resources exist under `/v1/` only, such as `/v1/account-ledger/` and `/v1/beta-baskets/`. `/v2/` carries a newer shape of `subnets`, `validators` and `extrinsics`, described on each operation: prefer it where it exists. New fields appear without notice, so ignore the keys you do not know; a value found wrong is fixed in place, and a shape change gets a new version.\n\n## Deprecations\n\nA route on its way out answers as before for at least 7 days with `Deprecation`, `Sunset` and `Link` headers, marked deprecated in the reference with its date, then answers `410`. A stable operation, and each of its fields, leaves only after at least 180 days: the schema marks it `x-stability: stable`, the reference and `/llms.txt` say Stable, and a `/v1/` alias shares the stability of its bare route. Build a package or a recipe meant to last on those. The [deprecations page](https://api.taoswap.org/changelog/) lists what is on its way out with the removal dates and an Atom feed.\n\n## Support\n\nQuestions, and every deprecation as it is announced: the [Kusanagi Discord](https://discord.gg/kusanagi-ventures).",
+    "description": "Bittensor network data as JSON: subnets and their prices, validators and their yields, accounts and portfolios, trades, blocks, extrinsics and events. It is the API taoswap.org runs on, open to anyone building a dashboard, a bot, a wallet, a tax report or research on Bittensor.\n\n## Quickstart\n\nThe base URL is `https://api.taoswap.org`. There is no key, no account and no sign-up: send a plain `GET`. This guide and every live operation also come as plain text at `https://api.taoswap.org/llms.txt`, for an AI agent or a reader without JavaScript. One call to `/v2/subnets/` returns every subnet: read lists whole rather than looping over netuids.\n\n```\ncurl \"https://api.taoswap.org/subnet-price-history/?netuid=64&resolution=D&limit=2\"\n```\n\n```json\n{\n  \"netuid\": 64,\n  \"resolution\": \"D\",\n  \"count\": 2,\n  \"results\": [\n    {\"time\": 1792627200, \"open\": 0.067109159, \"high\": 0.068240326, \"low\": 0.067109083, \"close\": 0.067867348, \"volume\": 6549.837576187999},\n    {\"time\": 1792713600, \"open\": 0.067867348, \"high\": 0.068061833, \"low\": 0.067867272, \"close\": 0.068039508, \"volume\": 398.21830664600003}\n  ]\n}\n```\n\nTwo daily candles of subnet 64's alpha price in TAO per alpha, each starting at a UNIX time in seconds, with the TAO swapped in the subnet's pool that day. The reference gives every operation its parameters, its rate limit and its response, with an example on the most used ones.\n\n## Units\n\nAmounts use three units, and each amount field's description names its own:\n\n- **rao**, the chain's base unit: 1 TAO is 10⁹ rao. As a rule an integer amount is in rao, even under a `_tao` name such as `total_tao` on `/accounts/`.\n- **TAO**: a floating-point amount of TAO, such as a market cap, is in whole TAO.\n- **alpha**, each subnet's own token: whole alpha as a floating-point number, or alpha rao (10⁻⁹ alpha) as an integer such as `alpha_rao`.\n\nPrices are in TAO per alpha, and `_usd` fields in US dollars. A few exact figures come as decimal strings, such as the stakes on `/v2/validators/`, the USD values on the portfolio routes and `burn_tao` on `/v2/subnets/{netuid}/registrations/`.\n\n## Time\n\nDatetimes are ISO 8601 in UTC, with fractional seconds only when they are not zero, and end in `Z` or `+00:00` depending on the route: parse the offset rather than match a suffix. Dates are UTC days, `YYYY-MM-DD`, and candles use UNIX seconds. Date bounds are inclusive, except `date_to` on `/trades/` and `/trades/summary/`, which ends the window at 00:00 UTC that day. A block lands about every 12 seconds.\n\n## Pagination\n\nLists page in one of five ways, and each operation says which:\n\n- **`page` and `page_size`**, `page` counting from 1, with a `pagination` object beside `results` that carries `has_next` and, on most lists, the totals. Its fields vary a little from route to route, as each documents. A page deeper than 10,000 rows answers `400`.\n- **`before`**, the cursor `/trades/` hands out as `pagination.next_before`, reads on past that depth.\n- **`after`**, the cursor handed out as `next_cursor`, does the same for the delegators of `/v2/subnets/{netuid}/` and `/v2/validators/{hotkey}/` and for a fund's swaps, deposits and redemptions under `/v1/beta-baskets/`.\n- **`limit` and `offset`** on `/account-transactions/`, which pages two lists at once and carries no totals: a list shorter than `limit` is the last page.\n- **`limit` alone** keeps the most recent rows of a series, such as `/price-history/` and `/subnet-price-history/`.\n\nThe other lists answer whole: `/v2/subnets/`, `/v2/validators/`, `/identities/`, `/metagraph/{netuid}/`, and the daily histories, which `days` or a date range bound.\n\n## Errors\n\nEvery error the API itself returns is JSON, in one envelope:\n\n```json\n{\"error\": true, \"code\": \"VALIDATION_ERROR\", \"message\": \"netuid is required\", \"detail\": null}\n```\n\n| Status | `code`               | Meaning                                                                                     |\n| ------ | -------------------- | ------------------------------------------------------------------------------------------- |\n| 400    | `VALIDATION_ERROR`   | A parameter is missing or malformed, or the page is too deep. `detail` may name the fields. |\n| 404    | `RESOURCE_NOT_FOUND` | No such route or object. Cached for 15 seconds: a new block is indexed within a minute.     |\n| 405    | `METHOD_NOT_ALLOWED` | The route exists, but not for this HTTP method.                                             |\n| 410    | `ENDPOINT_REMOVED`   | The route was retired. `detail.replacement` names its successor, when it has one.           |\n| 429    | `RATE_LIMITED`       | Over the operation's rate limit. Retry after the `Retry-After` header's seconds.            |\n| 500    | `INTERNAL_ERROR`     | A server fault.                                                                             |\n| 503    | `QUERY_TIMEOUT`      | The query ran past its time budget. Narrow the filters or the window.                       |\n\nOther client errors carry the framework's code in capitals, such as `PARSE_ERROR`, and the testnet faucet lists its own codes on its operation. The proxy in front of the API answers its own `429` in this envelope too, and `502` or `504` as HTML when the API is unreachable.\n\n## Browsers and CORS\n\nA web page on any origin can call the GET operations from the browser: their answers, errors and redirects included, carry `Access-Control-Allow-Origin: *`, and a script reads their `Retry-After`, `Deprecation`, `Sunset` and `Link` headers. Send no credentials, as `fetch` does by default: no operation reads a cookie, and a browser refuses a `*` answer to a request made with `credentials: \"include\"`. Send no custom header on a GET either, `Content-Type: application/json` included: the browser then sends a preflight first for each distinct URL, and each one counts against the proxy's 10 requests a second. Each visitor's browser spends the limits of its own address.\n\n## Rate limits\n\nLimits are per IP address, and no key raises them. Each operation states its own, and this table groups them:\n\n| Scope               | Limit       | Applies to                                                                                                                                                                                                                                                              |\n| ------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `anon`              | 600/minute  | Every route without a tighter scope, the metagraph, network stats and TAO price among them.                                                                                                                                                                             |\n| `subnet_price`      | 2000/minute | The subnet candles, `/subnet-price-history/`, which charts call in bursts.                                                                                                                                                                                              |\n| `explore`           | 300/minute  | Subnets, miner rewards, validators, blocks, events, extrinsics, trades, gamma, accounts, identities, search, beta baskets, multisigs, lending, the network metrics, the history before Finney, and the portfolio balance, ledger, PnL, root dividends and transactions. |\n| `og`                | 30/minute   | The Open Graph share images under `/og/`.                                                                                                                                                                                                                               |\n| `subnet_delegators` | 10/minute   | The whole delegator list, `/v1/subnets/{netuid}/?delegators=true`; `/v2/` serves it by page, on `explore`.                                                                                                                                                              |\n| `faucet`            | 3/minute    | The testnet faucet claim, `POST /testnet-faucet/`; its reads count against `anon`.                                                                                                                                                                                      |\n\nOver a limit, the API answers `429` with a `Retry-After` header in seconds. The proxy in front of it also caps each address at 10 requests a second, and an address it refuses 300 times within 10 minutes is blocked for 5 minutes, then for twice as long after fewer refusals at each repeat, up to 1 hour, so back off at the first `429`. [Both layers in full](https://api.taoswap.org/changelog/#rate-limits).\n\n## Versions\n\nEvery bare path of the reference is version 1, and `/v1/` aliases it: `/subnets/` and `/v1/subnets/` are the same route, listed here under the bare path. Newer resources exist under `/v1/` only, such as `/v1/account-ledger/` and `/v1/beta-baskets/`. `/v2/` carries a newer shape of `subnets`, `validators` and `extrinsics`, described on each operation: prefer it where it exists. New fields appear without notice, so ignore the keys you do not know; a value found wrong is fixed in place, and a shape change gets a new version.\n\n## Deprecations\n\nA route on its way out answers as before for at least 7 days with `Deprecation`, `Sunset` and `Link` headers, marked deprecated in the reference with its date, then answers `410`. A stable operation, and each of its fields, leaves only after at least 180 days: the schema marks it `x-stability: stable`, the reference and `/llms.txt` say Stable, and a `/v1/` alias shares the stability of its bare route. Build a package or a recipe meant to last on those. The [deprecations page](https://api.taoswap.org/changelog/) lists what is on its way out with the removal dates and an Atom feed.\n\n## Support\n\nQuestions, and every deprecation as it is announced: the [Kusanagi Discord](https://discord.gg/kusanagi-ventures).",
     "termsOfService": "https://taoswap.org/terms",
     "contact": {
       "name": "Kusanagi Discord",
@@ -204,7 +204,7 @@
     "/accounts/": {
       "get": {
         "operationId": "accounts_list",
-        "description": "Every coldkey of the latest daily balance snapshot, ranked by total value: free TAO, plus the reserved balance (proxy and identity deposits), plus root stake, plus alpha valued in TAO, plus root rewards (the coldkey's shares in the root validators' funds, at what a claim would pay). The amounts are integers in rao and the USD values numbers. Rank ascending, page-number pagination.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "description": "Every coldkey of the latest daily balance snapshot, ranked by total value: free TAO, plus the reserved balance (proxy and identity deposits), plus root stake, plus alpha valued in TAO, plus root rewards (the coldkey's shares in the root validators' funds, at pool prices). The amounts are integers in rao and the USD values numbers. Rank ascending, page-number pagination.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
         "summary": "Accounts ranked by total TAO",
         "parameters": [
           {
@@ -1313,7 +1313,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`) and answers 400 without one."
+            "description": "Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`, 30 days apart at most on a `netuid` without `account`) and answers 400 without one."
           },
           {
             "in": "query",
@@ -1842,7 +1842,7 @@
     "/idle-stakes/lookup/": {
       "get": {
         "operationId": "idle_stakes_lookup_retrieve",
-        "description": "One coldkey's stake on hotkeys that are miners rather than validators on their subnet, which earn no validator dividends: per delegation, the alpha amount, its value in TAO, the subnet's validator APR and APY averaged by stake, in percent, and the TAO it forgoes per day at that APR.\n\n**Rate limit**: 600 requests per minute per IP (scope `anon`).",
+        "description": "One coldkey's stake on hotkeys that are miners rather than validators on their subnet and earned no validator dividends there in 7 days, through a child included: per delegation, the alpha amount, its value in TAO, the subnet's validator APR and APY averaged by stake, in percent, and the TAO it forgoes per day at that APR.\n\n**Rate limit**: 600 requests per minute per IP (scope `anon`).",
         "summary": "One coldkey's under-performing delegations",
         "parameters": [
           {
@@ -3505,7 +3505,7 @@
     "/portfolio-root-yield/": {
       "get": {
         "operationId": "portfolio_root_yield_list",
-        "description": "Per validator whose fund the coldkey's root stake earned shares of, or whose shares it bought, since its last claim of that fund: the shares, their value when paid, the stake held, and the purchases with the τ they held. With the position's value now they split its return into the dividends and the basket's move since, and state the whole position's return.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "description": "Per validator whose fund the coldkey's root stake earned shares of, or whose shares it bought, since its last claim of that fund or sale of every share: the shares, their value when paid, the stake held, and the purchases with the τ they held. With the position's value now they split its return into the dividends and the basket's move since, and state the whole position's return.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
         "summary": "Root dividends per validator for one coldkey",
         "parameters": [
           {
@@ -4294,6 +4294,7 @@
                           "alpha_recycled_counter": 0,
                           "alpha_recycled_inherited": 0,
                           "alpha_chain_owned": 453771123079694,
+                          "alpha_lifted": 0,
                           "active_miners": 18,
                           "depth_up_2pct": 2000.3344880797183,
                           "depth_up_2pct_usd": 518066.62906776625,
@@ -4750,6 +4751,7 @@
                       "alpha_recycled_counter": 0,
                       "alpha_recycled_inherited": 0,
                       "alpha_chain_owned": 453822756070333,
+                      "alpha_lifted": 0,
                       "active_miners": 18,
                       "depth_up_2pct": 2000.895754074845,
                       "depth_up_2pct_usd": 521733.56787501584,
@@ -5092,6 +5094,8 @@
                           "alpha_burned_counter": 273786069545210,
                           "alpha_recycled_counter": 0,
                           "alpha_chain_owned": 451360176548243,
+                          "alpha_burned_in_stake": 273786069545210,
+                          "alpha_lifted": 0,
                           "alpha_burned_all_time": 273786069545210,
                           "tao_in_emission_tao": 0.008907413,
                           "excess_tao_emission_tao": 0.034821743,
@@ -5129,6 +5133,8 @@
                           "alpha_burned_counter": 273786069545210,
                           "alpha_recycled_counter": 0,
                           "alpha_chain_owned": 452708226210055,
+                          "alpha_burned_in_stake": 273786069545210,
+                          "alpha_lifted": 0,
                           "alpha_burned_all_time": 273786069545210,
                           "tao_in_emission_tao": 0.008912715,
                           "excess_tao_emission_tao": 0.035076918,
@@ -5794,7 +5800,7 @@
     "/swaps/bridge/": {
       "get": {
         "operationId": "swaps_bridge_retrieve",
-        "description": "The 10 newest TAO.com bridge orders a coldkey or an EVM address opened through Taoswap, or either of them when both are given; 400 when neither is. An order the chains disproved, such as a revert or another signer, is left out.\n\n**Rate limit**: 600 requests per minute per IP (scope `anon`).",
+        "description": "The 10 newest TAO.com bridge orders a coldkey or an EVM address opened through Taoswap, or either of them when both are given; 400 when neither is. An order the chains disproved, such as a revert or another signer, is left out. Of those still `open`, a claim until the chains judge it, only the 3 newest are given.\n\n**Rate limit**: 600 requests per minute per IP (scope `anon`).",
         "summary": "A wallet's bridge orders opened through Taoswap, newest first",
         "parameters": [
           {
@@ -6729,6 +6735,7 @@
                         }
                       ],
                       "basket_buys": [],
+                      "basket_sells": [],
                       "truncated": false,
                       "filters": {
                         "coldkey": "5HYRPKzYv5eJFUsUjHYbvMLXhcX3FSDFjnEoNureLVXdSb1d",
@@ -6836,7 +6843,7 @@
     "/v1/account-ledger/": {
       "get": {
         "operationId": "v1_account_ledger_list",
-        "description": "Every movement of TAO or alpha that changed what one coldkey holds, newest first by block and event: buys, sells, swaps, moves and transfers of alpha, burns, gamma mints paid in TAO, and TAO transfers. A row reads the same whether the movement was signed directly, batched or proxied; `kind` gives its direction, so `alpha_rao` and `tao_rao` are unsigned. Rewards are left out unless `include_rewards=true`, and `netuid` also leaves out TAO transfers. Page-number pagination.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).\n\n**Stable**: the operation and its fields leave only after 180 days of notice.",
+        "description": "Every movement of TAO or alpha that changed what one coldkey holds, newest first by block and event: buys, sells, swaps, moves and transfers of alpha, burns, gamma mints paid in TAO, shares of a validator's basket bought and sold, and TAO transfers. A row reads the same whether the movement was signed directly, batched or proxied; `kind` gives its direction, so `alpha_rao` and `tao_rao` are unsigned. Rewards are left out unless `include_rewards=true`, and `netuid` also leaves out TAO transfers and basket shares. Page-number pagination.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).\n\n**Stable**: the operation and its fields leave only after 180 days of notice.",
         "summary": "Every τ and α movement of one coldkey, whatever wrapped it",
         "parameters": [
           {
@@ -6878,7 +6885,7 @@
             "schema": {
               "type": "integer"
             },
-            "description": "Filter to one subnet, 0 being root; TAO transfers, which belong to none, drop out. 400 when not an integer."
+            "description": "Filter to one subnet, 0 being root; TAO transfers and basket shares, which belong to none, drop out. 400 when not an integer."
           },
           {
             "in": "query",
@@ -7277,6 +7284,7 @@
                       "yield_apy": 0.05901530660346177,
                       "yield_window_days": 30,
                       "holdings_count": 129,
+                      "subnets_count": 128,
                       "trading_frozen": false,
                       "swaps_7d": 0,
                       "swapped_tao_7d": 0,
@@ -7451,7 +7459,7 @@
     "/v1/beta-baskets/{hotkey}/cost-basis/": {
       "get": {
         "operationId": "v1_beta_baskets_cost_basis_retrieve",
-        "description": "One coldkey's purchases of this fund since its last claim of it: a claim redeems bought shares and dividends whole, so only later purchases are still held. Dividends cost nothing and are not counted.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "description": "One coldkey's purchases of this fund since its last claim of it: a claim redeems bought shares and dividends whole, so only later purchases are still held. A sale to the wallet (`redeem_basket`) of part of the shares takes the same part of each earlier purchase. Dividends cost nothing and are not counted.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
         "summary": "What one coldkey paid for the shares of a fund it still holds",
         "parameters": [
           {
@@ -7601,7 +7609,7 @@
     "/v1/beta-baskets/{hotkey}/deposits/": {
       "get": {
         "operationId": "v1_beta_baskets_deposits_retrieve",
-        "description": "Each purchase of the fund's shares, newest first: the TAO the buyer paid, what it added to the fund's NAV, the difference being the entry cost, and the shares received. `coldkey` keeps one buyer's; pages by `page` or `after`.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "description": "Each purchase of the fund's shares, newest first: the TAO the buyer paid, what it added to the fund's NAV once the pools took their fees, and the shares received, which can be worth less. `coldkey` keeps one buyer's; pages by `page` or `after`.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
         "summary": "Purchases of one fund's shares, newest first",
         "parameters": [
           {
@@ -7662,6 +7670,179 @@
               }
             },
             "description": "One page of purchases, newest first."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "VALIDATIONERROR": {
+                    "value": {
+                      "error": true,
+                      "code": "VALIDATION_ERROR",
+                      "message": "after must be the next_cursor of a previous page",
+                      "detail": null
+                    },
+                    "summary": "VALIDATION_ERROR"
+                  }
+                }
+              }
+            },
+            "description": "A parameter failed its check, which `message` names. `code` is usually `VALIDATION_ERROR`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "RESOURCENOTFOUND": {
+                    "value": {
+                      "error": true,
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Not found",
+                      "detail": null
+                    },
+                    "summary": "RESOURCE_NOT_FOUND"
+                  }
+                }
+              }
+            },
+            "description": "`RESOURCE_NOT_FOUND`. Carries `Cache-Control: public, max-age=15`, short because a new block or extrinsic is indexed up to a minute late."
+          },
+          "429": {
+            "description": "Rate limit exceeded (300/minute, per IP). `Retry-After` carries the seconds to wait.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds before the next request is accepted."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "RATELIMITED": {
+                    "value": {
+                      "error": true,
+                      "code": "RATE_LIMITED",
+                      "message": "Request was throttled",
+                      "detail": {
+                        "retry_after": 12
+                      }
+                    },
+                    "summary": "RATE_LIMITED"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "QUERYTIMEOUT": {
+                    "value": {
+                      "error": true,
+                      "code": "QUERY_TIMEOUT",
+                      "message": "query exceeded the 12000 ms budget; retry, or narrow the requested range",
+                      "detail": {
+                        "budget_ms": 12000,
+                        "elapsed_ms": 12004,
+                        "path": "/trades/summary/",
+                        "query": "coldkey=5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY&resolution=day"
+                      }
+                    },
+                    "summary": "QUERY_TIMEOUT"
+                  }
+                }
+              }
+            },
+            "description": "`QUERY_TIMEOUT`: the query exceeded its budget. `detail` carries `budget_ms`, `elapsed_ms`, `path` and `query`."
+          }
+        },
+        "x-ratelimit": {
+          "scope": "explore",
+          "rate": "300/minute",
+          "limit": 300,
+          "period": "minute"
+        }
+      }
+    },
+    "/v1/beta-baskets/{hotkey}/redemptions/": {
+      "get": {
+        "operationId": "v1_beta_baskets_redemptions_retrieve",
+        "description": "Each sale of the fund's shares back to the seller's wallet (`redeem_basket`, runtime 602+), newest first: the shares sold, the TAO they paid once the pools took their fees, and the shares the seller still holds. `coldkey` keeps one seller's; pages by `page` or `after`. A claim, which redeems a whole position, is not in it.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "summary": "Sales of one fund's shares to the wallet, newest first",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The `next_cursor` of a previous page: reads the page after it at any depth, `page` ignored. 400 when malformed."
+          },
+          {
+            "in": "query",
+            "name": "coldkey",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this seller's sales."
+          },
+          {
+            "in": "path",
+            "name": "hotkey",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Validator hotkey SS58 address.",
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "1-based page number. Defaults to 1; an unparseable value falls back to it."
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Rows per page. Default 50, clamped to [1, 200]."
+          }
+        ],
+        "tags": [
+          "Beta baskets"
+        ],
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasketRedemptionList"
+                }
+              }
+            },
+            "description": "One page of sales, newest first."
           },
           "400": {
             "content": {
@@ -8447,7 +8628,7 @@
     "/v1/gamma/": {
       "get": {
         "operationId": "v1_gamma_list",
-        "description": "The gamma minted into deposits, with TAO, with stake or from a subnet's emission share, and the gamma spent from them, newest first by block and event. `account` keeps one coldkey's deposits, `hotkey` the deposits one hotkey keys, `service` the spends at one service, `netuid` one subnet's, and none of them serves the whole network; `search` keeps the coldkeys whose address or identity name holds it. `changes=true` adds what the coldkeys did to those deposits besides: moves between two of them, closures and daily spend caps. `kind` gives the direction, so `gamma` is unsigned. Page-number pagination.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "description": "The gamma minted into deposits, with TAO, with stake or from a subnet's emission share, and the gamma spent from them, newest first by block and event. `account` keeps one coldkey's deposits, `hotkey` the deposits one hotkey keys, `service` the spends at one service, `netuid` one subnet's, and none of them serves the whole network; `search` keeps the coldkeys whose address or identity name holds it. `changes=true` adds what the coldkeys did to those deposits besides: moves between two of them, closures and daily spend caps. `transfers=true` adds the gamma put in a deposit, taken out of one or sent to another coldkey, which `account` lists for both. `kind` gives the direction, so `gamma` is unsigned. Page-number pagination.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
         "summary": "Gamma mints and spends of one coldkey's deposits, one subnet's, one hotkey's or one service's",
         "parameters": [
           {
@@ -8513,6 +8694,14 @@
               "type": "string"
             },
             "description": "SS58 address of a service's hotkey: the spends at it only. 400 when it contains a NUL byte."
+          },
+          {
+            "in": "query",
+            "name": "transfers",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "`true` adds the kinds deposit, withdraw and transfer, the last with a null `hotkey` when it left a balance."
           }
         ],
         "tags": [
@@ -8734,7 +8923,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "A coldkey SS58 address: its rows only. 400 when malformed."
+            "description": "A coldkey SS58 address: its events, and the `PositionRekeyed` that took each of its positions to another coldkey. 400 when malformed."
           },
           {
             "in": "query",
@@ -8779,6 +8968,14 @@
               "type": "integer"
             },
             "description": "Rows per page. Default 25, clamped to [1, 100]."
+          },
+          {
+            "in": "query",
+            "name": "position",
+            "schema": {
+              "type": "string"
+            },
+            "description": "One position, named by the event that opened it, `<opened_block>-<opened_event_idx>` of `positions/`: its events from its open to its end, under each coldkey a swap moved it through, `holder` then left aside. The answer names it. 400 when malformed."
           },
           {
             "in": "query",
@@ -10639,7 +10836,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`) and answers 400 without one."
+            "description": "Pallet name. On an `account` or `netuid` slice, a pallet too frequent to resolve from its index alone needs a block scope (`block`, or `from_block` and `to_block`, 30 days apart at most on a `netuid` without `account`) and answers 400 without one."
           },
           {
             "in": "query",
@@ -11235,6 +11432,7 @@
                           "alpha_recycled_counter": 0,
                           "alpha_recycled_inherited": 0,
                           "alpha_chain_owned": 453771123079694,
+                          "alpha_lifted": 0,
                           "active_miners": 18,
                           "depth_up_2pct": 2000.3344880797183,
                           "depth_up_2pct_usd": 518066.62906776625,
@@ -11255,6 +11453,7 @@
                           "concentration_measured": true,
                           "excess_tao_emission_percent": 10.453687198269382,
                           "emission_is_enabled": true,
+                          "swap_fee_rate": 33,
                           "gamma_enabled": false,
                           "gamma_emission_whitelisted": false,
                           "gamma_price": 0.062895971340129,
@@ -11716,6 +11915,8 @@
                           "alpha_burned_counter": 273786069545210,
                           "alpha_recycled_counter": 0,
                           "alpha_chain_owned": 451360176548243,
+                          "alpha_burned_in_stake": 273786069545210,
+                          "alpha_lifted": 0,
                           "alpha_burned_all_time": 273786069545210,
                           "tao_in_emission_tao": 0.008907413,
                           "excess_tao_emission_tao": 0.034821743,
@@ -11768,6 +11969,8 @@
                           "alpha_burned_counter": 273786069545210,
                           "alpha_recycled_counter": 0,
                           "alpha_chain_owned": 452708226210055,
+                          "alpha_burned_in_stake": 273786069545210,
+                          "alpha_lifted": 0,
                           "alpha_burned_all_time": 273786069545210,
                           "tao_in_emission_tao": 0.008912715,
                           "excess_tao_emission_tao": 0.035076918,
@@ -12560,7 +12763,8 @@
                           "root_weight": "184687.693967331",
                           "total_stake_weight": 563329.3614945972,
                           "count_delegators": 9530,
-                          "dominance": "18.1003"
+                          "dominance": "18.1003",
+                          "dominance_spot": "17.8026"
                         },
                         {
                           "validator_coldkey": "5E9fVY1jexCNVMjd2rdBsAxeamFGEMfzHcyTn2fHgdHeYc5p",
@@ -12600,7 +12804,8 @@
                           "root_weight": "144655.049169972",
                           "total_stake_weight": 322780.96956540865,
                           "count_delegators": 3186,
-                          "dominance": "12.6507"
+                          "dominance": "12.6507",
+                          "dominance_spot": "12.4048"
                         }
                       ]
                     },
@@ -12855,6 +13060,7 @@
                       "total_stake_weight": 322780.96956540865,
                       "count_delegators": 3186,
                       "dominance": "12.6507",
+                      "dominance_spot": "12.4048",
                       "delegator_daily_earning": 305.38103946233616,
                       "validator_daily_earning": 31.19854154115161,
                       "childkey_daily_earning": 0.3977960360626689,
@@ -12872,6 +13078,7 @@
                           "vtrust": 0.9975432974746319,
                           "last_update": 2291,
                           "last_update_block": 9345529,
+                          "block_at_registration": 5158401,
                           "incentive": 0,
                           "emission": 13.039988594,
                           "dividends": 0.08833447775997559,
@@ -12935,6 +13142,7 @@
                           "vtrust": 1,
                           "last_update": 2326,
                           "last_update_block": 9345494,
+                          "block_at_registration": 8214977,
                           "incentive": 1,
                           "emission": 132.4433169860237,
                           "dividends": 0.8973067826352331,
@@ -12993,13 +13201,15 @@
                           "subnet_id": 0,
                           "subnet_name": "root",
                           "stake": 803639.162055398,
-                          "percent": 81.85656389909781
+                          "percent": 81.85656389909781,
+                          "percent_spot": 81.34397170081085
                         },
                         {
                           "subnet_id": 51,
                           "subnet_name": "lium.io",
                           "stake": 19637.041175062,
-                          "percent": 2.00017718353162
+                          "percent": 2.00017718353162,
+                          "percent_spot": 2.056686612824282
                         }
                       ],
                       "delegators": [
@@ -13462,7 +13672,8 @@
                           "root_weight": "184687.693967331",
                           "total_stake_weight": 563329.3614945972,
                           "count_delegators": 9530,
-                          "dominance": "18.1003"
+                          "dominance": "18.1003",
+                          "dominance_spot": "17.8026"
                         },
                         {
                           "validator_coldkey": "5E9fVY1jexCNVMjd2rdBsAxeamFGEMfzHcyTn2fHgdHeYc5p",
@@ -13502,7 +13713,8 @@
                           "root_weight": "144655.049169972",
                           "total_stake_weight": 322780.96956540865,
                           "count_delegators": 3186,
-                          "dominance": "12.6507"
+                          "dominance": "12.6507",
+                          "dominance_spot": "12.4048"
                         }
                       ]
                     },
@@ -13851,7 +14063,7 @@
           },
           "root_rewards": {
             "type": "integer",
-            "description": "In rao. What the coldkey's shares in the root validators' funds would pay if claimed: root staking rewards not claimed yet, plus any shares bought."
+            "description": "In rao. What the coldkey's shares in the root validators' funds are worth, sold at pool prices: root staking rewards not claimed yet, plus any shares bought."
           },
           "total_tao": {
             "type": "integer",
@@ -14238,7 +14450,7 @@
           },
           "root_rewards": {
             "type": "integer",
-            "description": "In rao. What the coldkey's shares in the root validators' funds would pay if claimed: root staking rewards not claimed yet, plus any shares bought. Zero before the chain introduced these funds."
+            "description": "In rao. What the coldkey's shares in the root validators' funds are worth, sold at pool prices: root staking rewards not claimed yet, plus any shares bought. Zero before the chain introduced these funds."
           },
           "free_in_usd": {
             "type": "string",
@@ -14505,7 +14717,7 @@
           },
           "holdings_count": {
             "type": "integer",
-            "description": "Every holding, dust included."
+            "description": "Every holding, dust and the TAO cash (netuid 0) included."
           },
           "holdings": {
             "type": "array",
@@ -14532,7 +14744,7 @@
       },
       "BasketCostBasis": {
         "type": "object",
-        "description": "`/v1/beta-baskets/{hotkey}/cost-basis/?coldkey=`: the coldkey's purchases of the fund since its last claim of it,\nthe shares it still holds by purchase. A claim redeems bought shares and root dividends whole; dividends cost nothing.",
+        "description": "`/v1/beta-baskets/{hotkey}/cost-basis/?coldkey=`: the coldkey's purchases of the fund since its last claim of it, the\nshares it still holds by purchase. A claim redeems bought shares and root dividends whole, a sale to the wallet\n(`redeem_basket`, runtime 602+) the same part of each; dividends cost nothing.",
         "properties": {
           "hotkey": {
             "type": "string"
@@ -14543,20 +14755,20 @@
           "paid_tao": {
             "type": "number",
             "format": "double",
-            "description": "TAO paid for those purchases. 0 when none since the last claim."
+            "description": "TAO paid for those purchases, less the part sold since. 0 when none is still held."
           },
           "value_tao": {
             "type": "number",
             "format": "double",
-            "description": "What they added to the fund's realizable NAV: `paid_tao - value_tao` is their entry cost."
+            "description": "What they added to the fund's realizable NAV, which the shares received can be worth less than (see `deposits`)."
           },
           "shares": {
             "type": "integer",
-            "description": "Fund shares they received, in the units of the fund's `shares`."
+            "description": "Fund shares they still hold, in the units of the fund's `shares`."
           },
           "purchases": {
             "type": "integer",
-            "description": "The purchases counted: those since the coldkey's last claim of this fund."
+            "description": "The purchases counted: those still held, whole or in part."
           },
           "first_purchase_block": {
             "type": "integer",
@@ -14568,10 +14780,15 @@
             "nullable": true,
             "description": "The coldkey's last claim of this fund after its first purchase; null when there is none."
           },
+          "last_redemption_block": {
+            "type": "integer",
+            "nullable": true,
+            "description": "The coldkey's last sale of this fund's shares to its wallet after its first purchase; null when there is none."
+          },
           "as_of_block": {
             "type": "integer",
             "nullable": true,
-            "description": "No purchase or claim up to this block is missing. It is the newest indexed block, or the one before the first block the index could not read, which holds it back a day at most."
+            "description": "No purchase, claim or sale up to this block is missing. It is the newest indexed block, or the one before the first block the index could not read, which holds it back a day at most."
           }
         },
         "required": [
@@ -14580,6 +14797,7 @@
           "first_purchase_block",
           "hotkey",
           "last_claim_block",
+          "last_redemption_block",
           "paid_tao",
           "purchases",
           "shares",
@@ -14629,7 +14847,7 @@
           "redeemed_tao": {
             "type": "number",
             "format": "double",
-            "description": "In TAO. Everything claims redeemed from the fund up to the snapshot, as the chain counts it."
+            "description": "In TAO. Everything claims and sales to a wallet took out of the fund up to the snapshot, as the chain counts it."
           }
         },
         "required": [
@@ -14708,7 +14926,7 @@
           "value_tao": {
             "type": "number",
             "format": "double",
-            "description": "What the deposit added to the fund's realizable NAV: `tao - value_tao` is the entry cost."
+            "description": "What the deposit added to the fund's realizable NAV: `tao` less the pools' fees. The shares can be worth less, the chain minting no more than the holding the deposit covers least allows: what that leaves out goes to every holder."
           },
           "shares": {
             "type": "integer",
@@ -14772,7 +14990,7 @@
           "redeemed_tao": {
             "type": "number",
             "format": "double",
-            "description": "In TAO. Everything claims redeemed from the fund over its life, as the chain counts it."
+            "description": "In TAO. Everything claims and sales to a wallet took out of the fund over its life, as the chain counts it."
           },
           "performance": {
             "type": "number",
@@ -14801,13 +15019,13 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "What 1 TAO staked when the chain first saw the fund is worth now, claims restaked, on the scale of `stake_index`. Null until priced."
+            "description": "The chain's figure for what 1 TAO staked when it first saw the fund is worth now, claims restaked, on the scale of `stake_index`: as incomplete as `staker_twr`. Null until priced."
           },
           "staker_twr": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it; the yields read its growth. Null until priced."
+            "description": "The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it. Since runtime 488 it misses the dividends converted in batches, nearly all of them: `yield_daily` and `yield_apy` count them. Null until priced."
           },
           "pricing_provisional": {
             "type": "boolean",
@@ -14863,7 +15081,11 @@
           },
           "holdings_count": {
             "type": "integer",
-            "description": "Every holding, dust included."
+            "description": "Every holding, dust and the TAO cash (netuid 0) included."
+          },
+          "subnets_count": {
+            "type": "integer",
+            "description": "The subnets whose alpha the fund holds: `holdings_count` without the TAO cash."
           },
           "trading_frozen": {
             "type": "boolean",
@@ -14895,7 +15117,7 @@
           "holders_count": {
             "type": "integer",
             "nullable": true,
-            "description": "Accounts with a claim on the fund: the validator's root stakers plus the buyers of its shares who stake no root on it. Null where not counted."
+            "description": "Accounts the fund owes shares to: the validator's root stakers with dividends to claim, the buyers of its shares, and former stakers who left dividends unclaimed. Counted hourly on chain, null until counted."
           },
           "as_of_block": {
             "type": "integer",
@@ -14926,7 +15148,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "What 1 TAO staked in the average fund became, the line `stake_price` is read against. Null until read."
+            "description": "What 1 TAO staked in the average fund became, the line `stake_price` is read against, as incomplete as `staker_twr`. Null until read."
           },
           "turnover": {
             "allOf": [
@@ -15069,7 +15291,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "What 1 TAO staked in the average fund became, the line `stake_price` is read against. Null until read."
+            "description": "What 1 TAO staked in the average fund became, the line `stake_price` is read against, as incomplete as `staker_twr`. Null until read."
           },
           "basket_trading": {
             "allOf": [
@@ -15174,6 +15396,89 @@
           "index"
         ]
       },
+      "BasketRedemptionList": {
+        "type": "object",
+        "description": "`/v1/beta-baskets/{hotkey}/redemptions/`: newest first. `pagination.next_cursor` reads the next page at any depth.",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BasketRedemptionRow"
+            },
+            "description": "This page's sales, newest first."
+          },
+          "pagination": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Pagination"
+              }
+            ],
+            "description": "Where this page sits in the list, whether another follows, and the cursor that reads it."
+          }
+        },
+        "required": [
+          "pagination",
+          "results"
+        ]
+      },
+      "BasketRedemptionRow": {
+        "type": "object",
+        "description": "One sale of fund shares to the wallet. It takes bought shares and root dividends in the same part, the chain holding both as one balance.",
+        "properties": {
+          "block": {
+            "type": "integer"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Block time; null when the block's time is unknown."
+          },
+          "extrinsic_idx": {
+            "type": "integer",
+            "nullable": true,
+            "description": "With `block`, the extrinsic's id `{block}-{extrinsic_idx}`."
+          },
+          "signer": {
+            "type": "string",
+            "nullable": true,
+            "description": "The account that signed: the coldkey itself, or a proxy acting for it."
+          },
+          "delegate_for": {
+            "type": "string",
+            "nullable": true,
+            "description": "Proxied calls: whom it was submitted for. Null when the coldkey signed itself."
+          },
+          "coldkey": {
+            "type": "string",
+            "description": "The seller."
+          },
+          "tao": {
+            "type": "number",
+            "format": "double",
+            "description": "TAO received, the pools' fees taken."
+          },
+          "shares": {
+            "type": "integer",
+            "description": "Fund shares sold, in the units of the fund's `shares`."
+          },
+          "remaining_shares": {
+            "type": "integer",
+            "description": "Fund shares the seller still holds after it, in the same units; 0 when it sold them all."
+          }
+        },
+        "required": [
+          "block",
+          "coldkey",
+          "delegate_for",
+          "extrinsic_idx",
+          "remaining_shares",
+          "shares",
+          "signer",
+          "tao",
+          "timestamp"
+        ]
+      },
       "BasketRow": {
         "type": "object",
         "description": "One validator's beta basket.",
@@ -15219,7 +15524,7 @@
           "redeemed_tao": {
             "type": "number",
             "format": "double",
-            "description": "In TAO. Everything claims redeemed from the fund over its life, as the chain counts it."
+            "description": "In TAO. Everything claims and sales to a wallet took out of the fund over its life, as the chain counts it."
           },
           "performance": {
             "type": "number",
@@ -15248,13 +15553,13 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "What 1 TAO staked when the chain first saw the fund is worth now, claims restaked, on the scale of `stake_index`. Null until priced."
+            "description": "The chain's figure for what 1 TAO staked when it first saw the fund is worth now, claims restaked, on the scale of `stake_index`: as incomplete as `staker_twr`. Null until priced."
           },
           "staker_twr": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it; the yields read its growth. Null until priced."
+            "description": "The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it. Since runtime 488 it misses the dividends converted in batches, nearly all of them: `yield_daily` and `yield_apy` count them. Null until priced."
           },
           "pricing_provisional": {
             "type": "boolean",
@@ -15310,7 +15615,11 @@
           },
           "holdings_count": {
             "type": "integer",
-            "description": "Every holding, dust included."
+            "description": "Every holding, dust and the TAO cash (netuid 0) included."
+          },
+          "subnets_count": {
+            "type": "integer",
+            "description": "The subnets whose alpha the fund holds: `holdings_count` without the TAO cash."
           },
           "trading_frozen": {
             "type": "boolean",
@@ -15342,7 +15651,7 @@
           "holders_count": {
             "type": "integer",
             "nullable": true,
-            "description": "Accounts with a claim on the fund: the validator's root stakers plus the buyers of its shares who stake no root on it. Null where not counted."
+            "description": "Accounts the fund owes shares to: the validator's root stakers with dividends to claim, the buyers of its shares, and former stakers who left dividends unclaimed. Counted hourly on chain, null until counted."
           },
           "as_of_block": {
             "type": "integer",
@@ -16805,7 +17114,7 @@
         "properties": {
           "staking": {
             "type": "integer",
-            "description": "Stake added, removed, moved, swapped, burned or recycled, and fund purchases and rebalances; `transfer_stake` too, except on `/v2/`."
+            "description": "Stake added, removed, moved, swapped, burned or recycled, and fund purchases, sales and rebalances; `transfer_stake` too, except on `/v2/`."
           },
           "transfers": {
             "type": "integer",
@@ -16877,11 +17186,11 @@
           "signer": {
             "type": "string",
             "nullable": true,
-            "description": "The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. Null on an unsigned inherent."
+            "description": "The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. A proxy the chain refused acted for nobody and reads as its sender's `Proxy.proxy`. Null on an unsigned inherent."
           },
           "success": {
             "type": "boolean",
-            "description": "False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`."
+            "description": "False on `System.ExtrinsicFailed`, or when the call it carries failed: a proxy's, a multisig's, or an EVM transaction that reverted. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`."
           },
           "error_name": {
             "type": "string",
@@ -17035,11 +17344,11 @@
           "signer": {
             "type": "string",
             "nullable": true,
-            "description": "The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. Null on an unsigned inherent."
+            "description": "The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. A proxy the chain refused acted for nobody and reads as its sender's `Proxy.proxy`. Null on an unsigned inherent."
           },
           "success": {
             "type": "boolean",
-            "description": "False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`."
+            "description": "False on `System.ExtrinsicFailed`, or when the call it carries failed: a proxy's, a multisig's, or an EVM transaction that reverted. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`."
           },
           "error_name": {
             "type": "string",
@@ -17287,11 +17596,11 @@
               }
             ],
             "nullable": true,
-            "description": "In rao: alpha on `remove_stake*`, `move_stake*`, `swap_stake*`, `transfer_stake*`, `burn_alpha`, `recycle_alpha` and `swap_basket` (TAO from netuid 0), TAO on any other call. Past 2^53, a decimal string."
+            "description": "In rao: alpha on `remove_stake*`, `move_stake*`, `swap_stake*`, `transfer_stake*`, `burn_alpha`, `recycle_alpha` and `swap_basket` (TAO from netuid 0), TAO on any other call (what `redeem_basket` paid, null when refused). Past 2^53, a decimal string."
           },
           "whole_position": {
             "type": "boolean",
-            "description": "`move_stake*`, `swap_stake*`, `transfer_stake*` (runtime 469+): the call moved the whole position, so `amount_rao` is the α its legs took (null when refused), never the chain's sentinel."
+            "description": "`move_stake*`, `swap_stake*`, `transfer_stake*` (runtime 469+): the call moved the whole position, so `amount_rao` is the α its legs took (null when refused), never the chain's sentinel. `redeem_basket`: it sold every share."
           },
           "alpha_amount": {
             "oneOf": [
@@ -17366,7 +17675,7 @@
               }
             ],
             "nullable": true,
-            "description": "`swap_basket`: the floor the caller set on the destination side."
+            "description": "The floor the caller set: on the destination side of `swap_basket`, on the TAO `redeem_basket` pays."
           },
           "alpha_sold_rao": {
             "oneOf": [
@@ -17447,11 +17756,24 @@
               }
             ],
             "nullable": true,
-            "description": "`stake_into_basket`: fund shares received."
+            "description": "Fund shares: received by `stake_into_basket`, sold by `redeem_basket` (asked for when it was refused, null for all of them)."
+          },
+          "remaining_shares": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "nullable": true,
+            "description": "`redeem_basket`: fund shares the seller is still owed."
           },
           "dust_rows": {
             "type": "integer",
-            "description": "`claim_root*`, runtime 468+: fund rows the claim left unsold as dust."
+            "description": "`claim_root*` (runtime 468+) and `redeem_basket`: fund rows left unsold as dust."
           },
           "dust_forfeited_rao": {
             "oneOf": [
@@ -17463,7 +17785,7 @@
                 "pattern": "^[0-9]+$"
               }
             ],
-            "description": "`claim_root*`: what the claimant's slices of those rows were worth; they stay in the fund."
+            "description": "`claim_root*`, `redeem_basket`: what the holder's slices of those rows were worth; they stay in the fund."
           }
         }
       },
@@ -17512,11 +17834,11 @@
           "signer": {
             "type": "string",
             "nullable": true,
-            "description": "The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. Null on an unsigned inherent."
+            "description": "The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. A proxy the chain refused acted for nobody and reads as its sender's `Proxy.proxy`. Null on an unsigned inherent."
           },
           "success": {
             "type": "boolean",
-            "description": "False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`."
+            "description": "False on `System.ExtrinsicFailed`, or when the call it carries failed: a proxy's, a multisig's, or an EVM transaction that reverted. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`."
           },
           "error_name": {
             "type": "string",
@@ -17659,11 +17981,11 @@
           "signer": {
             "type": "string",
             "nullable": true,
-            "description": "The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. Null on an unsigned inherent."
+            "description": "The account the call acts for: its signer, or on a proxied call the account it was submitted for, the submitter being `proxy_signer`. A proxy the chain refused acted for nobody and reads as its sender's `Proxy.proxy`. Null on an unsigned inherent."
           },
           "success": {
             "type": "boolean",
-            "description": "False on `System.ExtrinsicFailed`, or when a proxy's wrapped call failed. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`."
+            "description": "False on `System.ExtrinsicFailed`, or when the call it carries failed: a proxy's, a multisig's, or an EVM transaction that reverted. A `batch` or `force_batch` can succeed with failed sub-calls: see `sub_calls[].success`."
           },
           "error_name": {
             "type": "string",
@@ -18191,7 +18513,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "One of: mint (alpha bought with TAO from the coldkey's balance and burned), mint_with_stake (alpha the coldkey staked, burned), emission_mint (a subnet's gamma share of its emission, converted at an epoch), spend (gamma spent from the deposit, which the chain destroyed: by the deposit's spender up to runtime 492, by its hotkey at a service since 493). With `changes=true` also move (gamma moved to another deposit of the same coldkey), close (an empty deposit closed) and cap (the deposit's daily spend cap set or removed). A value never changes meaning."
+            "description": "One of: mint (alpha bought with TAO from the coldkey's balance and burned), mint_with_stake (alpha the coldkey staked, burned), emission_mint (a subnet's gamma share of its emission, converted at an epoch), spend (gamma spent from the deposit, which the chain destroyed: by the deposit's spender up to runtime 492, by its hotkey at a service since 493). With `changes=true` also move (gamma moved to another deposit of the same coldkey), close (an empty deposit closed) and cap (the deposit's daily spend cap set or removed). With `transfers=true` also deposit (gamma moved from the coldkey's balance to its deposit), withdraw (the reverse) and transfer (gamma sent to another coldkey, `recipient`). A value never changes meaning."
           },
           "netuid": {
             "type": "integer",
@@ -18204,15 +18526,16 @@
           },
           "coldkey": {
             "type": "string",
-            "description": "The coldkey that owns the deposit."
+            "description": "The coldkey that owns the deposit. On a transfer, the one that sent the gamma."
           },
           "hotkey": {
             "type": "string",
-            "description": "The deposit's hotkey, the API key that signs the requests the deposit pays for. On a move, the deposit the gamma left."
+            "nullable": true,
+            "description": "The deposit's hotkey, the API key that signs the requests the deposit pays for. On a move or a transfer, the deposit the gamma left. Null on a transfer that left the coldkey's balance alone."
           },
           "gamma": {
             "type": "integer",
-            "description": "In units of 10⁻⁹ gamma, unsigned: what the row minted, spent or moved, 0 on a close and on a cap, which move none. A mint credits one gamma for each US dollar the burned alpha is worth."
+            "description": "In units of 10⁻⁹ gamma, unsigned: what the row minted, spent, moved or sent, 0 on a close and on a cap, which move none. A mint credits one gamma for each US dollar the burned alpha is worth."
           },
           "tao_rao": {
             "type": "integer",
@@ -18247,12 +18570,17 @@
           "destination": {
             "type": "string",
             "nullable": true,
-            "description": "On a move, the hotkey of the deposit the gamma went to. Null on every other kind."
+            "description": "On a move or a transfer, the hotkey of the deposit the gamma went to. Null on a transfer to a balance and on every other kind."
+          },
+          "recipient": {
+            "type": "string",
+            "nullable": true,
+            "description": "On a transfer, the coldkey that received the gamma. Null on every other kind."
           },
           "daily_spend_cap": {
             "type": "integer",
             "nullable": true,
-            "description": "On a cap, the deposit's new daily spend cap in units of 10⁻⁹ gamma: 0 pauses the deposit and null removes the cap. Null on every other kind."
+            "description": "On a cap, the deposit's new daily spend cap in units of 10⁻⁹ gamma: 0 pauses the deposit and null removes the cap. On a deposit, the cap it stands under, null for none. Null on every other kind."
           }
         },
         "required": [
@@ -18267,6 +18595,7 @@
           "hotkey",
           "kind",
           "netuid",
+          "recipient",
           "reference",
           "service",
           "source_netuid",
@@ -18891,7 +19220,7 @@
       },
       "IdleStakesLookup": {
         "type": "object",
-        "description": "`/idle-stakes/lookup/`: one coldkey's delegations to hotkeys that mine rather than validate on their subnet, so they earn no validator dividends.",
+        "description": "`/idle-stakes/lookup/`: one coldkey's delegations to hotkeys that mine rather than validate on their subnet and earned no validator dividends in 7 days.",
         "properties": {
           "coldkey": {
             "type": "string"
@@ -18992,12 +19321,12 @@
           },
           "kind": {
             "type": "string",
-            "description": "One of: alpha_buy, alpha_sell, alpha_swap_in, alpha_swap_out, alpha_move_in, alpha_move_out, alpha_transfer_in, alpha_transfer_out, alpha_reward, alpha_burn, alpha_recycle, gamma_mint (TAO paid for gamma, the alpha it bought burned at once), tao_transfer_in, tao_transfer_out. A value never changes meaning; a new kind of movement gets a new value."
+            "description": "One of: alpha_buy, alpha_sell, alpha_swap_in, alpha_swap_out, alpha_move_in, alpha_move_out, alpha_transfer_in, alpha_transfer_out, alpha_reward, alpha_burn, alpha_recycle, gamma_mint (TAO paid for gamma, the alpha it bought burned at once), basket_buy and basket_sell (TAO paid for shares of a validator's basket, and paid back for them), tao_transfer_in, tao_transfer_out. A value never changes meaning; a new kind of movement gets a new value."
           },
           "netuid": {
             "type": "integer",
             "nullable": true,
-            "description": "Null on a TAO transfer, which belongs to no subnet."
+            "description": "Null on a TAO transfer and on basket shares, which belong to no subnet."
           },
           "dest_netuid": {
             "type": "integer",
@@ -19007,12 +19336,12 @@
           "alpha_rao": {
             "type": "integer",
             "nullable": true,
-            "description": "In alpha rao, unsigned. Null on a TAO transfer."
+            "description": "In alpha rao, unsigned. Null on a TAO transfer and on basket shares."
           },
           "tao_rao": {
             "type": "integer",
             "nullable": true,
-            "description": "In rao, unsigned. The TAO paid or received, or the alpha's spot value when no pool was used. Null when there is none, as on a reward or a burn."
+            "description": "In rao, unsigned. The TAO paid or received, or the alpha's spot value when no pool was used, as on a burn that paid for gamma. Null when there is none, as on a reward or any other burn."
           },
           "unit_price_rao": {
             "type": "integer",
@@ -19027,7 +19356,7 @@
           "hotkey": {
             "type": "string",
             "nullable": true,
-            "description": "The hotkey the alpha sits on, or the key of the deposit a gamma mint credits. Null on a TAO transfer."
+            "description": "The hotkey the alpha sits on, the key of the deposit a gamma mint credits, or the validator whose basket the shares are of. Null on a TAO transfer."
           },
           "success": {
             "type": "boolean",
@@ -19178,6 +19507,12 @@
             "additionalProperties": {},
             "description": "The event's attributes as the runtime names them, integers as strings."
           },
+          "end_tao": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "nullable": true,
+            "description": "`end_tao` of the position a buying long's end closed: of the `lifted_tao` and the interest it repaid, what its holder added in free TAO, below zero, which no attribute tells. Null when none, and on every other event."
+          },
           "tao_price_usd": {
             "type": "number",
             "format": "double",
@@ -19187,6 +19522,7 @@
         },
         "required": [
           "block",
+          "end_tao",
           "event_idx",
           "extrinsic_idx",
           "holder",
@@ -19628,17 +19964,29 @@
             "nullable": true,
             "description": "Root stake the end of such a short left with its holder, which `refund` counts and the chain's own refund leaves out. Null while open, for any other position, and after a default, which draws all of it."
           },
+          "end_tao": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "nullable": true,
+            "description": "TAO the end of a buying long moved in its holder's free balance beside `refund`, signed: below zero what the holder added to close it (`close_buy_long_v2`), above zero what the chain paid for stake no hotkey could take back. `pnl` counts it. Null when none."
+          },
+          "lock_taken": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "nullable": true,
+            "description": "Conviction-locked alpha of a buying long's collateral that its interest or its end sold. Null when none."
+          },
           "pnl": {
             "type": "string",
             "pattern": "^-?[0-9]+$",
             "nullable": true,
-            "description": "TAO an ended position returned over its holder's collateral, burned interest and swap fees included, extrinsic fees not (`fees`): `refund - collateral` for a short; for a buying long that difference in alpha at its subnet's price at the end, or, once its subnet dissolved (`settled`), its TAO `refund` less its collateral at the price of that dissolution. Null while open, for a `long`, whose holder keeps the TAO it lifted, and when the index missed that price."
+            "description": "TAO an ended position returned over its holder's collateral, burned interest and swap fees included, extrinsic fees not (`fees`): `refund - collateral` for a short, TAO others sent to its custody left out; for a buying long that difference in alpha at its subnet's price at the end, with its `end_tao`, or, once its subnet dissolved (`settled`), its TAO `refund` less its collateral at the price of that dissolution. Null while open, for a `long`, whose holder keeps the TAO it lifted, and when the index missed that price."
           },
           "latent_pnl": {
             "type": "string",
             "pattern": "^-?[0-9]+$",
             "nullable": true,
-            "description": "TAO closing an open position would have returned over its holder's collateral at its latest quote (`quote_close_short`, `quote_close_buy_long`): `quote_refund - collateral` for a short; for a buying long that difference in alpha at its subnet's price then. Null when ended, for a `long`, before its first quote, or when the pallet refused that close for another reason than insolvency."
+            "description": "TAO closing an open position would have returned over its holder's collateral at its latest quote (`quote_close_short`, `quote_close_buy_long`): `quote_refund - collateral` for a short, TAO others sent to its custody left out (at most `proceeds - quote_cost - quote_interest`); for a buying long that difference in alpha at its subnet's price then. Null when ended, for a `long`, before its first quote, or when the pallet refused that close for a reason that neither insolvency nor locked alpha explains."
           },
           "quoted_block": {
             "type": "integer",
@@ -19649,17 +19997,33 @@
             "type": "string",
             "pattern": "^-?[0-9]+$",
             "nullable": true,
-            "description": "What that close would return to the holder: TAO for a short, with the root stake it would leave unlocked, alpha for a buying long; 0 when insolvent. Null where `quoted_block` is, and when the pallet refused the close for another reason."
+            "description": "What that close would return to the holder: TAO for a short, with the root stake it would leave unlocked, alpha for a buying long; 0 when insolvent. The pallet refuses the close of a buying long whose collateral holds conviction-locked alpha while the rest does not repay its `lifted_tao`: this is then what the chain's own end would leave its holder. Null where `quoted_block` is, and when the pallet refused the close for another reason."
           },
           "quote_cost": {
             "type": "string",
             "pattern": "^-?[0-9]+$",
             "nullable": true,
-            "description": "What that close would spend, the pool's slippage included and the interest due left out: a short's TAO on its buy-back, the alpha a buying long would sell to put its `lifted_tao` back. Null where `quoted_block` is, and when the pallet refused the close."
+            "description": "What that close would spend, the pool's slippage included and the interest due left out: a short's TAO on its buy-back, the alpha a buying long would sell to put its `lifted_tao` back, or that the chain's own end would keep for it. Null where `quoted_block` is, when insolvent, and when the pallet refused the close for another reason."
+          },
+          "quote_interest": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "nullable": true,
+            "description": "All the interest a short had cost by `quoted_block`, in TAO: what it had burned by then and what that close would draw. Null for a long, and where `quote_cost` is."
           },
           "insolvent": {
             "type": "boolean",
-            "description": "The pallet refused that close as insolvent: `latent_pnl` counts the whole collateral as lost."
+            "description": "The position no longer pays what it owes, a short its buy-back, a buying long its `lifted_tao` by the sale of all its alpha: `latent_pnl` counts the whole collateral as lost."
+          },
+          "locked_collateral": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "nullable": true,
+            "description": "Alpha of an open buying long's collateral that its holder's conviction lock holds at `quoted_block`: closing it sells none of it. Null when none, for the other sides and once ended."
+          },
+          "close_refused": {
+            "type": "boolean",
+            "description": "Whether the chain refuses its holder's plain close of an open buying long at `quoted_block` because the alpha outside that lock does not repay the loan. The holder can add the TAO it lacks (`close_buy_long_v2`), or wait for the chain's own end, which `quote_refund` then counts."
           },
           "fees": {
             "type": "string",
@@ -19670,9 +20034,11 @@
         },
         "required": [
           "alpha_bought",
+          "close_refused",
           "collateral",
           "cost",
           "end",
+          "end_tao",
           "ended_block",
           "ended_time",
           "fees",
@@ -19683,6 +20049,8 @@
           "latent_pnl",
           "lifted_alpha",
           "lifted_tao",
+          "lock_taken",
+          "locked_collateral",
           "netuid",
           "opened_block",
           "opened_event_idx",
@@ -19691,6 +20059,7 @@
           "proceeds",
           "q",
           "quote_cost",
+          "quote_interest",
           "quote_refund",
           "quoted_block",
           "refund",
@@ -19958,7 +20327,7 @@
           },
           "is_validator": {
             "type": "boolean",
-            "description": "True for a staked hotkey setting weights, or a permit holder earning no miner incentive."
+            "description": "True for a staked hotkey setting weights, a permit holder earning no miner incentive, and any seat on root."
           },
           "is_owner": {
             "type": "boolean",
@@ -19992,7 +20361,7 @@
           "emission": {
             "type": "number",
             "format": "double",
-            "description": "In alpha per epoch. The emission paid to this uid at the last epoch, withheld owner incentive excluded."
+            "description": "In alpha per epoch. What the last epoch paid for this uid: its miner incentive, and its validator dividends before the shares of its stakers and of its parents. Withheld owner incentive excluded."
           },
           "emission_withheld": {
             "type": "number",
@@ -21013,7 +21382,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "In TAO: every TAO the chain has burned up to the bucket's last block, since it counts them (runtime 508, 2026-12-16 20:41 UTC): most by the pool tax, the rest by lending and transaction fees. The issuance still counts them, so none is minted again. Null before."
+            "description": "In TAO: every TAO the chain has burned up to the bucket's last block, since it counts them (runtime 508, 2026-12-16 20:41 UTC): most by the pool tax, the rest by lending and, until runtime 601 (2026-12-21), transaction fees. The issuance still counts them, so none is minted again. Null before."
           },
           "pool_tax_burned_tao": {
             "type": "number",
@@ -21091,7 +21460,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "In TAO, below zero: what root claims sold alpha for, out of the pools, since Root Reborn (block 8,768,049); the chain's earlier sales of root dividends record no amount and sit in the protocol's part."
+            "description": "In TAO, below zero: what root claims, and since runtime 602 the sales of fund shares to a wallet, sold alpha for, out of the pools, since Root Reborn (block 8,768,049); the chain's earlier sales of root dividends record no amount and sit in the protocol's part."
           },
           "pools_from_protocol_tao": {
             "type": "number",
@@ -21902,6 +22271,10 @@
               }
             ],
             "description": "`action` when the page counts actions (`group=action`), absent when it counts events.\n\n* `action` - action"
+          },
+          "position": {
+            "type": "string",
+            "description": "The `position` asked, whose events alone the list holds; absent without one."
           }
         },
         "required": [
@@ -23238,7 +23611,7 @@
               }
             ],
             "nullable": true,
-            "description": "This subnet's returns, from the nightly snapshot. Null when it has none, as for a position opened since the last one. On root (netuid 0) the position is the root stake plus the fund shares at what a claim would pay (`root_rewards` of `/portfolio-balance/`): `alpha` and `tao` are one rate wherever both are set, the funds' value moves included. Stake moved in or out and share purchases are flows; a claim, which moves shares into the stake, is neither flow nor yield."
+            "description": "This subnet's returns, from the nightly snapshot. Null when it has none, as for a position opened since the last one. On root (netuid 0) the position is the root stake plus the value of the fund shares (`root_rewards` of `/portfolio-balance/`): `alpha` and `tao` are one rate wherever both are set, the funds' value moves included. Stake moved in or out and shares bought or sold to the wallet are flows; a claim, which moves shares into the stake, is neither flow nor yield."
           },
           "pnl": {
             "allOf": [
@@ -23303,7 +23676,7 @@
               }
             ],
             "nullable": true,
-            "description": "This subnet's returns, from the nightly snapshot. Null when it has none. On root (netuid 0) the position is the root stake plus the fund shares at what a claim would pay (`root_rewards` of `/portfolio-balance/`): `alpha` and `tao` are one rate wherever both are set, the funds' value moves included. Stake moved in or out and share purchases are flows; a claim, which moves shares into the stake, is neither flow nor yield."
+            "description": "This subnet's returns, from the nightly snapshot. Null when it has none. On root (netuid 0) the position is the root stake plus the value of the fund shares (`root_rewards` of `/portfolio-balance/`): `alpha` and `tao` are one rate wherever both are set, the funds' value moves included. Stake moved in or out and shares bought or sold to the wallet are flows; a claim, which moves shares into the stake, is neither flow nor yield."
           },
           "pnl": {
             "allOf": [
@@ -24019,7 +24392,7 @@
       },
       "RootYieldFund": {
         "type": "object",
-        "description": "One fund the coldkey staked root on, holds root stake on, bought into or claimed from since runtime 441.",
+        "description": "One fund the coldkey staked root on, holds root stake on, bought into, claimed from or sold since runtime 441.",
         "properties": {
           "hotkey": {
             "type": "string",
@@ -24028,16 +24401,16 @@
           "since": {
             "type": "string",
             "format": "date-time",
-            "description": "Window start: the coldkey's last claim of this fund, else the start of the rate history."
+            "description": "Window start: the coldkey's last claim of this fund or its last sale of every share to its wallet (`redeem_basket`), else the start of the rate history. A sale of part of the shares keeps the window: what follows then counts the part not sold."
           },
           "last_claim_block": {
             "type": "integer",
             "nullable": true,
-            "description": "Block of that claim. Null when the coldkey never claimed this fund."
+            "description": "Block of the coldkey's last claim of this fund. Null when it never claimed it."
           },
           "dividend_shares": {
             "type": "integer",
-            "description": "Fund shares its root stake earned since `since`, in raw `BasketShares` units."
+            "description": "Fund shares its root stake earned since `since` and still owed, in raw `BasketShares` units."
           },
           "dividends_tao": {
             "type": "number",
@@ -24047,7 +24420,7 @@
           "stake_tao_days": {
             "type": "number",
             "format": "double",
-            "description": "Its root stake on this validator times the days held, over the same span (τ·days)."
+            "description": "Its root stake on this validator times the days held, over the same span (τ·days). A sale of part of the shares takes the same part of the days before it."
           },
           "staked_days": {
             "type": "number",
@@ -24066,11 +24439,11 @@
           "bought_tao": {
             "type": "number",
             "format": "double",
-            "description": "τ paid for shares of this fund since `since` (`stake_into_basket`); a claim redeems them with the dividends."
+            "description": "τ paid for shares of this fund since `since` (`stake_into_basket`), less the part sold to the wallet since; a claim redeems them with the dividends."
           },
           "bought_shares": {
             "type": "integer",
-            "description": "The shares those purchases received, in raw `BasketShares` units."
+            "description": "The shares those purchases still hold, in raw `BasketShares` units."
           },
           "bought_tao_days": {
             "type": "number",
@@ -24697,7 +25070,7 @@
           "success": {
             "type": "boolean",
             "nullable": true,
-            "description": "True when `Utility.ItemCompleted` closed it, false on `ItemFailed` or the `BatchInterrupted` it caused. Null after an interruption, and in a `batch_all` that rolled back."
+            "description": "True when `Utility.ItemCompleted` closed it, false on `ItemFailed`, on the `BatchInterrupted` it caused, or when the call it wraps failed (a proxied one's). Null after an interruption, and in a `batch_all` that rolled back."
           },
           "error_name": {
             "type": "string",
@@ -25138,7 +25511,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "Alpha distribution ratio: alpha held by participants, burned and chain-held alpha left out, over alpha in the pool. Above 1, holders hold more than the pool backs. Null on an empty pool."
+            "description": "Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool."
           },
           "root_proportion": {
             "type": "number",
@@ -25186,6 +25559,10 @@
             "type": "integer",
             "nullable": true,
             "description": "In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root."
+          },
+          "alpha_lifted": {
+            "type": "integer",
+            "description": "In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one."
           },
           "active_miners": {
             "type": "integer",
@@ -25322,6 +25699,7 @@
           "alpha_chain_owned",
           "alpha_in_emission",
           "alpha_in_pool",
+          "alpha_lifted",
           "alpha_out_emission",
           "alpha_outstanding",
           "alpha_recycled_counter",
@@ -25648,7 +26026,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "Alpha distribution ratio: alpha held by participants, burned and chain-held alpha left out, over alpha in the pool. Above 1, holders hold more than the pool backs. Null on an empty pool."
+            "description": "Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool."
           },
           "root_proportion": {
             "type": "number",
@@ -25696,6 +26074,10 @@
             "type": "integer",
             "nullable": true,
             "description": "In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root."
+          },
+          "alpha_lifted": {
+            "type": "integer",
+            "description": "In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one."
           },
           "active_miners": {
             "type": "integer",
@@ -25801,6 +26183,11 @@
             "type": "boolean",
             "nullable": true,
             "description": "Whether the subnet receives TAO emission, which governance can switch off; null on root."
+          },
+          "swap_fee_rate": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Over 65,535, so 33 is 0.05%. What the pool takes off the input of every swap: the subnet's own rate, else the default root sets for every other pool. Null on root and before the first read."
           },
           "gamma_enabled": {
             "type": "boolean",
@@ -25983,6 +26370,7 @@
           "alpha_chain_owned",
           "alpha_in_emission",
           "alpha_in_pool",
+          "alpha_lifted",
           "alpha_out_emission",
           "alpha_outstanding",
           "alpha_recycled_counter",
@@ -26061,6 +26449,7 @@
           "root_sell_ema_sum",
           "sparkline_7d",
           "sparkline_7d_foreign",
+          "swap_fee_rate",
           "symbol",
           "tao_in_emission",
           "tempo",
@@ -26263,7 +26652,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: held alpha, net of burned and chain-held alpha, over the pool's alpha reserve."
+            "description": "A ratio: held alpha, net of burned alpha, chain-held alpha and the alpha open longs took out of the pool, over the pool's alpha reserve."
           },
           "moving_price": {
             "type": "number",
@@ -26328,6 +26717,15 @@
             "type": "integer",
             "nullable": true,
             "description": "In alpha rao. Alpha the chain held at the snapshot, bought with excess TAO; null before the chain kept it."
+          },
+          "alpha_burned_in_stake": {
+            "type": "integer",
+            "nullable": true,
+            "description": "In alpha rao. The burned alpha `alpha_stake` still counts, which `market_cap` and `adr` take off: the chain's raw counter from 2026-12-16 on, `alpha_burned_all_time` before."
+          },
+          "alpha_lifted": {
+            "type": "integer",
+            "description": "In alpha rao. Alpha the longs open at the day's end held out of the pool, inside `alpha_stake`, off `adr`."
           }
         },
         "required": [
@@ -26337,9 +26735,11 @@
           "alpha_burned_all_time",
           "alpha_burned_counter",
           "alpha_burned_day",
+          "alpha_burned_in_stake",
           "alpha_chain_owned",
           "alpha_in_emission",
           "alpha_in_pool",
+          "alpha_lifted",
           "alpha_out_emission",
           "alpha_recycled_counter",
           "alpha_recycled_day",
@@ -26491,7 +26891,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: held alpha, net of burned and chain-held alpha, over the pool's alpha reserve."
+            "description": "A ratio: held alpha, net of burned alpha, chain-held alpha and the alpha open longs took out of the pool, over the pool's alpha reserve."
           },
           "moving_price": {
             "type": "number",
@@ -26556,6 +26956,15 @@
             "type": "integer",
             "nullable": true,
             "description": "In alpha rao. Alpha the chain held at the snapshot, bought with excess TAO; null before the chain kept it."
+          },
+          "alpha_burned_in_stake": {
+            "type": "integer",
+            "nullable": true,
+            "description": "In alpha rao. The burned alpha `alpha_stake` still counts, which `market_cap` and `adr` take off: the chain's raw counter from 2026-12-16 on, `alpha_burned_all_time` before."
+          },
+          "alpha_lifted": {
+            "type": "integer",
+            "description": "In alpha rao. Alpha the longs open at the day's end held out of the pool, inside `alpha_stake`, off `adr`."
           },
           "gamma_enabled": {
             "type": "boolean",
@@ -26654,9 +27063,11 @@
           "alpha_burned_all_time",
           "alpha_burned_counter",
           "alpha_burned_day",
+          "alpha_burned_in_stake",
           "alpha_chain_owned",
           "alpha_in_emission",
           "alpha_in_pool",
+          "alpha_lifted",
           "alpha_out_emission",
           "alpha_recycled_counter",
           "alpha_recycled_day",
@@ -26876,7 +27287,7 @@
           },
           "is_validator": {
             "type": "boolean",
-            "description": "True for a staked hotkey setting weights, or a permit holder earning no miner incentive."
+            "description": "True for a staked hotkey setting weights, a permit holder earning no miner incentive, and any seat on root."
           },
           "is_owner": {
             "type": "boolean",
@@ -26928,7 +27339,7 @@
           "emission": {
             "type": "number",
             "format": "double",
-            "description": "In alpha per epoch. The emission paid to this uid, owner incentive the chain withholds excluded."
+            "description": "In alpha per epoch. What an epoch pays for this uid: its miner incentive, and its validator dividends before the shares of its stakers and of its parents. Owner incentive the chain withholds excluded."
           },
           "emission_withheld": {
             "type": "number",
@@ -27481,7 +27892,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "Alpha distribution ratio: alpha held by participants, burned and chain-held alpha left out, over alpha in the pool. Above 1, holders hold more than the pool backs. Null on an empty pool."
+            "description": "Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool."
           },
           "root_proportion": {
             "type": "number",
@@ -27529,6 +27940,10 @@
             "type": "integer",
             "nullable": true,
             "description": "In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root."
+          },
+          "alpha_lifted": {
+            "type": "integer",
+            "description": "In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one."
           },
           "active_miners": {
             "type": "integer",
@@ -27636,6 +28051,7 @@
           "alpha_chain_owned",
           "alpha_in_emission",
           "alpha_in_pool",
+          "alpha_lifted",
           "alpha_out_emission",
           "alpha_outstanding",
           "alpha_recycled_counter",
@@ -27959,7 +28375,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "Alpha distribution ratio: alpha held by participants, burned and chain-held alpha left out, over alpha in the pool. Above 1, holders hold more than the pool backs. Null on an empty pool."
+            "description": "Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool."
           },
           "root_proportion": {
             "type": "number",
@@ -28007,6 +28423,10 @@
             "type": "integer",
             "nullable": true,
             "description": "In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root."
+          },
+          "alpha_lifted": {
+            "type": "integer",
+            "description": "In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one."
           },
           "active_miners": {
             "type": "integer",
@@ -28113,6 +28533,11 @@
             "nullable": true,
             "description": "Whether the subnet receives TAO emission, which governance can switch off; null on root."
           },
+          "swap_fee_rate": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Over 65,535, so 33 is 0.05%. What the pool takes off the input of every swap: the subnet's own rate, else the default root sets for every other pool. Null on root and before the first read."
+          },
           "gamma_enabled": {
             "type": "boolean",
             "nullable": true,
@@ -28204,6 +28629,7 @@
           "alpha_chain_owned",
           "alpha_in_emission",
           "alpha_in_pool",
+          "alpha_lifted",
           "alpha_out_emission",
           "alpha_outstanding",
           "alpha_recycled_counter",
@@ -28274,6 +28700,7 @@
           "root_proportion",
           "sparkline_7d",
           "sparkline_7d_foreign",
+          "swap_fee_rate",
           "symbol",
           "tao_in_emission",
           "tempo",
@@ -28793,7 +29220,7 @@
           "unit_price_rao": {
             "type": "integer",
             "nullable": true,
-            "description": "In rao per whole alpha: `tao_rao` times 10⁹ over `alpha`, rounded down. On a sell it divides by the net alpha, so it reads about the pool fee high. Null when `alpha` is zero or unknown."
+            "description": "In rao per whole alpha: `tao_rao` times 10⁹ over `alpha`, rounded down. On a sell it divides by the net alpha, so it reads about the pool fee high. Null when either is zero or unknown."
           },
           "operation": {
             "allOf": [
@@ -29038,6 +29465,28 @@
           "buy_tao_rao"
         ]
       },
+      "TradeSummaryBasketSell": {
+        "type": "object",
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "description": "Same format as a `results` bucket."
+          },
+          "sell_count": {
+            "type": "integer",
+            "description": "Sales of fund shares to the wallet in this bucket."
+          },
+          "sell_tao_rao": {
+            "type": "integer",
+            "description": "In rao. The TAO those sales paid."
+          }
+        },
+        "required": [
+          "bucket",
+          "sell_count",
+          "sell_tao_rao"
+        ]
+      },
       "TradeSummaryBucket": {
         "type": "object",
         "description": "`?resolution=day|hour`: summed per bucket and netuid, folding at most 20,000 legs.",
@@ -29064,9 +29513,16 @@
             },
             "description": "Purchases of validator fund shares (`stake_into_basket`), per bucket. Empty under a `netuid` filter."
           },
+          "basket_sells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TradeSummaryBasketSell"
+            },
+            "description": "Fund shares sold to the wallet (`redeem_basket`, runtime 602+), per bucket. Empty under a `netuid` filter."
+          },
           "truncated": {
             "type": "boolean",
-            "description": "True when the window held over 20,000 legs or share purchases: only the newest were summed, so the oldest buckets read low."
+            "description": "True when the window held over 20,000 legs, share purchases or share sales: only the newest were summed, so the oldest buckets read low."
           },
           "filters": {
             "allOf": [
@@ -29079,6 +29535,7 @@
         },
         "required": [
           "basket_buys",
+          "basket_sells",
           "filters",
           "resolution",
           "results",
@@ -29272,7 +29729,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "In TAO per alpha. `tao_rao` over `alpha`, rounded to 8 decimals; it reads about the pool fee high on a sell. Null when `alpha` is 0."
+            "description": "In TAO per alpha. `tao_rao` over `alpha`, rounded to 8 decimals; it reads about the pool fee high on a sell. Null when either is 0."
           },
           "hotkey": {
             "type": "string",
@@ -29590,7 +30047,11 @@
           },
           "dominance": {
             "type": "string",
-            "description": "Percent, as a decimal string: the share of the total stake of every listed validator."
+            "description": "Percent, as a decimal string: `total_stake` over the sum of every listed validator's."
+          },
+          "dominance_spot": {
+            "type": "string",
+            "description": "Percent, as a decimal string: the same share with `total_stake_spot`."
           },
           "total_stake_weight": {
             "type": "number",
@@ -29932,7 +30393,7 @@
           "emission": {
             "type": "number",
             "format": "double",
-            "description": "In alpha per epoch. The emission paid to this uid, owner incentive the chain withholds excluded."
+            "description": "In alpha per epoch. What an epoch pays for this uid: its miner incentive, and its validator dividends before the shares of its stakers and of its parents. Owner incentive the chain withholds excluded."
           },
           "dividends": {
             "type": "number",
@@ -29947,6 +30408,10 @@
           "last_update_block": {
             "type": "integer",
             "description": "The block of this hotkey's last weight set; its registration block when it never set any."
+          },
+          "block_at_registration": {
+            "type": "integer",
+            "description": "The block this hotkey registered at on the subnet; 0 when unknown."
           },
           "stake_weight_alpha": {
             "type": "number",
@@ -30279,7 +30744,11 @@
           },
           "dominance": {
             "type": "string",
-            "description": "Percent, as a decimal string: the share of the total stake of every listed validator."
+            "description": "Percent, as a decimal string: `total_stake` over the sum of every listed validator's."
+          },
+          "dominance_spot": {
+            "type": "string",
+            "description": "Percent, as a decimal string: the same share with `total_stake_spot`."
           },
           "total_stake_weight": {
             "type": "number",
@@ -30326,6 +30795,11 @@
             "type": "number",
             "format": "double",
             "description": "Percent: this subnet's share of the validator's stake, out of every row's `stake`."
+          },
+          "percent_spot": {
+            "type": "number",
+            "format": "double",
+            "description": "Percent: the same share with each alpha at its subnet's spot price."
           }
         },
         "required": [
@@ -30462,7 +30936,7 @@
           },
           "is_validator": {
             "type": "boolean",
-            "description": "True for a staked hotkey setting weights, or a permit holder earning no miner incentive."
+            "description": "True for a staked hotkey setting weights, a permit holder earning no miner incentive, and any seat on root."
           },
           "last_update": {
             "type": "integer",
