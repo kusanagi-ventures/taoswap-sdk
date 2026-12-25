@@ -135,6 +135,8 @@ describe("prepare_trade", () => {
     assert.equal(stake.estimate?.fee_percent, 0.999466);
     assert.match(stake.text, /The pool's fee, 0\.999%, is left out/);
     assert.equal((await trade({ sell: 64, buy: "tao", amount: 500 })).estimate?.fee_percent, 0.999466);
+    // It moves the price by 0.998%, within the tolerance of 1%, and by 1.007% at the default fee.
+    assert.doesNotMatch((await trade({ sell: "tao", buy: 64, amount: 1010, hotkey: validator })).text, /the call would fail/);
     assert.match(
       await refused({ sell: "tao", buy: 64, amount: "0.00202" }),
       /once the pool's fee is off: 0\.002021 TAO at least into subnet 64\./,
@@ -160,6 +162,9 @@ describe("prepare_trade", () => {
     const free = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 10 });
     assert.equal(structured(free).estimate?.fee_percent, 0);
     assert.match(textOf(free), /Indicative estimate: about 14\d\.\d+ alpha of subnet 64/);
+    const swap = async (sell: number, buy: number) => structured(await session.call("prepare_trade", { sell, buy, amount: 500 })).estimate;
+    assert.equal((await swap(64, 18))?.fee_percent, 0, "the fee of the subnet sold");
+    assert.equal((await swap(18, 64))?.fee_percent, 0.0503548);
     const root = await session.call("prepare_trade", { sell: "tao", buy: 0, amount: 10 });
     assert.match(textOf(root), /Receives 10 TAO staked on root, one for one/);
     await session.close();
