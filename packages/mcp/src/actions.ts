@@ -4,13 +4,16 @@ import { callLine, DEFAULT_TOLERANCE_PERCENT, type TradeCall, tradeCall } from "
 import { type ComputedTool, ensureAbout, type Reads, Refused, refusingMissingSubnet, round, SUBNET_QUERY } from "./computed.ts";
 import {
   buysAboveMarket,
-  DEFAULT_FEE_RATE,
   estimateLimit,
   estimateTrade,
+  feeRate,
+  leastStake,
   MIN_STAKE_TAO,
   type Pool,
+  poolFee,
   priceMovePercent,
   taoMoved,
+  tradeFee,
 } from "./estimate.ts";
 import { wrongAddress } from "./ss58.ts";
 
@@ -96,7 +99,8 @@ async function readSubnet(
     typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined,
   );
   const [price, tao, alpha] = figures;
-  const pool = price !== undefined && tao !== undefined && alpha !== undefined ? { price, tao, alpha } : undefined;
+  const pool =
+    price !== undefined && tao !== undefined && alpha !== undefined ? { price, tao, alpha, fee: poolFee(row.swap_fee_rate) } : undefined;
   return { price, pool, check: { check: `subnet ${netuid} exists`, url } };
 }
 
@@ -150,12 +154,19 @@ function counterparty(type: TradeType, hotkey: string | undefined, onBought: str
 }
 
 /** What a call's amounts and its limit_price hold, as its note says it. */
-function limitSentence(type: TradeType, signable: TradeCall, tolerance: number, sell: "tao" | number, buy: "tao" | number): string {
+function limitSentence(
+  type: TradeType,
+  signable: TradeCall,
+  tolerance: number,
+  sell: "tao" | number,
+  buy: "tao" | number,
+  fee: number,
+): string {
   if (!signable.call || signable.referencePrice === undefined)
     return type === "stake"
       ? "Amounts are in rao. Free TAO and root trade one for one, so the call carries no price limit."
       : "Amounts are in rao. Root and free TAO trade one for one, which limit_price only repeats: the call fails when the position holds less than the amount.";
-  const feeLeftOut = `The pool's fee, ${percent(DEFAULT_FEE_RATE * 100)} by default, is left out`;
+  const feeLeftOut = `The pool's fee, ${percent(feeRate(fee) * 100)}, is left out`;
   if (type === "swap")
     return `Amounts are in rao. limit_price is the least average rate, alpha of subnet ${buy} per alpha of subnet ${sell} sold, times 1e9: ${percent(tolerance)} under the ${round(signable.referencePrice)} that the API's last prices give. The call fails rather than fill below it, the trade's own impact included. ${feeLeftOut}: what arrives can be that much under it.`;
   return `Amounts are in rao, limit_price in rao per alpha: ${percent(tolerance)} ${type === "stake" ? "above" : "below"} the API's last price of ${signable.referencePrice} TAO per alpha. The call fails rather than fill once the pool's price passes it, the trade's own impact included. ${feeLeftOut}.`;
@@ -248,15 +259,18 @@ const prepareTrade: ComputedTool = {
     const found = [...confirmed, ...(validator && !validator.listed ? [validator.check] : [])];
     const pools = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.pool ? [[netuid, subnets[i].pool] as const] : [])));
     const prices = new Map(netuids.flatMap((netuid, i) => (subnets[i]?.price ? [[netuid, subnets[i].price] as const] : [])));
+    const fee = tradeFee(sell, buy, pools);
     const moved = taoMoved(sell, buy, Number(linkAmount), pools);
     if (type === "stake" && moved !== undefined && moved < MIN_STAKE_TAO)
       throw new Refused(
-        `The chain takes no stake under ${MIN_STAKE_TAO} TAO once the pool's fee is off: 0.002002 TAO at least into a subnet, ${MIN_STAKE_TAO} on root. Ask the user for a larger amount.${NO_LINK}`,
+        `The chain takes no stake under ${MIN_STAKE_TAO} TAO once the pool's fee is off: ${leastStake(fee).toFixed(6)} TAO at least into a subnet, ${MIN_STAKE_TAO} on root. Ask the user for a larger amount.${NO_LINK}`,
       );
     if (type === "swap" && moved !== undefined && moved <= MIN_STAKE_TAO)
       throw new Refused(
         `The chain swaps nothing worth ${MIN_STAKE_TAO} TAO or less, and ${linkAmount} ${unitOf(sell)} is worth about ${round(moved)}. Ask the user for a larger amount.${NO_LINK}`,
       );
+    // A pool can take no fee: only free TAO and root trade one for one.
+    const oneForOne = netuids.every((netuid) => netuid === 0);
     const figures = estimateTrade(sell, buy, Number(linkAmount), pools);
     const estimate = figures && {
       receive: figures.receive,
@@ -264,10 +278,9 @@ const prepareTrade: ComputedTool = {
       price_impact_percent: round(figures.priceImpactPercent),
       fee_percent: round(figures.feePercent),
       prices: Object.fromEntries([...prices].filter(([netuid]) => netuid > 0).map(([netuid, price]) => [String(netuid), price])),
-      note:
-        figures.feePercent === 0
-          ? `One for one: free TAO and TAO staked on root move without a pool or a fee. ${APP_SHOWS}`
-          : `Indicative, from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`,
+      note: oneForOne
+        ? `One for one: free TAO and TAO staked on root move without a pool or a fee. ${APP_SHOWS}`
+        : `Indicative, from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`,
     };
     const onBought = buy === 0 ? "root" : `subnet ${buy}`;
     const who = counterparty(type, hotkey, onBought);
@@ -278,7 +291,7 @@ const prepareTrade: ComputedTool = {
     }[type];
     const about = !estimate
       ? `No estimate: the API serves no pool reserves for this pair. ${APP_SHOWS}`
-      : estimate.fee_percent === 0
+      : oneForOne
         ? `Receives ${linkAmount} ${estimate.receive_unit}, one for one. ${APP_SHOWS}`
         : `Indicative estimate: about ${round(estimate.receive)} ${estimate.receive_unit} (price impact ${percent(estimate.price_impact_percent)}, fee included), from the subnet's price and pool reserves as the API last read them. ${APP_SHOWS}`;
     const tolerance = tolerance_percent ?? DEFAULT_TOLERANCE_PERCENT;
@@ -290,7 +303,7 @@ const prepareTrade: ComputedTool = {
           }
         : tradeCall({ sell, buy, amount: linkAmount, hotkey, tolerancePercent: tolerance, prices });
     const move = priceMovePercent(sell, buy, Number(linkAmount), pools);
-    const bound = limitSentence(type, signable, tolerance, sell, buy);
+    const bound = limitSentence(type, signable, tolerance, sell, buy, fee);
     const call = signable.call && {
       ...signable.call,
       ...(signable.referencePrice === undefined

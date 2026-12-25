@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { replay } from "../src/backtest.ts";
 import type { Candle } from "../src/computed.ts";
-import { DEFAULT_FEE_RATE } from "../src/estimate.ts";
+import { DEFAULT_FEE, feeRate } from "../src/estimate.ts";
 import { type Formula, parseFormula } from "../src/formula.ts";
 import { json, mockServer, textOf } from "./helpers.ts";
 
@@ -11,6 +11,7 @@ const fixture = JSON.parse(readFileSync(new URL("./fixtures/formula.json", impor
   bars: [number, number, number, number, number][];
   cases: { lines: Record<string, number[]> }[];
 };
+const DEFAULT_FEE_RATE = feeRate(DEFAULT_FEE);
 const START = 1_796_000_400;
 const history: Candle[] = fixture.bars.map(([open, high, low, close, volume], i) => ({
   time: START + i * 14_400,
@@ -29,11 +30,11 @@ const closes = (...values: number[]): Candle[] =>
   });
 
 const candlesOf =
-  (rows: Candle[], registered = "2025-02-13T18:00:00Z") =>
+  (rows: Candle[], registered = "2025-02-13T18:00:00Z", fee: number | null = DEFAULT_FEE) =>
   (request: Request) => {
     const { pathname, searchParams } = new URL(request.url);
     const [, netuid = searchParams.get("netuid")] = /^\/v2\/subnets\/(\d+)\/$/.exec(pathname) ?? [];
-    if (pathname !== "/subnet-price-history/") return json({ id: Number(netuid), registered_at: registered });
+    if (pathname !== "/subnet-price-history/") return json({ id: Number(netuid), registered_at: registered, swap_fee_rate: fee });
     return json({ netuid: Number(netuid), resolution: searchParams.get("resolution"), count: rows.length, results: rows });
   };
 
@@ -152,6 +153,21 @@ describe("prepare_indicator", () => {
     assert.ok(Math.abs((left.test?.result_percent ?? 0) - ((9 / 12) * (1 - DEFAULT_FEE_RATE) - 1) * 100) < 1e-4);
   });
 
+  it("tests at the fee the subnet's pool takes, as the API serves it", async () => {
+    const tested = async (fee: number | null) => {
+      const session = await mockServer(candlesOf(history, undefined, fee));
+      const result = await session.call("prepare_indicator", { netuid: 64, formula: RULES });
+      const { test } = result.structuredContent as { test: { result_percent: number; hold_percent: number; method: string } };
+      await session.close();
+      return { ...test, said: textOf(result) };
+    };
+    const [dear, usual, unread] = [await tested(655), await tested(DEFAULT_FEE), await tested(null)];
+    assert.match(dear.method, /pays the pool's current fee of 1%\./);
+    assert.ok(dear.said.includes(dear.method));
+    assert.ok(dear.result_percent < usual.result_percent - 5, `${dear.result_percent} against ${usual.result_percent}`);
+    assert.deepEqual(unread, usual);
+  });
+
   it("returns the link the app reads, the lines' latest values and the test, stating its limits", async () => {
     const session = await mockServer(candlesOf(history));
     const result = await session.call("prepare_indicator", { netuid: 64, formula: RULES.toUpperCase() });
@@ -188,7 +204,7 @@ describe("prepare_indicator", () => {
       /Tested on \d+ 4-hour candles, 2026-\d\d-\d\d to 2026-\d\d-\d\d \(GET https:\/\/api\.taoswap\.org\/subnet-price-history\//,
     );
     assert.match(said, /too few to judge these rules/);
-    assert.match(said, /default fee of 0\.05%\. Price impact, slippage and staking rewards are left out\./);
+    assert.match(said, /current fee of 0\.05%\. Price impact, slippage and staking rewards are left out\./);
     assert.match(said, /never as advice/);
     await session.close();
   });

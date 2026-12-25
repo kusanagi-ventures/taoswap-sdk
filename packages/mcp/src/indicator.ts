@@ -16,7 +16,7 @@ import {
   WIDTHS,
   wholeCandles,
 } from "./computed.ts";
-import { DEFAULT_FEE_RATE } from "./estimate.ts";
+import { feeRate } from "./estimate.ts";
 import { FORMULA_LENGTH, type Formula, FormulaError, MAX_BARS, MAX_LINES, MAX_WINDOWS, NAME_LENGTH, parseFormula } from "./formula.ts";
 
 /** The history a test reads: every 4-hour candle since alpha trades, and what keeps an answer of the API under a second. */
@@ -27,8 +27,9 @@ const RECENT_TRADES = 10;
 
 const EXAMPLE =
   "fast = ema(close, 21); slow = ema(close, 55); entry = crossover(fast, slow) and rsi(close, 14) > 50; exit = crossunder(fast, slow)";
-const FEE = `${Number((DEFAULT_FEE_RATE * 100).toPrecision(2))}%`;
-const METHOD = `Each order fills at the open that follows its signal and pays the pool's default fee of ${FEE}. Price impact, slippage and staking rewards are left out.`;
+/** How a test trades, at the fee the pool takes now: the API keeps no history of it. */
+const method = (fee: number): string =>
+  `Each order fills at the open that follows its signal and pays the pool's current fee of ${Number((feeRate(fee) * 100).toPrecision(2))}%. Price impact, slippage and staking rewards are left out.`;
 const CAVEAT =
   "What a rule did on past candles says nothing of what it will do: tell the user so, and give this as information, never as advice.";
 
@@ -52,7 +53,7 @@ function read(source: string): Formula {
 }
 
 /** What a test showed, in the order a reader needs it. */
-function verdict(test: Backtest, width: string, url: string): string[] {
+function verdict(test: Backtest, width: string, url: string, fee: number): string[] {
   const closed = test.trades.length;
   const lines = [
     `Tested on ${test.candles.toLocaleString("en-US")} ${width} candles, ${stamp(test.from, true)} to ${stamp(test.to, true)} (GET ${url}): ${closed} ${closed === 1 ? "trade" : "trades"} closed, ${test.won} of them gaining${test.open ? ", one still open" : ""}. The rules gave ${signed(test.resultPercent)}, holding from the first candle ${signed(test.holdPercent)}. Deepest fall ${test.worstDropPercent.toFixed(1)}%, in a position ${test.exposurePercent.toFixed(0)}% of the time.`,
@@ -67,7 +68,7 @@ function verdict(test: Backtest, width: string, url: string): string[] {
         : `Without its best trade, ${signed(best)}, the result is ${without}.`,
     );
   }
-  return [...lines, METHOD, CAVEAT];
+  return [...lines, method(fee), CAVEAT];
 }
 
 const figures = z.record(z.string(), z.number().nullable());
@@ -137,6 +138,7 @@ export const prepareIndicator: ComputedTool = {
       url: candlesUrl,
       candles: served,
       registered,
+      fee,
     } = await readCandles(context, { netuid, resolution, limit: TEST_CANDLES }, " No link was prepared.");
     const candles = wholeCandles(served, resolution, Date.now() / 1000);
     const cut = registered === undefined ? [] : [cutAt(netuid, registered)];
@@ -145,7 +147,7 @@ export const prepareIndicator: ComputedTool = {
       throw new Refused(
         [`Subnet ${netuid} has no whole ${width} candle to draw on: GET ${candlesUrl}.`, ...cut, "No link was prepared."].join(" "),
       );
-    const { latest: values, test } = replay(formula, candles, DEFAULT_FEE_RATE, seconds);
+    const { latest: values, test } = replay(formula, candles, feeRate(fee), seconds);
     const latest = Object.fromEntries(
       formula.lines.map((line, i) => [line.name, Number.isFinite(values[i]) ? (values[i] as number) : null]),
     );
@@ -172,7 +174,7 @@ export const prepareIndicator: ComputedTool = {
         : []),
       ...cut,
       ...(test
-        ? verdict(test, width, candlesUrl)
+        ? verdict(test, width, candlesUrl, fee)
         : [
             formula.entry && formula.exit
               ? `No test: these rules need ${formula.settles} candles before they count, and this chart has ${candles.length} whole ones (GET ${candlesUrl}).`
@@ -213,7 +215,7 @@ export const prepareIndicator: ComputedTool = {
                   exit_price: trade.exitPrice,
                   result_percent: round(trade.resultPercent),
                 })),
-                method: METHOD,
+                method: method(fee),
               },
             }
           : {}),

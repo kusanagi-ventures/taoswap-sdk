@@ -1,14 +1,24 @@
 /** Indicative trade figures from the API's price and pool reserves, by the chain's own swap: a weighted pool, the fee taken off the input. */
 
-/** One subnet's pool as the API reads it: price in TAO per alpha, reserves in TAO and in alpha. */
+/** One subnet's pool as the API reads it: price in TAO per alpha, reserves in TAO and in alpha, swap fee over `FEE_SCALE`. */
 export interface Pool {
   price: number;
   tao: number;
   alpha: number;
+  fee: number;
 }
 
-/** The chain's default swap fee, 33/65535, since the API serves no subnet's own rate. */
-export const DEFAULT_FEE_RATE = 33 / 65535;
+const FEE_SCALE = 65535;
+
+/** The chain's first default swap fee, for a subnet whose own the API has not read. */
+export const DEFAULT_FEE = 33;
+
+/** A swap fee the API serves, over `FEE_SCALE`. */
+export const poolFee = (served: unknown): number =>
+  typeof served === "number" && Number.isInteger(served) && served >= 0 && served < FEE_SCALE ? served : DEFAULT_FEE;
+
+/** That fee as a share of what the swap takes in. */
+export const feeRate = (fee: number): number => fee / FEE_SCALE;
 
 /** The chain's least stake, `DefaultMinStake`, in TAO. */
 export const MIN_STAKE_TAO = 0.002;
@@ -41,9 +51,8 @@ const RAO = 1e9;
 const inRao = (amount: number): bigint => BigInt(Math.round(amount * RAO));
 const fromRao = (rao: bigint): number => Number(rao) / RAO;
 
-/** The default fee rate as the chain holds it, a fraction of 64 bits, which floors the fee. */
-const FEE_BITS = (33n << 64n) / 65535n;
-const afterFee = (rao: bigint): bigint => rao - ((rao * FEE_BITS) >> 64n);
+/** What a pool swaps of `rao`: the chain holds its fee as a fraction of 64 bits, which floors what it takes. */
+const afterFee = (rao: bigint, fee: number): bigint => rao - ((rao * ((BigInt(fee) << 64n) / BigInt(FEE_SCALE))) >> 64n);
 
 /**
  * w_base / w_quote, read back from price = (w_base / w_quote) x tao / alpha. The API serves the price in whole rao: within one of them
@@ -62,6 +71,15 @@ const alphaOut = (pool: Pool, tao: bigint): bigint => swapOut(tao, pool.tao, poo
 const taoOut = (pool: Pool, alpha: bigint): bigint => swapOut(alpha, pool.alpha, pool.tao, weightRatio(pool));
 
 /**
+ * The swap fee a trade pays, once: to the pool of the subnet sold, or of the one bought where free TAO or root pays. The default fee
+ * where `pools` lacks that pool.
+ */
+export function tradeFee(sell: "tao" | number, buy: "tao" | number, pools: ReadonlyMap<number, Pool>): number {
+  const pool = sell === "tao" || sell === 0 ? (buy === "tao" ? undefined : pools.get(buy)) : pools.get(sell);
+  return pool?.fee ?? DEFAULT_FEE;
+}
+
+/**
  * What selling `amount` of `sell` for `buy` receives: free TAO and root both count as TAO, one for one, and a swap between two
  * subnets pays the fee once, on the subnet sold. Undefined when a subnet traded has no pool in `pools`.
  */
@@ -76,7 +94,8 @@ export function estimateTrade(
   const to = buy === "tao" || buy === 0 ? null : pools.get(buy);
   if (from === undefined || to === undefined) return undefined;
   if (from === null && to === null) return { receive: amount, spot: amount, priceImpactPercent: 0, feePercent: 0 };
-  const net = afterFee(inRao(amount));
+  const fee = tradeFee(sell, buy, pools);
+  const net = afterFee(inRao(amount), fee);
   let bought: bigint;
   let spot: number;
   if (from === null && to !== null) {
@@ -90,8 +109,11 @@ export function estimateTrade(
     spot = (amount * from.price) / to.price;
   } else return undefined;
   const receive = fromRao(bought);
-  return { receive, spot, priceImpactPercent: ((spot - receive) / spot) * 100, feePercent: DEFAULT_FEE_RATE * 100 };
+  return { receive, spot, priceImpactPercent: ((spot - receive) / spot) * 100, feePercent: feeRate(fee) * 100 };
 }
+
+/** The least stake into a pool that takes `fee`, in TAO, at the 6 decimals taoswap.org takes. */
+export const leastStake = (fee: number): number => Math.ceil((MIN_STAKE_TAO / (1 - feeRate(fee))) * 1e6) / 1e6;
 
 /**
  * The TAO a trade moves once the pool's fee is off, which the chain holds against its least stake: what a stake pays in, what an unstake
@@ -100,7 +122,7 @@ export function estimateTrade(
 export function taoMoved(sell: "tao" | number, buy: "tao" | number, amount: number, pools: ReadonlyMap<number, Pool>): number | undefined {
   if (!Number.isFinite(amount)) return undefined;
   if (sell === 0 || (sell === "tao" && buy === 0)) return amount;
-  const net = afterFee(inRao(amount));
+  const net = afterFee(inRao(amount), tradeFee(sell, buy, pools));
   if (sell === "tao") return fromRao(net);
   const from = pools.get(sell);
   return from && fromRao(taoOut(from, net));
@@ -120,7 +142,7 @@ export function priceMovePercent(
   if (!Number.isFinite(amount) || amount <= 0) return undefined;
   const from = sell === "tao" || sell === 0 ? undefined : pools.get(sell);
   const to = buy === "tao" || buy === 0 ? undefined : pools.get(buy);
-  const paid = afterFee(inRao(amount));
+  const paid = afterFee(inRao(amount), tradeFee(sell, buy, pools));
   const net = fromRao(paid);
   if (sell === "tao" && to) {
     const left = to.alpha - fromRao(alphaOut(to, paid));

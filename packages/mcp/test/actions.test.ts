@@ -5,13 +5,24 @@ import { Taoswap } from "taoswap";
 import { actionTools, SIGNERS } from "../src/actions.ts";
 import { HOUSE_HOTKEY, priceToRao, toRao, tradeCall, type UnsignedCall } from "../src/call.ts";
 import { indexOperations, matchOperation } from "../src/catalog.ts";
-import { DEFAULT_FEE_RATE, estimateLimit, estimateTrade, priceMovePercent } from "../src/estimate.ts";
+import {
+  DEFAULT_FEE,
+  estimateLimit,
+  estimateTrade,
+  feeRate,
+  leastStake,
+  poolFee,
+  priceMovePercent,
+  taoMoved,
+  tradeFee,
+} from "../src/estimate.ts";
 import { createServer, INSTRUCTIONS } from "../src/server.ts";
 import { addressProblem } from "../src/ss58.ts";
 import { onChain } from "./chain.ts";
 import { connect, json, manifest, mockServer, schema, type ToolResult, textOf } from "./helpers.ts";
 
 const operations = indexOperations(schema, manifest);
+const DEFAULT_FEE_RATE = feeRate(DEFAULT_FEE);
 // The first row of the schema's example of /v2/subnets/64/validators/, and the Opentensor Foundation's hotkey, a validator elsewhere.
 const validator = "5DU1dvXbvjVRs5omKrbZzLNB6ZL9uNnzQrS1H8MFcSdFS7ww";
 const stranger = "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3";
@@ -104,6 +115,40 @@ describe("prepare_trade", () => {
     assert.match(text, new RegExp(`Stakes 10 TAO into subnet 64, with validator ${validator}\\.`));
     assert.match(text, /about 146\.\d+ alpha of subnet 64/);
     onlyDeclared("prepare_trade", session.requests);
+    await session.close();
+  });
+
+  it("reads the fee of the pool that takes it, and the least stake that follows", async () => {
+    const session = await mockServer((request) => {
+      const answer = /^\/v2\/subnets\/64\/$/.test(new URL(request.url).pathname);
+      return answer ? json({ ...subnets["64"], swap_fee_rate: 655 }) : api(request);
+    });
+    const trade = async (args: object) => {
+      const result = await session.call("prepare_trade", { hotkey: validator, ...args });
+      return { ...structured(result), text: textOf(result) };
+    };
+    const stake = await trade({ sell: "tao", buy: 64, amount: 10 });
+    assert.equal(stake.estimate?.fee_percent, 0.999466);
+    assert.match(stake.text, /The pool's fee, 0\.999%, is left out/);
+    assert.equal((await trade({ sell: 64, buy: "tao", amount: 500 })).estimate?.fee_percent, 0.999466);
+    assert.equal((await trade({ sell: 64, buy: 18, amount: 500 })).estimate?.fee_percent, 0.999466, "the subnet sold");
+    assert.equal((await trade({ sell: 18, buy: 64, amount: 500 })).estimate?.fee_percent, 0.0503548, "its rate unread");
+    const small = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: "0.00202" });
+    assert.match(textOf(small), /0\.002021 TAO at least into a subnet, 0\.002 on root/);
+    structured(await session.call("prepare_trade", { sell: "tao", buy: 64, amount: "0.002021" }));
+    await session.close();
+  });
+
+  it("never calls one for one a trade through a pool that takes no fee", async () => {
+    const session = await mockServer((request) => {
+      const answer = /^\/v2\/subnets\/64\/$/.test(new URL(request.url).pathname);
+      return answer ? json({ ...subnets["64"], swap_fee_rate: 0 }) : api(request);
+    });
+    const free = await session.call("prepare_trade", { sell: "tao", buy: 64, amount: 10 });
+    assert.equal(structured(free).estimate?.fee_percent, 0);
+    assert.match(textOf(free), /Indicative estimate: about 14\d\.\d+ alpha of subnet 64/);
+    const root = await session.call("prepare_trade", { sell: "tao", buy: 0, amount: 10 });
+    assert.match(textOf(root), /Receives 10 TAO staked on root, one for one/);
     await session.close();
   });
 
@@ -487,7 +532,7 @@ describe("prepare_trade's call", () => {
     assert.ok(Number(received) > Number(least) * (1 - DEFAULT_FEE_RATE));
     assert.match(
       textOf(result),
-      /limit_price is the least average rate, alpha of subnet 64 per alpha of subnet 18 sold, times 1e9: 0\.05% under the 0\.352739 .*\. The pool's fee, 0\.0504% by default, is left out: what arrives can be that much under it\./,
+      /limit_price is the least average rate, alpha of subnet 64 per alpha of subnet 18 sold, times 1e9: 0\.05% under the 0\.352739 .*\. The pool's fee, 0\.0504%, is left out: what arrives can be that much under it\./,
     );
     await session.close();
   });
@@ -762,10 +807,10 @@ describe("addresses", () => {
 });
 
 describe("estimates", () => {
-  const pool = { price: 0.1, tao: 1000, alpha: 10_000 };
+  const pool = { price: 0.1, tao: 1000, alpha: 10_000, fee: DEFAULT_FEE };
   const pools = new Map([
     [1, pool],
-    [2, { price: 0.12, tao: 1000, alpha: 10_000 }],
+    [2, { price: 0.12, tao: 1000, alpha: 10_000, fee: DEFAULT_FEE }],
   ]);
 
   it("take the fee off the input, then keep the constant product of an even pool", () => {
@@ -784,7 +829,7 @@ describe("estimates", () => {
   });
 
   it("give an even pool's own figures, the fee and each leg in whole rao", () => {
-    const even = { price: 0.01, tao: 5000, alpha: 500_000 };
+    const even = { price: 0.01, tao: 5000, alpha: 500_000, fee: DEFAULT_FEE };
     const receive = (sell: "tao" | number, buy: "tao" | number, amount: number, first = even) =>
       estimateTrade(
         sell,
@@ -812,13 +857,51 @@ describe("estimates", () => {
 
   it("size a trade on an uneven pool by its weights: what it pays, and how far its price moves", () => {
     // Weights of 1.2 to one, since 0.024 is 1.2 x 50,000 / 2,500,000. The figures are worked out apart, to fifty digits.
-    const uneven = new Map([[1, { price: 0.024, tao: 50_000, alpha: 2_500_000 }]]);
+    const uneven = new Map([[1, { price: 0.024, tao: 50_000, alpha: 2_500_000, fee: DEFAULT_FEE }]]);
     const near = (got: number | undefined, expected: number) =>
       assert.ok(got !== undefined && Math.abs(got / expected - 1) < 1e-9, `${got} for ${expected}`);
     near(estimateTrade("tao", 1, 2000, uneven)?.receive, 80_349.898028631);
     near(priceMovePercent("tao", 1, 2000, uneven), 7.45147172764);
     near(estimateTrade(1, "tao", 100_000, uneven)?.receive, 2_297.615291507);
     near(priceMovePercent(1, "tao", 100_000, uneven), 8.26286809813);
+  });
+
+  it("charge each pool's own fee, a swap that of the subnet sold", () => {
+    // 655 over 65,535, about 1%: worked out apart, by the chain's floor on 64 bits then the constant product.
+    const dear = { price: 0.01, tao: 5000, alpha: 500_000, fee: 655 };
+    const mixed = new Map([
+      [1, dear],
+      [2, { ...dear, fee: 33 }],
+    ]);
+    const paid = (rao: bigint) => rao - ((rao * ((655n << 64n) / 65535n)) >> 64n);
+    const out = (rao: bigint, held: bigint, left: bigint) => Number((left * rao) / (held + rao)) / 1e9;
+    const [tao, alpha] = [5000n * 10n ** 9n, 500_000n * 10n ** 9n];
+    assert.equal(estimateTrade("tao", 1, 10, mixed)?.receive, out(paid(10n * 10n ** 9n), tao, alpha));
+    assert.equal(estimateTrade(1, "tao", 500, mixed)?.receive, out(paid(500n * 10n ** 9n), alpha, tao));
+    assert.equal(estimateTrade("tao", 1, 10, mixed)?.feePercent, (655 / 65535) * 100);
+    assert.equal(estimateTrade(0, 1, 10, mixed)?.receive, estimateTrade("tao", 1, 10, mixed)?.receive, "root pays the pool bought");
+    const swaps = [estimateTrade(1, 2, 500, mixed), estimateTrade(2, 1, 500, mixed)];
+    assert.deepEqual(
+      swaps.map((swap) => swap?.feePercent),
+      [(655 / 65535) * 100, (33 / 65535) * 100],
+    );
+    assert.ok((swaps[0]?.receive ?? 0) < (swaps[1]?.receive ?? 0) * 0.991);
+    assert.equal(taoMoved("tao", 1, 10, mixed), Number(paid(10n * 10n ** 9n)) / 1e9);
+    const moves = [1, 2].map((netuid) => priceMovePercent("tao", netuid, 10, mixed) ?? 0) as [number, number];
+    assert.ok(moves[0] < moves[1], "what the fee takes never reaches the pool");
+    assert.equal(tradeFee("tao", 3, mixed), DEFAULT_FEE, "a subnet without a pool");
+    assert.deepEqual([leastStake(33), leastStake(655), leastStake(0)], [0.002002, 0.002021, 0.002]);
+    for (const [served, fee] of [
+      [655, 655],
+      [0, 0],
+      [null, 33],
+      [undefined, 33],
+      ["655", 33],
+      [-1, 33],
+      [0.5, 33],
+      [65535, 33],
+    ])
+      assert.equal(poolFee(served), fee, String(served));
   });
 
   it("charge one fee on a swap between subnets, none between free TAO and root, and skip a subnet without a pool", () => {
