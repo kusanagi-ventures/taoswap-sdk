@@ -1018,6 +1018,7 @@ class _SubnetDetailV2Required(TypedDict):
     alpha_recycled_counter: int | None
     alpha_recycled_inherited: int
     alpha_chain_owned: int | None
+    alpha_lifted: int
     active_miners: int | None
     holders_count: int
     hhi_normalized: float
@@ -1038,6 +1039,7 @@ class _SubnetDetailV2Required(TypedDict):
     volume_24h_usd: float | None
     excess_tao_emission_percent: float | None
     emission_is_enabled: bool | None
+    swap_fee_rate: int | None
     gamma_enabled: bool | None
     gamma_emission_whitelisted: bool | None
     gamma_price: float | None
@@ -1106,6 +1108,8 @@ class SubnetHistoryRowV2(TypedDict):
     alpha_recycled_counter: int | None
     alpha_recycled_day: int | None
     alpha_chain_owned: int | None
+    alpha_burned_in_stake: int | None
+    alpha_lifted: int
     gamma_enabled: bool | None
     gamma_emission_whitelisted: bool | None
     gamma_price: float | None
@@ -1259,6 +1263,7 @@ class SubnetRowV2(TypedDict):
     alpha_recycled_counter: int | None
     alpha_recycled_inherited: int
     alpha_chain_owned: int | None
+    alpha_lifted: int
     active_miners: int | None
     holders_count: int
     hhi_normalized: float
@@ -1279,6 +1284,7 @@ class SubnetRowV2(TypedDict):
     volume_24h_usd: float | None
     excess_tao_emission_percent: float | None
     emission_is_enabled: bool | None
+    swap_fee_rate: int | None
     gamma_enabled: bool | None
     gamma_emission_whitelisted: bool | None
     gamma_price: float | None
@@ -1453,6 +1459,7 @@ class ValidatorDetailV2(_ValidatorDetailV2Required, total=False):
     apy_365d_alpha: float | None
     total_stake_alpha_spot: str
     total_stake_spot: str
+    dominance_spot: str
     total_stake_weight: float
     delegator_daily_earning: float | None
     validator_daily_earning: float | None
@@ -1524,6 +1531,7 @@ class ValidatorMonitoring(_ValidatorMonitoringRequired, total=False):
     delegate_take: float
     childkey_take: float
     last_update_block: int
+    block_at_registration: int
     stake_weight_alpha: float | None
     stake_weight_tao: float | None
     stake_weight_total: float | None
@@ -1587,11 +1595,16 @@ class ValidatorRow(_ValidatorRowRequired, total=False):
     apy_365d_alpha: float | None
     total_stake_alpha_spot: str
     total_stake_spot: str
+    dominance_spot: str
     total_stake_weight: float
 
 
-class ValidatorStake(TypedDict):
+class _ValidatorStakeRequired(TypedDict):
     subnet_id: int
     subnet_name: str
     stake: float
     percent: float
+
+
+class ValidatorStake(_ValidatorStakeRequired, total=False):
+    percent_spot: float
