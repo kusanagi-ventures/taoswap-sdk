@@ -393,7 +393,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Coldkey ledger",
       operation: "/v1/account-ledger/",
       description:
-        "Every TAO and alpha movement of one coldkey, newest first, from GET /v1/account-ledger/: buys, sells, swaps, moves, transfers and burns, with `kind`, netuid, tao_rao (rao), alpha_rao (alpha rao), unit_price_rao (rao per alpha) and the TAO/USD price at the block. Paged with page and page_size; auto-staked rewards only with include_rewards.",
+        "Every TAO and alpha movement of one coldkey, newest first, from GET /v1/account-ledger/: buys, sells, swaps, moves, transfers and burns, TAO paid for gamma or for shares of a validator's basket and paid back for them, with `kind`, netuid, tao_rao (rao), alpha_rao (alpha rao), unit_price_rao (rao per alpha) and the TAO/USD price at the block. Paged with page and page_size; auto-staked rewards only with include_rewards.",
       input: z.strictObject({
         coldkey,
         page: page("Page, from 1."),
