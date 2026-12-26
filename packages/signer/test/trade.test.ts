@@ -236,6 +236,40 @@ describe("the policy", () => {
     assert.deepEqual(readJournal(home, "finney"), []);
   });
 
+  it("signs up to a minute after it was asked, and nothing later", async () => {
+    for (const seconds of [60, 61]) {
+      const { node, home, deps } = setup();
+      let time = NOW.getTime();
+      const chain = whileReadingTheNonce(node, () => {
+        time += seconds * 1000;
+      });
+      const asked = executeTrade({ ...deps, chain, now: () => new Date(time) }, { sell: "tao", buy: 64, amount: "0.5" });
+      if (seconds === 60) assert.equal((await asked).status, "included");
+      else {
+        assert.match(
+          await refusal(asked),
+          /^The checks ended over a minute after this trade was asked, too late to sign it: nothing was signed\./,
+        );
+        assert.equal(node.submitted.length, 0);
+        assert.deepEqual(readJournal(home, "finney"), []);
+      }
+    }
+  });
+
+  it("counts that minute from the request, the wait behind another trade included", async () => {
+    const { node, deps } = setup();
+    let time = NOW.getTime();
+    const chain = whileReadingTheNonce(node, () => {
+      time += 40_000;
+    });
+    const both = { ...deps, chain, now: () => new Date(time) };
+    const first = executeTrade(both, { sell: "tao", buy: 64, amount: "0.5" });
+    const second = executeTrade(both, { sell: "tao", buy: 64, amount: "0.4" });
+    assert.equal((await first).status, "included");
+    assert.match(await refusal(second), /over a minute after this trade was asked/);
+    assert.equal(node.submitted.length, 1);
+  });
+
   it("refuses a stake the account cannot fund, a wallet that cannot pay the fee, and a request that names no trade", async () => {
     const { node, address, trade } = setup({ max_tao_per_trade: 100, max_tao_per_day: 100 });
     assert.match(

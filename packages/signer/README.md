@@ -69,6 +69,8 @@ Its answer carries a `status`:
 
 Whatever became of it, a trade that was sent counts in the day's cap for 24 hours: that it did not land is the node's word alone.
 
+A trade is signed within a minute of the call or not at all, the wait behind another trade included, and a call the client cancels before the signature signs nothing. When a call ends without an answer, such as at a client's own timeout, let that minute pass and read `get_wallet` before asking for the same trade again: its recent trades show whether it was sent.
+
 A trade the policy refuses, one too large for its tolerance, one under the chain's minimum of 0.002 TAO, a stake of the wallet's own TAO that leaves it less than 0.002 TAO for the transaction fee, or one whose price impact the node cannot simulate, is an error that names what it met. Nothing is signed for it. The minimum does not hold the sale of a whole position (`"all"`).
 
 The chain's `StakeRemoved` counts the alpha net of the pool's fee, so an unstake reads a little under the alpha it sold: nothing stays behind.
