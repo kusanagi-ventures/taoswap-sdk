@@ -198,7 +198,7 @@ Every client shares the server's one Taoswap client, and with it the API's limit
 
 - keeps the API's successful JSON answers in memory as long as the API caches them, so an answer can be up to twice that old: 10 minutes for the TAO price, 2 minutes for the subnet list, 15 seconds for the rest; an error is never kept, nor an answer about one account, asked anew each time;
 - waits out a `429` of up to 5 seconds and asks once more, fails at once while a longer one lasts, and goes on serving the answers it keeps meanwhile;
-- sends one request to the API for identical ones in flight, and paces its requests to the API at 4 a second and 4 at once;
+- sends one request to the API for identical ones in flight, except those about one account, and paces its requests to the API at 4 a second and 4 at once;
 - reads 16 MiB of an answer at most, and fails the request with `ANSWER_TOO_LARGE` past them;
 - fails a tool call at once with `BUSY` and the seconds to wait when 40 requests to the API already wait their turn, rather than letting calls pile up, and drops a request still waiting once every client that asked for it has left;
 - takes 120 requests a minute and 8 at once from each client address (an IPv6 address counts with the rest of its /64), and 64 at once in all, answering `429` or `503` with `Retry-After` past those; each message of a JSON-RPC batch counts as a request, and a batch larger than an address may have at once gets `400`;
