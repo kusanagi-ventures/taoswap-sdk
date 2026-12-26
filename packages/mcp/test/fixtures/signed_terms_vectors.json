@@ -1,0 +1,188 @@
+{
+  "about": "What an account signs of a limit order beside its payload, and for the service around it, the same bytes in every Taoswap product and in what Taoswap's API verifies. order_type: a buy is a LimitBuy at any price; a sell is a TakeProfit from 0.05 percent under the market up, a StopLoss below, both prices rounded to the rao first: at the market a stop loss would sign no price floor. max_slippage: a percent as parts per billion, from 0 to all of them; null on a StopLoss, which the pallet gives its own floor. whole_position: the most a sale of a whole position takes, in rao: the position and what it earns in days at apy percent a year, compounded, never less than the position nor more than days / 365 of it on top, which a null apy takes. messages: what cancels an order for free, what shows an account its orders, and what accepts the Terms.",
+  "order_type": [
+    {
+      "name": "a_buy_above_the_market",
+      "side": "buy",
+      "market": 1,
+      "limit": 2,
+      "expected": "LimitBuy"
+    },
+    {
+      "name": "a_buy_below_it",
+      "side": "buy",
+      "market": 1,
+      "limit": 0.5,
+      "expected": "LimitBuy"
+    },
+    {
+      "name": "a_sale_above_the_market",
+      "side": "sell",
+      "market": 0.0026809,
+      "limit": 0.0027,
+      "expected": "TakeProfit"
+    },
+    {
+      "name": "a_sale_at_the_market",
+      "side": "sell",
+      "market": 1,
+      "limit": 1,
+      "expected": "TakeProfit"
+    },
+    {
+      "name": "a_price_picked_at_the_market_lands_a_hair_under_it",
+      "side": "sell",
+      "market": 0.0500004,
+      "limit": 0.05,
+      "expected": "TakeProfit"
+    },
+    {
+      "name": "at_the_edge_of_the_market",
+      "side": "sell",
+      "market": 0.068,
+      "limit": 0.067966,
+      "expected": "TakeProfit"
+    },
+    {
+      "name": "a_rao_past_the_edge",
+      "side": "sell",
+      "market": 0.068,
+      "limit": 0.067965999,
+      "expected": "StopLoss"
+    },
+    {
+      "name": "a_sale_below_the_market",
+      "side": "sell",
+      "market": 1,
+      "limit": 0.9994,
+      "expected": "StopLoss"
+    }
+  ],
+  "max_slippage": [
+    {
+      "name": "one_percent",
+      "order_type": "LimitBuy",
+      "percent": 1,
+      "expected": 10000000
+    },
+    {
+      "name": "half_a_percent_on_a_take_profit",
+      "order_type": "TakeProfit",
+      "percent": 0.5,
+      "expected": 5000000
+    },
+    {
+      "name": "to_the_nearest_part",
+      "order_type": "LimitBuy",
+      "percent": 33.3333333333,
+      "expected": 333333333
+    },
+    {
+      "name": "none",
+      "order_type": "LimitBuy",
+      "percent": 0,
+      "expected": 0
+    },
+    {
+      "name": "never_past_all_of_it",
+      "order_type": "TakeProfit",
+      "percent": 250,
+      "expected": 1000000000
+    },
+    {
+      "name": "never_under_nothing",
+      "order_type": "TakeProfit",
+      "percent": -3,
+      "expected": 0
+    },
+    {
+      "name": "a_stop_loss_signs_none",
+      "order_type": "StopLoss",
+      "percent": 1,
+      "expected": null
+    }
+  ],
+  "whole_position": [
+    {
+      "name": "no_yield_known_takes_the_cap",
+      "position_rao": "1000000000",
+      "days": 7,
+      "apy": null,
+      "expected": "1019178082"
+    },
+    {
+      "name": "a_yield_of_nothing_adds_nothing",
+      "position_rao": "1000000000",
+      "days": 7,
+      "apy": 0,
+      "expected": "1000000000"
+    },
+    {
+      "name": "a_yield_compounds_over_the_days",
+      "position_rao": "123456789012",
+      "days": 30,
+      "apy": 18.25,
+      "expected": "125169533409"
+    },
+    {
+      "name": "a_yield_past_the_cap_takes_it",
+      "position_rao": "1000000000",
+      "days": 30,
+      "apy": 900,
+      "expected": "1082191780"
+    },
+    {
+      "name": "a_yield_under_nothing_adds_nothing",
+      "position_rao": "1000000000",
+      "days": 30,
+      "apy": -12,
+      "expected": "1000000000"
+    },
+    {
+      "name": "exact_past_what_a_double_holds",
+      "position_rao": "10000000000000000",
+      "days": 30,
+      "apy": null,
+      "expected": "10821917808219178"
+    },
+    {
+      "name": "half_of_all_the_alpha_a_subnet_may_have",
+      "position_rao": "10500000000000001",
+      "days": 30,
+      "apy": 42.5,
+      "expected": "10810147423450293"
+    },
+    {
+      "name": "one_day",
+      "position_rao": "1",
+      "days": 1,
+      "apy": null,
+      "expected": "1"
+    },
+    {
+      "name": "nothing_held",
+      "position_rao": "0",
+      "days": 30,
+      "apy": null,
+      "expected": "0"
+    }
+  ],
+  "messages": [
+    {
+      "kind": "cancel",
+      "order_id": "0x733a4ac12ae3c35159b960da1fc6e60db78e8b47ddf664c0c108c75fe5597c85",
+      "text": "Cancel Taoswap limit order 0x733a4ac12ae3c35159b960da1fc6e60db78e8b47ddf664c0c108c75fe5597c85"
+    },
+    {
+      "kind": "list",
+      "coldkey": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+      "issued_at_ms": 1800000000000,
+      "text": "Show Taoswap limit orders of 5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY at 1800000000000"
+    },
+    {
+      "kind": "terms",
+      "version": "2026-11-14",
+      "text": "Taoswap Terms of Service, version 2026-11-14: I have read and accept them. I am 18 or over, I am not subject to sanctions, and I neither live in nor use Taoswap from a restricted region."
+    }
+  ]
+}

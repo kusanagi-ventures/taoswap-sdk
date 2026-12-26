@@ -1,0 +1,3072 @@
+{
+  "generated_by": "npm run gen:shared-vectors",
+  "about": "What the Taoswap site answers, for a port to reproduce within a relative 1e-12. tokens: netuid -1 free TAO, 0 root, above 0 an alpha pool (w_quote the TAO weight, null for 0.5; fee_rate_u16 over 65535, null for the chain's default 33; spot_price the API price, null without one). quotes: amount in the sold unit, expected_output in the bought one; price_impact_percent the share of the spot output the fee and the curve take; default_price_limit, for a leg with one pool, the pool price the trade leaves behind plus the slippage (TAO per alpha for free TAO buying alpha, rounded up to the rao; its inverse for root buying alpha; TAO per alpha for alpha sold to free TAO or root), and for alpha to alpha, less the slippage, the lower of the spot ratio, which counts the weights, and of the average ratio the pallet bounds the move with, constant product on the raw reserves without the fee nor the weights: x2 y1 / (y2 x1 + amount (y1 + y2)), y the TAO and x the alpha of a pool, 1 the one sold; null where nothing prices a leg or the trade is one for one. The extrinsic signs the limit in rao, cut after the ninth decimal. prices: reserve_price in TAO per alpha, alpha_to_tao_100 what 100 alpha sells for, fee included, for a token with a price. impact_levels: how a screen colours an impact.",
+  "tokens": {
+    "tao": { "netuid": -1, "tao_in_pool": null, "alpha_in_pool": null, "w_quote": null, "fee_rate_u16": null, "spot_price": 1 },
+    "root": { "netuid": 0, "tao_in_pool": null, "alpha_in_pool": null, "w_quote": null, "fee_rate_u16": null, "spot_price": 1 },
+    "sn8": { "netuid": 8, "tao_in_pool": 81000, "alpha_in_pool": 2700000, "w_quote": null, "fee_rate_u16": 33, "spot_price": 0.03 },
+    "sn8_weighted": { "netuid": 8, "tao_in_pool": 81000, "alpha_in_pool": 2700000, "w_quote": 0.6, "fee_rate_u16": 33, "spot_price": 0.03 },
+    "sn21": { "netuid": 21, "tao_in_pool": 20000, "alpha_in_pool": 400000, "w_quote": null, "fee_rate_u16": null, "spot_price": 0.05 },
+    "sn9_api_only": { "netuid": 9, "tao_in_pool": null, "alpha_in_pool": null, "w_quote": null, "fee_rate_u16": null, "spot_price": 0.02 },
+    "sn7_unpriced": { "netuid": 7, "tao_in_pool": null, "alpha_in_pool": null, "w_quote": null, "fee_rate_u16": null, "spot_price": null },
+    "sn30_fee": { "netuid": 30, "tao_in_pool": 81000, "alpha_in_pool": 2700000, "w_quote": null, "fee_rate_u16": 330, "spot_price": 0.03 },
+    "sn31_rao": { "netuid": 31, "tao_in_pool": 81, "alpha_in_pool": 2700000000, "w_quote": null, "fee_rate_u16": null, "spot_price": 3e-8 }
+  },
+  "quotes": [
+    { "sell": "tao", "buy": "root", "amount": 0.5, "slippage_percent": 0.5, "expected_output": 0.5, "price_impact_percent": 0, "default_price_limit": null },
+    { "sell": "tao", "buy": "root", "amount": 0.5, "slippage_percent": 2, "expected_output": 0.5, "price_impact_percent": 0, "default_price_limit": null },
+    { "sell": "tao", "buy": "root", "amount": 10, "slippage_percent": 0.5, "expected_output": 10, "price_impact_percent": 0, "default_price_limit": null },
+    { "sell": "tao", "buy": "root", "amount": 10, "slippage_percent": 2, "expected_output": 10, "price_impact_percent": 0, "default_price_limit": null },
+    {
+      "sell": "tao",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 2500,
+      "price_impact_percent": 0,
+      "default_price_limit": null
+    },
+    { "sell": "tao", "buy": "root", "amount": 2500, "slippage_percent": 2, "expected_output": 2500, "price_impact_percent": 0, "default_price_limit": null },
+    {
+      "sell": "tao",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 16.658171428063362,
+      "price_impact_percent": 0.05097143161983552,
+      "default_price_limit": 0.030150373
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 16.658171428063362,
+      "price_impact_percent": 0.05097143161983552,
+      "default_price_limit": 0.030600378
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 333.12437833531436,
+      "price_impact_percent": 0.06268649940570298,
+      "default_price_limit": 0.030157442
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 333.12437833531436,
+      "price_impact_percent": 0.06268649940570298,
+      "default_price_limit": 0.030607553
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 80798.83554546806,
+      "price_impact_percent": 3.041397345438343,
+      "default_price_limit": 0.032038866
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 80798.83554546806,
+      "price_impact_percent": 3.041397345438343,
+      "default_price_limit": 0.032517058
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 24.987218601024708,
+      "price_impact_percent": 0.05112559590116916,
+      "default_price_limit": 0.020100311
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 24.987218601024708,
+      "price_impact_percent": 0.05112559590116916,
+      "default_price_limit": 0.020400315
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 499.67115442900445,
+      "price_impact_percent": 0.06576911419911086,
+      "default_price_limit": 0.020106202
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 499.67115442900445,
+      "price_impact_percent": 0.06576911419911086,
+      "default_price_limit": 0.020406294
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 120286.94998686602,
+      "price_impact_percent": 3.770440010507184,
+      "default_price_limit": 0.021686194
+    },
+    {
+      "sell": "tao",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 120286.94998686602,
+      "price_impact_percent": 3.770440010507184,
+      "default_price_limit": 0.022009869
+    },
+    {
+      "sell": "tao",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 9.994714780736658,
+      "price_impact_percent": 0.052852192633423556,
+      "default_price_limit": 0.050252512
+    },
+    {
+      "sell": "tao",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 9.994714780736658,
+      "price_impact_percent": 0.052852192633423556,
+      "default_price_limit": 0.051002549
+    },
+    {
+      "sell": "tao",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 199.79944103925007,
+      "price_impact_percent": 0.10027948037496515,
+      "default_price_limit": 0.050300238
+    },
+    {
+      "sell": "tao",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 199.79944103925007,
+      "price_impact_percent": 0.10027948037496515,
+      "default_price_limit": 0.051050988
+    },
+    {
+      "sell": "tao",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 44424.55008799859,
+      "price_impact_percent": 11.150899824002817,
+      "default_price_limit": 0.06359054
+    },
+    {
+      "sell": "tao",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 44424.55008799859,
+      "price_impact_percent": 11.150899824002817,
+      "default_price_limit": 0.064539653
+    },
+    {
+      "sell": "tao",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0201
+    },
+    {
+      "sell": "tao",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0204
+    },
+    {
+      "sell": "tao",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0201
+    },
+    {
+      "sell": "tao",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0204
+    },
+    {
+      "sell": "tao",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0201
+    },
+    {
+      "sell": "tao",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0204
+    },
+    {
+      "sell": "tao",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "tao",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "tao",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "tao",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "tao",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "tao",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    { "sell": "root", "buy": "tao", "amount": 0.5, "slippage_percent": 0.5, "expected_output": 0.5, "price_impact_percent": 0, "default_price_limit": null },
+    { "sell": "root", "buy": "tao", "amount": 0.5, "slippage_percent": 2, "expected_output": 0.5, "price_impact_percent": 0, "default_price_limit": null },
+    { "sell": "root", "buy": "tao", "amount": 10, "slippage_percent": 0.5, "expected_output": 10, "price_impact_percent": 0, "default_price_limit": null },
+    { "sell": "root", "buy": "tao", "amount": 10, "slippage_percent": 2, "expected_output": 10, "price_impact_percent": 0, "default_price_limit": null },
+    {
+      "sell": "root",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 2500,
+      "price_impact_percent": 0,
+      "default_price_limit": null
+    },
+    { "sell": "root", "buy": "tao", "amount": 2500, "slippage_percent": 2, "expected_output": 2500, "price_impact_percent": 0, "default_price_limit": null },
+    {
+      "sell": "root",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 16.658171428063362,
+      "price_impact_percent": 0.05097143161983552,
+      "default_price_limit": 33.16708658878349
+    },
+    {
+      "sell": "root",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 16.658171428063362,
+      "price_impact_percent": 0.05097143161983552,
+      "default_price_limit": 32.679335315419024
+    },
+    {
+      "sell": "root",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 333.12437833531436,
+      "price_impact_percent": 0.06268649940570298,
+      "default_price_limit": 33.15931198751939
+    },
+    {
+      "sell": "root",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 333.12437833531436,
+      "price_impact_percent": 0.06268649940570298,
+      "default_price_limit": 32.67167504652645
+    },
+    {
+      "sell": "root",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 80798.83554546806,
+      "price_impact_percent": 3.041397345438343,
+      "default_price_limit": 31.21209107585064
+    },
+    {
+      "sell": "root",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 80798.83554546806,
+      "price_impact_percent": 3.041397345438343,
+      "default_price_limit": 30.753089736499888
+    },
+    {
+      "sell": "root",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 24.987218601024708,
+      "price_impact_percent": 0.05112559590116916,
+      "default_price_limit": 49.750476409879006
+    },
+    {
+      "sell": "root",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 24.987218601024708,
+      "price_impact_percent": 0.05112559590116916,
+      "default_price_limit": 49.01885175679255
+    },
+    {
+      "sell": "root",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 499.67115442900445,
+      "price_impact_percent": 0.06576911419911086,
+      "default_price_limit": 49.7358995046317
+    },
+    {
+      "sell": "root",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 499.67115442900445,
+      "price_impact_percent": 0.06576911419911086,
+      "default_price_limit": 49.00448921779888
+    },
+    {
+      "sell": "root",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 120286.94998686602,
+      "price_impact_percent": 3.770440010507184,
+      "default_price_limit": 46.112287837581306
+    },
+    {
+      "sell": "root",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 120286.94998686602,
+      "price_impact_percent": 3.770440010507184,
+      "default_price_limit": 45.43416595761688
+    },
+    {
+      "sell": "root",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 9.994714780736658,
+      "price_impact_percent": 0.052852192633423556,
+      "default_price_limit": 19.899503025879323
+    },
+    {
+      "sell": "root",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 9.994714780736658,
+      "price_impact_percent": 0.052852192633423556,
+      "default_price_limit": 19.606863275498746
+    },
+    {
+      "sell": "root",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 199.79944103925007,
+      "price_impact_percent": 0.10027948037496515,
+      "default_price_limit": 19.880621936192195
+    },
+    {
+      "sell": "root",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 199.79944103925007,
+      "price_impact_percent": 0.10027948037496515,
+      "default_price_limit": 19.588259848895248
+    },
+    {
+      "sell": "root",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 44424.55008799859,
+      "price_impact_percent": 11.150899824002817,
+      "default_price_limit": 15.725609524890823
+    },
+    {
+      "sell": "root",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 44424.55008799859,
+      "price_impact_percent": 11.150899824002817,
+      "default_price_limit": 15.494350561289487
+    },
+    {
+      "sell": "root",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 49.75124378109453
+    },
+    {
+      "sell": "root",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 49.01960784313725
+    },
+    {
+      "sell": "root",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 49.75124378109453
+    },
+    {
+      "sell": "root",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 49.01960784313725
+    },
+    {
+      "sell": "root",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 49.75124378109453
+    },
+    {
+      "sell": "root",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 49.01960784313725
+    },
+    {
+      "sell": "root",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "root",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "root",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "root",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "root",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "root",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.01499244401026445,
+      "price_impact_percent": 0.050373264903665525,
+      "default_price_limit": 0.029849988950014512
+    },
+    {
+      "sell": "sn8",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.01499244401026445,
+      "price_impact_percent": 0.050373264903665525,
+      "default_price_limit": 0.02939998911659721
+    },
+    {
+      "sell": "sn8",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 0.29984782569081325,
+      "price_impact_percent": 0.05072476972891223,
+      "default_price_limit": 0.029849779001456037
+    },
+    {
+      "sell": "sn8",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 0.29984782569081325,
+      "price_impact_percent": 0.05072476972891223,
+      "default_price_limit": 0.02939978233309238
+    },
+    {
+      "sell": "sn8",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 74.89292353989619,
+      "price_impact_percent": 0.1427686134717495,
+      "default_price_limit": 0.02979482666008162
+    },
+    {
+      "sell": "sn8",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 74.89292353989619,
+      "price_impact_percent": 0.1427686134717495,
+      "default_price_limit": 0.029345658418974865
+    },
+    {
+      "sell": "sn8",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.01499244401026445,
+      "price_impact_percent": 0.050373264903665525,
+      "default_price_limit": 0.029849988950014512
+    },
+    {
+      "sell": "sn8",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.01499244401026445,
+      "price_impact_percent": 0.050373264903665525,
+      "default_price_limit": 0.02939998911659721
+    },
+    {
+      "sell": "sn8",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 0.29984782569081325,
+      "price_impact_percent": 0.05072476972891223,
+      "default_price_limit": 0.029849779001456037
+    },
+    {
+      "sell": "sn8",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 0.29984782569081325,
+      "price_impact_percent": 0.05072476972891223,
+      "default_price_limit": 0.02939978233309238
+    },
+    {
+      "sell": "sn8",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 74.89292353989619,
+      "price_impact_percent": 0.1427686134717495,
+      "default_price_limit": 0.02979482666008162
+    },
+    {
+      "sell": "sn8",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 74.89292353989619,
+      "price_impact_percent": 0.1427686134717495,
+      "default_price_limit": 0.029345658418974865
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.749622026952057,
+      "price_impact_percent": 0.05039640639239451,
+      "default_price_limit": 0.994999631481618
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.749622026952057,
+      "price_impact_percent": 0.05039640639239451,
+      "default_price_limit": 0.9799996370371715
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 14.992321910733963,
+      "price_impact_percent": 0.051187261773577575,
+      "default_price_limit": 0.9949926296842245
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 14.992321910733963,
+      "price_impact_percent": 0.051187261773577575,
+      "default_price_limit": 0.9799927407945126
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 3740.322947146546,
+      "price_impact_percent": 0.25805474275877105,
+      "default_price_limit": 0.9931608133086876
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 3740.322947146546,
+      "price_impact_percent": 0.25805474275877105,
+      "default_price_limit": 0.9781885397412199
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.29984865546062167,
+      "price_impact_percent": 0.050448179792772496,
+      "default_price_limit": 0.5969994416949665
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.29984865546062167,
+      "price_impact_percent": 0.050448179792772496,
+      "default_price_limit": 0.5879994501116254
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 5.996866606494677,
+      "price_impact_percent": 0.05222322508869522,
+      "default_price_limit": 0.5969888340977325
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 5.996866606494677,
+      "price_impact_percent": 0.05222322508869522,
+      "default_price_limit": 0.5879890024279175
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 1492.270445977395,
+      "price_impact_percent": 0.5153036015070029,
+      "default_price_limit": 0.5942214644486429
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 1492.270445977395,
+      "price_impact_percent": 0.5153036015070029,
+      "default_price_limit": 0.5852633519192664
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 1.4925
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 1.47
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 1.4925
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 1.47
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 1.4925
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 1.47
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.009994962985260258,
+      "price_impact_percent": 0.05037014739741816,
+      "default_price_limit": 0.019899993861118983
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.009994962985260258,
+      "price_impact_percent": 0.05037014739741816,
+      "default_price_limit": 0.019599993953664928
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 0.1998986737878905,
+      "price_impact_percent": 0.05066310605475466,
+      "default_price_limit": 0.019899877222955387
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 0.1998986737878905,
+      "price_impact_percent": 0.05066310605475466,
+      "default_price_limit": 0.01959987907386561
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 49.9363128896354,
+      "price_impact_percent": 0.12737422072919458,
+      "default_price_limit": 0.01986934341980504
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 49.9363128896354,
+      "price_impact_percent": 0.12737422072919458,
+      "default_price_limit": 0.019569805579305467
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.009994962985260258,
+      "price_impact_percent": 0.05037014739741816,
+      "default_price_limit": 0.019899993861118983
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.009994962985260258,
+      "price_impact_percent": 0.05037014739741816,
+      "default_price_limit": 0.019599993953664928
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 0.1998986737878905,
+      "price_impact_percent": 0.05066310605475466,
+      "default_price_limit": 0.019899877222955387
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 0.1998986737878905,
+      "price_impact_percent": 0.05066310605475466,
+      "default_price_limit": 0.01959987907386561
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 49.9363128896354,
+      "price_impact_percent": 0.12737422072919458,
+      "default_price_limit": 0.01986934341980504
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 49.9363128896354,
+      "price_impact_percent": 0.12737422072919458,
+      "default_price_limit": 0.019569805579305467
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.3331653914750987,
+      "price_impact_percent": 0.050382557470396425,
+      "default_price_limit": 0.6633333333333334
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.3331653914750987,
+      "price_impact_percent": 0.050382557470396425,
+      "default_price_limit": 0.6533333333333334
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 6.663272682017052,
+      "price_impact_percent": 0.05090976974422733,
+      "default_price_limit": 0.6633333333333334
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 6.663272682017052,
+      "price_impact_percent": 0.05090976974422733,
+      "default_price_limit": 0.6533333333333334
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 1663.51820785533,
+      "price_impact_percent": 0.18890752868020172,
+      "default_price_limit": 0.6633333333333334
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 1663.51820785533,
+      "price_impact_percent": 0.18890752868020172,
+      "default_price_limit": 0.6533333333333334
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.1998991597584876,
+      "price_impact_percent": 0.05042012075619218,
+      "default_price_limit": 0.39799999999999996
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.1998991597584876,
+      "price_impact_percent": 0.05042012075619218,
+      "default_price_limit": 0.39199999999999996
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 3.997933516686203,
+      "price_impact_percent": 0.05166208284492768,
+      "default_price_limit": 0.39799999999999996
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 3.997933516686203,
+      "price_impact_percent": 0.05166208284492768,
+      "default_price_limit": 0.39199999999999996
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 996.2388330886363,
+      "price_impact_percent": 0.3761166911363716,
+      "default_price_limit": 0.39799999999999996
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 996.2388330886363,
+      "price_impact_percent": 0.3761166911363716,
+      "default_price_limit": 0.39199999999999996
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.995
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.98
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.995
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.98
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.995
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.98
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn8_weighted",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn21",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.02498738008949175,
+      "price_impact_percent": 0.05047964203300226,
+      "default_price_limit": 0.04974987568786171
+    },
+    {
+      "sell": "sn21",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.02498738008949175,
+      "price_impact_percent": 0.05047964203300226,
+      "default_price_limit": 0.04899987756191405
+    },
+    {
+      "sell": "sn21",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 0.4997357390368329,
+      "price_impact_percent": 0.052852192633423556,
+      "default_price_limit": 0.04974751384575918
+    },
+    {
+      "sell": "sn21",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 0.4997357390368329,
+      "price_impact_percent": 0.052852192633423556,
+      "default_price_limit": 0.04899755132547135
+    },
+    {
+      "sell": "sn21",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 124.16143830284332,
+      "price_impact_percent": 0.670849357725342,
+      "default_price_limit": 0.049134214217249304
+    },
+    {
+      "sell": "sn21",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 124.16143830284332,
+      "price_impact_percent": 0.670849357725342,
+      "default_price_limit": 0.048393497420004344
+    },
+    {
+      "sell": "sn21",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.02498738008949175,
+      "price_impact_percent": 0.05047964203300226,
+      "default_price_limit": 0.04974987568786171
+    },
+    {
+      "sell": "sn21",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.02498738008949175,
+      "price_impact_percent": 0.05047964203300226,
+      "default_price_limit": 0.04899987756191405
+    },
+    {
+      "sell": "sn21",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 0.4997357390368329,
+      "price_impact_percent": 0.052852192633423556,
+      "default_price_limit": 0.04974751384575918
+    },
+    {
+      "sell": "sn21",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 0.4997357390368329,
+      "price_impact_percent": 0.052852192633423556,
+      "default_price_limit": 0.04899755132547135
+    },
+    {
+      "sell": "sn21",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 124.16143830284332,
+      "price_impact_percent": 0.670849357725342,
+      "default_price_limit": 0.049134214217249304
+    },
+    {
+      "sell": "sn21",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 124.16143830284332,
+      "price_impact_percent": 0.670849357725342,
+      "default_price_limit": 0.048393497420004344
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.8329124127404164,
+      "price_impact_percent": 0.05051047115003814,
+      "default_price_limit": 1.6583307485894196
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.8329124127404164,
+      "price_impact_percent": 0.05051047115003814,
+      "default_price_limit": 1.6333307875554084
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 16.657755196614055,
+      "price_impact_percent": 0.053468820315679004,
+      "default_price_limit": 1.658281639985914
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 16.657755196614055,
+      "price_impact_percent": 0.053468820315679004,
+      "default_price_limit": 1.6332824192826088
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 4132.3802609985805,
+      "price_impact_percent": 0.8228737360340747,
+      "default_price_limit": 1.6455095321950846
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 4132.3802609985805,
+      "price_impact_percent": 0.8228737360340747,
+      "default_price_limit": 1.6207028558303347
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 1.249368522737715,
+      "price_impact_percent": 0.050518180982805916,
+      "default_price_limit": 1.6583307485894196
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 1.249368522737715,
+      "price_impact_percent": 0.050518180982805916,
+      "default_price_limit": 1.6333307875554084
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 24.98659425594907,
+      "price_impact_percent": 0.05362297620372658,
+      "default_price_limit": 1.658281639985914
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 24.98659425594907,
+      "price_impact_percent": 0.05362297620372658,
+      "default_price_limit": 1.6332824192826088
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 6196.198040788991,
+      "price_impact_percent": 0.8608313473761373,
+      "default_price_limit": 1.6455095321950846
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 6196.198040788991,
+      "price_impact_percent": 0.8608313473761373,
+      "default_price_limit": 1.6207028558303347
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 2.4875
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 2.45
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 2.4875
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 2.45
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 2.4875
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 2.45
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0199
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0196
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0199
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0196
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0199
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0196
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0199
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0196
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0199
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0196
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0199
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.0196
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.6633333333333334
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.6533333333333334
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.6633333333333334
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.6533333333333334
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.6633333333333334
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.6533333333333334
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.995
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.98
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.995
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.98
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.995
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.98
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.39799999999999996
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.39199999999999996
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.39799999999999996
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.39199999999999996
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.39799999999999996
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": 0.39199999999999996
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn7_unpriced",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn7_unpriced",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn9_api_only",
+      "buy": "sn7_unpriced",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8_weighted",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8_weighted",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn8_weighted",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn9_api_only",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn9_api_only",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "sn7_unpriced",
+      "buy": "sn9_api_only",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": null,
+      "price_impact_percent": null,
+      "default_price_limit": null
+    },
+    {
+      "sell": "tao",
+      "buy": "sn30_fee",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 16.58264019969158,
+      "price_impact_percent": 0.5041588018505365,
+      "default_price_limit": 0.030150371
+    },
+    {
+      "sell": "tao",
+      "buy": "sn30_fee",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 16.58264019969158,
+      "price_impact_percent": 0.5041588018505365,
+      "default_price_limit": 0.030600376
+    },
+    {
+      "sell": "tao",
+      "buy": "sn30_fee",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 331.61410706377126,
+      "price_impact_percent": 0.5157678808686341,
+      "default_price_limit": 0.030157408
+    },
+    {
+      "sell": "tao",
+      "buy": "sn30_fee",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 331.61410706377126,
+      "price_impact_percent": 0.5157678808686341,
+      "default_price_limit": 0.030607518
+    },
+    {
+      "sell": "tao",
+      "buy": "sn30_fee",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 80443.39168733128,
+      "price_impact_percent": 3.4679299752024697,
+      "default_price_limit": 0.032030172
+    },
+    {
+      "sell": "tao",
+      "buy": "sn30_fee",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 80443.39168733128,
+      "price_impact_percent": 3.4679299752024697,
+      "default_price_limit": 0.032508235
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.014924465083776539,
+      "price_impact_percent": 0.5035661081564021,
+      "default_price_limit": 0.029849989000117486
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.014924465083776539,
+      "price_impact_percent": 0.5035661081564021,
+      "default_price_limit": 0.029399989165944863
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 0.2984882568912717,
+      "price_impact_percent": 0.5039143695761047,
+      "default_price_limit": 0.029849780003504904
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 0.2984882568912717,
+      "price_impact_percent": 0.5039143695761047,
+      "default_price_limit": 0.02939978332003498
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 74.55365565026928,
+      "price_impact_percent": 0.5951257996409632,
+      "default_price_limit": 0.029795076482405425
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 74.55365565026928,
+      "price_impact_percent": 0.5951257996409632,
+      "default_price_limit": 0.02934590447513298
+    },
+    {
+      "sell": "root",
+      "buy": "sn30_fee",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 16.58264019969158,
+      "price_impact_percent": 0.5041588018505365,
+      "default_price_limit": 33.167088444462216
+    },
+    {
+      "sell": "root",
+      "buy": "sn30_fee",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 16.58264019969158,
+      "price_impact_percent": 0.5041588018505365,
+      "default_price_limit": 32.679337143808354
+    },
+    {
+      "sell": "root",
+      "buy": "sn30_fee",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 331.61410706377126,
+      "price_impact_percent": 0.5157678808686341,
+      "default_price_limit": 33.15934908807481
+    },
+    {
+      "sell": "root",
+      "buy": "sn30_fee",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 331.61410706377126,
+      "price_impact_percent": 0.5157678808686341,
+      "default_price_limit": 32.67171160148548
+    },
+    {
+      "sell": "root",
+      "buy": "sn30_fee",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 80443.39168733128,
+      "price_impact_percent": 3.4679299752024697,
+      "default_price_limit": 31.220563047381173
+    },
+    {
+      "sell": "root",
+      "buy": "sn30_fee",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 80443.39168733128,
+      "price_impact_percent": 3.4679299752024697,
+      "default_price_limit": 30.761437120213802
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.014924465083776539,
+      "price_impact_percent": 0.5035661081564021,
+      "default_price_limit": 0.029849989000117486
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.014924465083776539,
+      "price_impact_percent": 0.5035661081564021,
+      "default_price_limit": 0.029399989165944863
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 0.2984882568912717,
+      "price_impact_percent": 0.5039143695761047,
+      "default_price_limit": 0.029849780003504904
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 0.2984882568912717,
+      "price_impact_percent": 0.5039143695761047,
+      "default_price_limit": 0.02939978332003498
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 74.55365565026928,
+      "price_impact_percent": 0.5951257996409632,
+      "default_price_limit": 0.029795076482405425
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 74.55365565026928,
+      "price_impact_percent": 0.5951257996409632,
+      "default_price_limit": 0.02934590447513298
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn30_fee",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.8329124127404164,
+      "price_impact_percent": 0.05051047115003814,
+      "default_price_limit": 1.6583307485894196
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn30_fee",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.8329124127404164,
+      "price_impact_percent": 0.05051047115003814,
+      "default_price_limit": 1.6333307875554084
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn30_fee",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 16.657755196614055,
+      "price_impact_percent": 0.053468820315679004,
+      "default_price_limit": 1.658281639985914
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn30_fee",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 16.657755196614055,
+      "price_impact_percent": 0.053468820315679004,
+      "default_price_limit": 1.6332824192826088
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn30_fee",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 4132.3802609985805,
+      "price_impact_percent": 0.8228737360340747,
+      "default_price_limit": 1.6455095321950846
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn30_fee",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 4132.3802609985805,
+      "price_impact_percent": 0.8228737360340747,
+      "default_price_limit": 1.6207028558303347
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 0.2984890789203831,
+      "price_impact_percent": 0.5036403598722891,
+      "default_price_limit": 0.5969994416949665
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 0.2984890789203831,
+      "price_impact_percent": 0.5036403598722891,
+      "default_price_limit": 0.5879994501116254
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 5.969676043937611,
+      "price_impact_percent": 0.5053992677064746,
+      "default_price_limit": 0.5969888340977325
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 5.969676043937611,
+      "price_impact_percent": 0.5053992677064746,
+      "default_price_limit": 0.5879890024279175
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 1485.5355078699172,
+      "price_impact_percent": 0.9642994753388544,
+      "default_price_limit": 0.5942214644486429
+    },
+    {
+      "sell": "sn30_fee",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 1485.5355078699172,
+      "price_impact_percent": 0.9642994753388544,
+      "default_price_limit": 0.5852633519192664
+    },
+    {
+      "sell": "tao",
+      "buy": "sn31_rao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 16556127.349381888,
+      "price_impact_percent": 0.6632359037086777,
+      "default_price_limit": 3.1e-8
+    },
+    {
+      "sell": "tao",
+      "buy": "sn31_rao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 16556127.349381888,
+      "price_impact_percent": 0.6632359037086777,
+      "default_price_limit": 3.1e-8
+    },
+    {
+      "sell": "tao",
+      "buy": "sn31_rao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 296570303.12634444,
+      "price_impact_percent": 11.028909062096679,
+      "default_price_limit": 3.9e-8
+    },
+    {
+      "sell": "tao",
+      "buy": "sn31_rao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 296570303.12634444,
+      "price_impact_percent": 11.028909062096679,
+      "default_price_limit": 3.9e-8
+    },
+    {
+      "sell": "tao",
+      "buy": "sn31_rao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 2615224051.980283,
+      "price_impact_percent": 96.86173113762365,
+      "default_price_limit": 3.0583e-5
+    },
+    {
+      "sell": "tao",
+      "buy": "sn31_rao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 2615224051.980283,
+      "price_impact_percent": 96.86173113762365,
+      "default_price_limit": 3.1039e-5
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 1.4992447283646015e-8,
+      "price_impact_percent": 0.050351442359888254,
+      "default_price_limit": 2.984999998895001e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "tao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 1.4992447283646015e-8,
+      "price_impact_percent": 0.050351442359888254,
+      "default_price_limit": 2.939999998911659e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 2.998489366801138e-7,
+      "price_impact_percent": 0.050354439962059155,
+      "default_price_limit": 2.984999977900022e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "tao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 2.998489366801138e-7,
+      "price_impact_percent": 0.050354439962059155,
+      "default_price_limit": 2.939999978233188e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 7.496216454772053e-5,
+      "price_impact_percent": 0.05044726970594672,
+      "default_price_limit": 2.9849944750133915e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "tao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 7.496216454772053e-5,
+      "price_impact_percent": 0.05044726970594672,
+      "default_price_limit": 2.9399945583046468e-8
+    },
+    {
+      "sell": "root",
+      "buy": "sn31_rao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 16556127.349381888,
+      "price_impact_percent": 0.6632359037086777,
+      "default_price_limit": 32761983.487528738
+    },
+    {
+      "sell": "root",
+      "buy": "sn31_rao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 16556127.349381888,
+      "price_impact_percent": 0.6632359037086777,
+      "default_price_limit": 32280189.612712134
+    },
+    {
+      "sell": "root",
+      "buy": "sn31_rao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 296570303.12634444,
+      "price_impact_percent": 11.028909062096679,
+      "default_price_limit": 26281370.04876938
+    },
+    {
+      "sell": "root",
+      "buy": "sn31_rao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 296570303.12634444,
+      "price_impact_percent": 11.028909062096679,
+      "default_price_limit": 25894879.312758062
+    },
+    {
+      "sell": "root",
+      "buy": "sn31_rao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 2615224051.980283,
+      "price_impact_percent": 96.86173113762365,
+      "default_price_limit": 32698.69838117041
+    },
+    {
+      "sell": "root",
+      "buy": "sn31_rao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 2615224051.980283,
+      "price_impact_percent": 96.86173113762365,
+      "default_price_limit": 32217.835169682603
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 1.4992447283646015e-8,
+      "price_impact_percent": 0.050351442359888254,
+      "default_price_limit": 2.984999998895001e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "root",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 1.4992447283646015e-8,
+      "price_impact_percent": 0.050351442359888254,
+      "default_price_limit": 2.939999998911659e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 2.998489366801138e-7,
+      "price_impact_percent": 0.050354439962059155,
+      "default_price_limit": 2.984999977900022e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "root",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 2.998489366801138e-7,
+      "price_impact_percent": 0.050354439962059155,
+      "default_price_limit": 2.939999978233188e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 7.496216454772053e-5,
+      "price_impact_percent": 0.05044726970594672,
+      "default_price_limit": 2.9849944750133915e-8
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "root",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 7.496216454772053e-5,
+      "price_impact_percent": 0.05044726970594672,
+      "default_price_limit": 2.9399945583046468e-8
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn31_rao",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 832655.8068459833,
+      "price_impact_percent": 0.08130317848202771,
+      "default_price_limit": 1657819.5883463952
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn31_rao",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 832655.8068459833,
+      "price_impact_percent": 0.08130317848202771,
+      "default_price_limit": 1632827.3332456958
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn31_rao",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 16555716.201582283,
+      "price_impact_percent": 0.6657027905063108,
+      "default_price_limit": 1648118.5590173986
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn31_rao",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 16555716.201582283,
+      "price_impact_percent": 0.6657027905063108,
+      "default_price_limit": 1623272.5505900006
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn31_rao",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 1634010202.84732,
+      "price_impact_percent": 60.78375513166432,
+      "default_price_limit": 650464.574316758
+    },
+    {
+      "sell": "sn21",
+      "buy": "sn31_rao",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 1634010202.84732,
+      "price_impact_percent": 60.78375513166432,
+      "default_price_limit": 640658.5757089676
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 0.5,
+      "expected_output": 2.998490344907623e-7,
+      "price_impact_percent": 0.05032183641255169,
+      "default_price_limit": 5.969999998889966e-7
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "sn21",
+      "amount": 0.5,
+      "slippage_percent": 2,
+      "expected_output": 2.998490344907623e-7,
+      "price_impact_percent": 0.05032183641255169,
+      "default_price_limit": 5.879999998906701e-7
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 0.5,
+      "expected_output": 5.9969806898152456e-6,
+      "price_impact_percent": 0.05032183641256227,
+      "default_price_limit": 5.969999977799339e-7
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "sn21",
+      "amount": 10,
+      "slippage_percent": 2,
+      "expected_output": 5.9969806898152456e-6,
+      "price_impact_percent": 0.05032183641256227,
+      "default_price_limit": 5.879999978134022e-7
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 0.5,
+      "expected_output": 0.00149924330727913,
+      "price_impact_percent": 0.05044618139131951,
+      "default_price_limit": 5.969994449839882e-7
+    },
+    {
+      "sell": "sn31_rao",
+      "buy": "sn21",
+      "amount": 2500,
+      "slippage_percent": 2,
+      "expected_output": 0.00149924330727913,
+      "price_impact_percent": 0.05044618139131951,
+      "default_price_limit": 5.879994533510638e-7
+    }
+  ],
+  "prices": [
+    { "token": "tao", "reserve_price": 1, "alpha_to_tao_100": 100 },
+    { "token": "root", "reserve_price": 1, "alpha_to_tao_100": 100 },
+    { "token": "sn8", "reserve_price": 0.03, "alpha_to_tao_100": 2.9983783617020254 },
+    { "token": "sn8_weighted", "reserve_price": 0.02, "alpha_to_tao_100": 1.998931240338342 },
+    { "token": "sn21", "reserve_price": 0.05, "alpha_to_tao_100": 4.996233831890962 },
+    { "token": "sn9_api_only", "reserve_price": 0.02, "alpha_to_tao_100": 1.998992904554818 },
+    { "token": "sn7_unpriced", "reserve_price": null },
+    { "token": "sn30_fee", "reserve_price": 0.03, "alpha_to_tao_100": 2.9847835774476916 },
+    { "token": "sn31_rao", "reserve_price": 3e-8, "alpha_to_tao_100": 2.998489240901847e-6 }
+  ],
+  "impact_levels": [
+    { "percent": -0.5, "level": "normal" },
+    { "percent": 0, "level": "normal" },
+    { "percent": 0.99, "level": "normal" },
+    { "percent": 1, "level": "elevated" },
+    { "percent": 4.99, "level": "elevated" },
+    { "percent": 5, "level": "high" },
+    { "percent": 40, "level": "high" }
+  ],
+  "chain": {
+    "about": "What the chain itself answered at this block, and its pallet on two made pools of unequal weights (9001, 9002), which no block holds; no app writes them. output_rao what the trade received, limit_rao the tightest price limit the pallet still fills it at, in rao of TAO per alpha, and between two subnets in alpha bought per alpha sold, times 1e9. A port answers each within a billionth or one rao, and an output within what one rao of the asset sold, or of the TAO it goes through, is worth.",
+    "block": 9784000,
+    "spec_version": 602,
+    "tokens": {
+      "sn1": {
+        "netuid": 1,
+        "tao_in_pool": 19886.798756796,
+        "alpha_in_pool": 4014034.29136468,
+        "w_quote": 0.49999999293926284,
+        "fee_rate_u16": 33,
+        "spot_price": 0.004954317
+      },
+      "sn4": {
+        "netuid": 4,
+        "tao_in_pool": 131386.524793007,
+        "alpha_in_pool": 2753546.036716913,
+        "w_quote": 0.4999999924482975,
+        "fee_rate_u16": 33,
+        "spot_price": 0.047715392
+      },
+      "sn12": {
+        "netuid": 12,
+        "tao_in_pool": 8393.017515871,
+        "alpha_in_pool": 3935475.288670287,
+        "w_quote": 0.499999999375055,
+        "fee_rate_u16": 33,
+        "spot_price": 0.002132656
+      },
+      "sn51": {
+        "netuid": 51,
+        "tao_in_pool": 177080.318306739,
+        "alpha_in_pool": 1760491.918837855,
+        "w_quote": 0.49999998536057666,
+        "fee_rate_u16": 33,
+        "spot_price": 0.100585709
+      },
+      "sn64": {
+        "netuid": 64,
+        "tao_in_pool": 179207.907632684,
+        "alpha_in_pool": 3247065.962770662,
+        "w_quote": 0.499999994178948,
+        "fee_rate_u16": 33,
+        "spot_price": 0.055190721
+      },
+      "sn104": {
+        "netuid": 104,
+        "tao_in_pool": 5821.583131046,
+        "alpha_in_pool": 1485464.430454036,
+        "w_quote": 0.49999999064686224,
+        "fee_rate_u16": 33,
+        "spot_price": 0.003919032
+      },
+      "sn133": {
+        "netuid": 133,
+        "tao_in_pool": 194.6715255,
+        "alpha_in_pool": 56159.707596816,
+        "w_quote": 0.49999993014871874,
+        "fee_rate_u16": 33,
+        "spot_price": 0.003466392
+      },
+      "sn135": {
+        "netuid": 135,
+        "tao_in_pool": 1861.748197232,
+        "alpha_in_pool": 61271.539684,
+        "w_quote": 0.4999999925615955,
+        "fee_rate_u16": 33,
+        "spot_price": 0.030385204
+      },
+      "sn9001": { "netuid": 9001, "tao_in_pool": 5000.0, "alpha_in_pool": 400000.0, "w_quote": 0.4, "fee_rate_u16": 33, "spot_price": 0.01875 },
+      "sn9002": { "netuid": 9002, "tao_in_pool": 90000.0, "alpha_in_pool": 1200000.0, "w_quote": 0.65, "fee_rate_u16": 196, "spot_price": 0.040384615 }
+    },
+    "trades": [
+      { "sell": "tao", "buy": "sn1", "amount_rao": 2000000, "output_rao": 403485021, "limit_rao": 4954319 },
+      { "sell": "tao", "buy": "sn1", "amount_rao": 1234567891, "output_rao": 249049385978, "limit_rao": 4954933 },
+      { "sell": "tao", "buy": "sn1", "amount_rao": 397735975135, "output_rao": 78667696750599, "limit_rao": 5154370 },
+      { "sell": "tao", "buy": "sn1", "amount_rao": 3977359751359, "output_rao": 668724944193710, "limit_rao": 7133020 },
+      { "sell": "tao", "buy": "sn1", "amount_rao": 39773597513592, "output_rao": 2675573500151131, "limit_rao": 44558923 },
+      { "sell": "sn1", "buy": "tao", "amount_rao": 2000000, "output_rao": 9903, "limit_rao": 4954317 },
+      { "sell": "sn1", "buy": "tao", "amount_rao": 1234567891, "output_rao": 6113359, "limit_rao": 4954314 },
+      { "sell": "sn1", "buy": "tao", "amount_rao": 80280685827293, "output_rao": 389744737558, "limit_rao": 4762029 },
+      { "sell": "sn1", "buy": "tao", "amount_rao": 802806858272936, "output_rao": 3313075601337, "limit_rao": 3441075 },
+      { "sell": "sn1", "buy": "tao", "amount_rao": 8028068582729360, "output_rao": 13255639973548, "limit_rao": 550849 },
+      { "sell": "tao", "buy": "sn4", "amount_rao": 2000000, "output_rao": 41894090, "limit_rao": 47715394 },
+      { "sell": "tao", "buy": "sn4", "amount_rao": 1234567891, "output_rao": 25860305979, "limit_rao": 47716289 },
+      { "sell": "tao", "buy": "sn4", "amount_rao": 2627730495860, "output_rao": 53964442867452, "limit_rao": 49642114 },
+      { "sell": "tao", "buy": "sn4", "amount_rao": 26277304958601, "output_rao": 458731735402151, "limit_rao": 68698632 },
+      { "sell": "tao", "buy": "sn4", "amount_rao": 262773049586014, "output_rao": 1835389103472773, "limit_rao": 429150240 },
+      { "sell": "sn4", "buy": "tao", "amount_rao": 2000000, "output_rao": 95382, "limit_rao": 47715392 },
+      { "sell": "sn4", "buy": "tao", "amount_rao": 1234567891, "output_rao": 58878201, "limit_rao": 47715349 },
+      { "sell": "sn4", "buy": "tao", "amount_rao": 55070920734338, "output_rao": 2574934626230, "limit_rao": 45863450 },
+      { "sell": "sn4", "buy": "tao", "amount_rao": 550709207343382, "output_rao": 21888565160183, "limit_rao": 33141251 },
+      { "sell": "sn4", "buy": "tao", "amount_rao": 5507092073433826, "output_rao": 87576310959338, "limit_rao": 5305271 },
+      { "sell": "tao", "buy": "sn12", "amount_rao": 2000000, "output_rao": 937325061, "limit_rao": 2132658 },
+      { "sell": "tao", "buy": "sn12", "amount_rao": 1234567891, "output_rao": 578510769855, "limit_rao": 2133284 },
+      { "sell": "tao", "buy": "sn12", "amount_rao": 167860350317, "output_rao": 77128086607467, "limit_rao": 2218773 },
+      { "sell": "tao", "buy": "sn12", "amount_rao": 1678603503174, "output_rao": 655637287458352, "limit_rao": 3070511 },
+      { "sell": "tao", "buy": "sn12", "amount_rao": 16786035031742, "output_rao": 2623209663267266, "limit_rao": 19181026 },
+      { "sell": "sn12", "buy": "tao", "amount_rao": 2000000, "output_rao": 4263, "limit_rao": 2132656 },
+      { "sell": "sn12", "buy": "tao", "amount_rao": 1234567891, "output_rao": 2631582, "limit_rao": 2132655 },
+      { "sell": "sn12", "buy": "tao", "amount_rao": 78709505773405, "output_rao": 164487727043, "limit_rao": 2049883 },
+      { "sell": "sn12", "buy": "tao", "amount_rao": 787095057734057, "output_rao": 1398249222557, "limit_rao": 1481260 },
+      { "sell": "sn12", "buy": "tao", "amount_rao": 7870950577340574, "output_rao": 5594405528466, "limit_rao": 237121 },
+      { "sell": "tao", "buy": "sn51", "amount_rao": 2000000, "output_rao": 19873528, "limit_rao": 100585712 },
+      { "sell": "tao", "buy": "sn51", "amount_rao": 1234567891, "output_rao": 12267524244, "limit_rao": 100587112 },
+      { "sell": "tao", "buy": "sn51", "amount_rao": 3541606366134, "output_rao": 34502405857399, "limit_rao": 104647306 },
+      { "sell": "tao", "buy": "sn51", "amount_rao": 35416063661347, "output_rao": 293292169968504, "limit_rao": 144819110 },
+      { "sell": "tao", "buy": "sn51", "amount_rao": 354160636613478, "output_rao": 1173464177163055, "limit_rao": 904663633 },
+      { "sell": "sn51", "buy": "tao", "amount_rao": 2000000, "output_rao": 201070, "limit_rao": 100585709 },
+      { "sell": "sn51", "buy": "tao", "amount_rao": 1234567891, "output_rao": 124117269, "limit_rao": 100585568 },
+      { "sell": "sn51", "buy": "tao", "amount_rao": 35209838376757, "output_rao": 3470449170872, "limit_rao": 96681752 },
+      { "sell": "sn51", "buy": "tao", "amount_rao": 352098383767571, "output_rao": 29501002421135, "limit_rao": 69862912 },
+      { "sell": "sn51", "buy": "tao", "amount_rao": 3520983837675710, "output_rao": 118033727483097, "limit_rao": 11183696 },
+      { "sell": "tao", "buy": "sn64", "amount_rao": 2000000, "output_rao": 36219729, "limit_rao": 55190723 },
+      { "sell": "tao", "buy": "sn64", "amount_rao": 1234567891, "output_rao": 22357702672, "limit_rao": 55191482 },
+      { "sell": "tao", "buy": "sn64", "amount_rao": 3584158152653, "output_rao": 63636527045213, "limit_rao": 57419293 },
+      { "sell": "tao", "buy": "sn64", "amount_rao": 35841581526536, "output_rao": 540950539270229, "limit_rao": 79461299 },
+      { "sell": "tao", "buy": "sn64", "amount_rao": 358415815265368, "output_rao": 2164347147106022, "limit_rao": 496383039 },
+      { "sell": "sn64", "buy": "tao", "amount_rao": 2000000, "output_rao": 110325, "limit_rao": 55190720 },
+      { "sell": "sn64", "buy": "tao", "amount_rao": 1234567891, "output_rao": 68102356, "limit_rao": 55190679 },
+      { "sell": "sn64", "buy": "tao", "amount_rao": 64941319255413, "output_rao": 3512145893362, "limit_rao": 53048645 },
+      { "sell": "sn64", "buy": "tao", "amount_rao": 649413192554132, "output_rao": 29855450890892, "limit_rao": 38333323 },
+      { "sell": "sn64", "buy": "tao", "amount_rao": 6494131925541324, "output_rao": 119451879941617, "limit_rao": 6136421 },
+      { "sell": "tao", "buy": "sn104", "amount_rao": 2000000, "output_rao": 510072913, "limit_rao": 3919036 },
+      { "sell": "tao", "buy": "sn104", "amount_rao": 1234567891, "output_rao": 314793189944, "limit_rao": 3920695 },
+      { "sell": "tao", "buy": "sn104", "amount_rao": 116431662620, "output_rao": 29112373189971, "limit_rao": 4077281 },
+      { "sell": "tao", "buy": "sn104", "amount_rao": 1164316626209, "output_rao": 247473498716799, "limit_rao": 5642460 },
+      { "sell": "tao", "buy": "sn104", "amount_rao": 11643166262092, "output_rao": 990143321412840, "limit_rao": 35247614 },
+      { "sell": "sn104", "buy": "tao", "amount_rao": 2000000, "output_rao": 7834, "limit_rao": 3919032 },
+      { "sell": "sn104", "buy": "tao", "amount_rao": 1234567891, "output_rao": 4835871, "limit_rao": 3919025 },
+      { "sell": "sn104", "buy": "tao", "amount_rao": 29709288609080, "output_rao": 114092340247, "limit_rao": 3766926 },
+      { "sell": "sn104", "buy": "tao", "amount_rao": 297092886090807, "output_rao": 969856708952, "limit_rao": 2722007 },
+      { "sell": "sn104", "buy": "tao", "amount_rao": 2970928860908072, "output_rao": 3880403849494, "limit_rao": 435740 },
+      { "sell": "tao", "buy": "sn133", "amount_rao": 2000000, "output_rao": 576672309, "limit_rao": 3466464 },
+      { "sell": "tao", "buy": "sn133", "amount_rao": 1234567891, "output_rao": 353732029239, "limit_rao": 3510476 },
+      { "sell": "tao", "buy": "sn133", "amount_rao": 3893430510, "output_rao": 1100626807731, "limit_rao": 3606364 },
+      { "sell": "tao", "buy": "sn133", "amount_rao": 38934305100, "output_rao": 9356020901672, "limit_rao": 4990767 },
+      { "sell": "tao", "buy": "sn133", "amount_rao": 389343051000, "output_rao": 37433512964992, "limit_rao": 31176580 },
+      { "sell": "sn133", "buy": "tao", "amount_rao": 2000000, "output_rao": 6929, "limit_rao": 3466392 },
+      { "sell": "sn133", "buy": "tao", "amount_rao": 1234567891, "output_rao": 4277247, "limit_rao": 3466240 },
+      { "sell": "sn133", "buy": "tao", "amount_rao": 1123194151936, "output_rao": 3815205373, "limit_rao": 3331853 },
+      { "sell": "sn133", "buy": "tao", "amount_rao": 11231941519363, "output_rao": 32431646590, "limit_rao": 2407620 },
+      { "sell": "sn133", "buy": "tao", "amount_rao": 112319415193632, "output_rao": 129759245958, "limit_rao": 385413 },
+      { "sell": "tao", "buy": "sn135", "amount_rao": 2000000, "output_rao": 65788297, "limit_rao": 30385270 },
+      { "sell": "tao", "buy": "sn135", "amount_rao": 1234567891, "output_rao": 40583203276, "limit_rao": 30425496 },
+      { "sell": "tao", "buy": "sn135", "amount_rao": 37234963944, "output_rao": 1200809596077, "limit_rao": 31612143 },
+      { "sell": "tao", "buy": "sn135", "amount_rao": 372349639446, "output_rao": 10207637485212, "limit_rao": 43747351 },
+      { "sell": "tao", "buy": "sn135", "amount_rao": 3723496394464, "output_rao": 40840833898351, "limit_rao": 273283257 },
+      { "sell": "sn135", "buy": "tao", "amount_rao": 2000000, "output_rao": 60739, "limit_rao": 30385202 },
+      { "sell": "sn135", "buy": "tao", "amount_rao": 1234567891, "output_rao": 37492953, "limit_rao": 30383980 },
+      { "sell": "sn135", "buy": "tao", "amount_rao": 1225430793680, "output_rao": 36486845997, "limit_rao": 29205886 },
+      { "sell": "sn135", "buy": "tao", "amount_rao": 12254307936800, "output_rao": 310161158264, "limit_rao": 21104378 },
+      { "sell": "sn135", "buy": "tao", "amount_rao": 122543079368000, "output_rao": 1240957086467, "limit_rao": 3378401 },
+      { "sell": "sn64", "buy": "sn51", "amount_rao": 1000000000, "output_rao": 548416818, "limit_rao": 548693140 },
+      { "sell": "sn64", "buy": "sn51", "amount_rao": 1234567891, "output_rao": 677057706, "limit_rao": 548693060 },
+      { "sell": "sn64", "buy": "sn51", "amount_rao": 64941319255413, "output_rao": 34237885461642, "limit_rao": 527468011 },
+      { "sell": "sn64", "buy": "sn51", "amount_rao": 649413192554132, "output_rao": 253993195019927, "limit_rao": 391252367 },
+      { "sell": "sn1", "buy": "sn12", "amount_rao": 1000000000, "output_rao": 2321901222, "limit_rao": 2323071069 },
+      { "sell": "sn1", "buy": "sn12", "amount_rao": 1234567891, "output_rao": 2866544201, "limit_rao": 2323070612 },
+      { "sell": "sn1", "buy": "sn12", "amount_rao": 80280685827293, "output_rao": 174641045213545, "limit_rao": 2176407298 },
+      { "sell": "sn1", "buy": "sn12", "amount_rao": 802806858272936, "output_rao": 1113823971886918, "limit_rao": 1387829684 },
+      { "sell": "sn133", "buy": "sn64", "amount_rao": 1000000000, "output_rao": 62774772, "limit_rao": 62806384 },
+      { "sell": "sn133", "buy": "sn64", "amount_rao": 1234567891, "output_rao": 77499384, "limit_rao": 62806122 },
+      { "sell": "sn133", "buy": "sn64", "amount_rao": 1123194151936, "output_rao": 69126187857, "limit_rao": 61574673 },
+      { "sell": "sn133", "buy": "sn64", "amount_rao": 11231941519363, "output_rao": 587522282822, "limit_rao": 52330112 },
+      { "sell": "sn51", "buy": "sn133", "amount_rao": 1000000000, "output_rao": 28987806176, "limit_rao": 29002409326 },
+      { "sell": "sn51", "buy": "sn133", "amount_rao": 1234567891, "output_rao": 35783077530, "limit_rao": 28998892618 },
+      { "sell": "sn51", "buy": "sn133", "amount_rao": 35209838376757, "output_rao": 53176803124759, "limit_rao": 1510322179 },
+      { "sell": "sn51", "buy": "sn133", "amount_rao": 352098383767571, "output_rao": 55791549213670, "limit_rao": 158454868 },
+      { "sell": "tao", "buy": "sn9001", "amount_rao": 2000000, "output_rao": 106612924, "limit_rao": 18750013 },
+      { "sell": "tao", "buy": "sn9001", "amount_rao": 1234567891, "output_rao": 65796934032, "limit_rao": 18757713 },
+      { "sell": "tao", "buy": "sn9001", "amount_rao": 100000000000, "output_rao": 5243397831144, "limit_rao": 19378839 },
+      { "sell": "tao", "buy": "sn9001", "amount_rao": 1000000000000, "output_rao": 45760657060318, "limit_rao": 25404419 },
+      { "sell": "tao", "buy": "sn9001", "amount_rao": 10000000000000, "output_rao": 207657008716808, "limit_rao": 116939259 },
+      { "sell": "sn9001", "buy": "tao", "amount_rao": 2000000, "output_rao": 37481, "limit_rao": 18749999 },
+      { "sell": "sn9001", "buy": "tao", "amount_rao": 1234567891, "output_rao": 23136402, "limit_rao": 18749855 },
+      { "sell": "sn9001", "buy": "tao", "amount_rao": 8000000000000, "output_rao": 146263688883, "limit_rao": 17844794 },
+      { "sell": "sn9001", "buy": "tao", "amount_rao": 80000000000000, "output_rao": 1195892251035, "limit_rao": 11888834 },
+      { "sell": "sn9001", "buy": "tao", "amount_rao": 800000000000000, "output_rao": 4037264808925, "limit_rao": 1203823 },
+      { "sell": "tao", "buy": "sn9002", "amount_rao": 2000000, "output_rao": 49375707, "limit_rao": 40384618 },
+      { "sell": "tao", "buy": "sn9002", "amount_rao": 1234567891, "output_rao": 30478228533, "limit_rao": 40386194 },
+      { "sell": "tao", "buy": "sn9002", "amount_rao": 1800000000000, "output_rao": 43203947853107, "limit_rao": 42728250 },
+      { "sell": "tao", "buy": "sn9002", "amount_rao": 18000000000000, "output_rao": 343884237416440, "limit_rao": 67893691 },
+      { "sell": "tao", "buy": "sn9002", "amount_rao": 180000000000000, "output_rao": 1043429964123679, "limit_rao": 926708231 },
+      { "sell": "sn9002", "buy": "tao", "amount_rao": 2000000, "output_rao": 80527, "limit_rao": 40384615 },
+      { "sell": "sn9002", "buy": "tao", "amount_rao": 1234567891, "output_rao": 49708397, "limit_rao": 40384551 },
+      { "sell": "sn9002", "buy": "tao", "amount_rao": 24000000000000, "output_rao": 951755594526, "limit_rao": 39176361 },
+      { "sell": "sn9002", "buy": "tao", "amount_rao": 240000000000000, "output_rao": 8393820067994, "limit_rao": 30530349 },
+      { "sell": "sn9002", "buy": "tao", "amount_rao": 2400000000000000, "output_rao": 40134773901204, "limit_rao": 7473374 },
+      { "sell": "sn9001", "buy": "sn9002", "amount_rao": 1000000000, "output_rao": 464050313, "limit_rao": 166666226 },
+      { "sell": "sn9001", "buy": "sn9002", "amount_rao": 1234567891, "output_rao": 572901172, "limit_rao": 166666123 },
+      { "sell": "sn9001", "buy": "sn9002", "amount_rao": 8000000000000, "output_rao": 3613376607378, "limit_rao": 163220892 },
+      { "sell": "sn9001", "buy": "sn9002", "amount_rao": 80000000000000, "output_rao": 29059902632719, "limit_rao": 137614678 },
+      { "sell": "sn9002", "buy": "sn9001", "amount_rao": 1000000000, "output_rao": 2147388682, "limit_rao": 2153846153 },
+      { "sell": "sn9002", "buy": "sn9001", "amount_rao": 1234567891, "output_rao": 2651092543, "limit_rao": 2153846153 },
+      { "sell": "sn9002", "buy": "sn9001", "amount_rao": 24000000000000, "output_rao": 43868872239990, "limit_rao": 2153846153 },
+      { "sell": "sn9002", "buy": "sn9001", "amount_rao": 240000000000000, "output_rao": 192618336421380, "limit_rao": 1250000000 }
+    ]
+  }
+}
