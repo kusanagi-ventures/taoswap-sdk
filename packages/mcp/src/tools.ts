@@ -89,7 +89,7 @@ const omitAllBut = (all: string[], include: string | undefined) => {
 
 export const SUBNET_FIELDS = "id,name,symbol,price,price_evolution_h_24,market_cap,emission_percent,volume_24h";
 export const VALIDATOR_FIELDS =
-  "validator_hotkey,validator_coldkey,identity.name,take,apy_7d,apy_30d,apy_7d_alpha,total_stake,dominance,count_delegators";
+  "validator_hotkey,validator_coldkey,identity.name,take,apy_7d,apy_30d,apy_7d_alpha,total_stake,total_stake_root,total_stake_alpha,dominance,count_delegators";
 
 const built = new WeakMap<ApiOperation[], CuratedTool[]>();
 
@@ -249,7 +249,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "List validators",
       operation: "/v2/validators/",
       description:
-        "Validators with at least 1,000 TAO delegated, from GET /v2/validators/, one row per coldkey: identity, take in percent, root yields (apr_*/apy_*) and alpha yields (*_alpha) in percent, stakes in TAO as decimal strings, delegator count. Total stake descending unless sort_by says otherwise; the API sorts, this tool cuts.",
+        "Validators with at least 1,000 TAO delegated, from GET /v2/validators/, one row per coldkey: identity, take in percent, root yields (apr_*/apy_*) and alpha yields (*_alpha) in percent, stakes in TAO as decimal strings, delegator count. A yield earned on a small stake says little: read the root yields beside total_stake_root and the alpha yields beside total_stake_alpha. Total stake descending unless sort_by says otherwise; the API sorts, this tool cuts.",
       input: z.strictObject({
         sort_by: choices(operations, "/v2/validators/", "sort_by").optional().describe("Column the API sorts on, such as apy_30d or take."),
         sort_dir: sortDir,
