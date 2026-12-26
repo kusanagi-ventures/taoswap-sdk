@@ -204,7 +204,7 @@
     "/accounts/": {
       "get": {
         "operationId": "accounts_list",
-        "description": "Every coldkey of the latest daily balance snapshot, ranked by total value: free TAO, plus the reserved balance (proxy and identity deposits), plus root stake, plus alpha valued in TAO, plus root rewards (the coldkey's shares in the root validators' funds, at pool prices). The amounts are integers in rao and the USD values numbers. Rank ascending, page-number pagination.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "description": "Every coldkey of the latest daily balance snapshot, ranked by total value: free TAO, plus the reserved balance (proxy and identity deposits), plus root stake, plus alpha valued in TAO, plus root rewards (the coldkey's shares in the root validators' funds, at pool prices), plus what closing its open shorts and longs would return. The amounts are integers in rao and the USD values numbers. Rank ascending, page-number pagination.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
         "summary": "Accounts ranked by total TAO",
         "parameters": [
           {
@@ -221,7 +221,7 @@
             "schema": {
               "type": "integer"
             },
-            "description": "Inclusive floor on the total (free + reserved + root stake + alpha valued in τ + root rewards), in rao. 400 unless a non-negative integer; blank = absent."
+            "description": "Inclusive floor on the total (free + reserved + root stake + alpha valued in τ + root rewards + open shorts and longs), in rao. 400 unless a non-negative integer; blank = absent."
           },
           {
             "in": "query",
@@ -2731,7 +2731,7 @@
     "/portfolio-balance/": {
       "get": {
         "operationId": "portfolio_balance_list",
-        "description": "One coldkey's balance, one row per UTC day, oldest first: free TAO, root stake and alpha valued in TAO, as integers in rao, with their USD values. Alpha is valued at sale through its pool, and again at the chain's price in the `*_spot_*` fields, null on rows recorded before that measurement. Days before dTAO (2025-02-13) start on the coldkey's first funded day of Finney and hold free TAO and the stake of that era in `staked_tao`, no alpha and no subnet. Days of 2025-07-08 to 2026-01-04 also count the coldkey's user liquidity positions (`liquidity_*`), 0 on every other row. Beside the series come its rank, its value change over 24 hours, 7, 30 and 90 days, and the subnets it held. Dates are inclusive at both ends, the last 365 days by default. `subnets` adds a per-subnet breakdown to each day, `granularity=hourly` serves hourly rows over at most 90 days, and `accounts` sums up to 50 coldkeys into one series.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).\n\n**Stable**: the operation and its fields leave only after 180 days of notice.",
+        "description": "One coldkey's balance, one row per UTC day, oldest first: free TAO, root stake and alpha valued in TAO, as integers in rao, with their USD values. Alpha is valued at sale through its pool, and again at the chain's price in the `*_spot_*` fields, null on rows recorded before that measurement. Days before dTAO (2025-02-13) start on the coldkey's first funded day of Finney and hold free TAO and the stake of that era in `staked_tao`, no alpha and no subnet. Days of 2025-07-08 to 2026-01-04 also count the coldkey's user liquidity positions (`liquidity_*`), 0 on every other row. Since 2026-12-15 a row also counts what closing the coldkey's open shorts and longs would return at its block (`lending_*`). Beside the series come its rank, its value change over 24 hours, 7, 30 and 90 days, and the subnets it held. Dates are inclusive at both ends, the last 365 days by default. `subnets` adds a per-subnet breakdown to each day, `granularity=hourly` serves hourly rows over at most 90 days, and `accounts` sums up to 50 coldkeys into one series.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).\n\n**Stable**: the operation and its fields leave only after 180 days of notice.",
         "summary": "Balance history for one coldkey, or a summed basket of them",
         "parameters": [
           {
@@ -2931,6 +2931,10 @@
                           "total_spot_usd": null,
                           "reserved": 100000000,
                           "reserved_in_usd": "25.70400001",
+                          "lending_in_tao": 0,
+                          "lending_spot_in_tao": 0,
+                          "lending_in_usd": "0.00000000",
+                          "lending_spot_in_usd": "0.00000000",
                           "liquidity_tao": 0,
                           "liquidity_alpha_in_tao": 0,
                           "liquidity_alpha_spot_in_tao": 0,
@@ -2957,6 +2961,10 @@
                           "total_spot_usd": null,
                           "reserved": 100000000,
                           "reserved_in_usd": "25.77500001",
+                          "lending_in_tao": 0,
+                          "lending_spot_in_tao": 0,
+                          "lending_in_usd": "0.00000000",
+                          "lending_spot_in_usd": "0.00000000",
                           "liquidity_tao": 0,
                           "liquidity_alpha_in_tao": 0,
                           "liquidity_alpha_spot_in_tao": 0,
@@ -3535,7 +3543,7 @@
                   "PortfolioRootYield": {
                     "value": {
                       "account": "5GjH6dGXehs4rWCMUk6jn3MBLDQSQeoGNVQ7VPiVUdB5m3S6",
-                      "history_from": "2026-08-04T01:20:00Z",
+                      "history_from": "2026-08-04T01:45:00Z",
                       "as_of": "2026-10-22T11:45:00Z",
                       "results": [
                         {
@@ -6025,7 +6033,7 @@
                     "value": {
                       "error": true,
                       "code": "VALIDATION_ERROR",
-                      "message": "amount must be in [1, 10].",
+                      "message": "amount must be in [1, 10, 100].",
                       "detail": null
                     },
                     "summary": "VALIDATION_ERROR"
@@ -7269,6 +7277,7 @@
                       "deposited_tao": 17855.748314071,
                       "redeemed_tao": 8963.197332609,
                       "performance": 0.9635003916344641,
+                      "flow_gain": 1.000028,
                       "performance_days": 82,
                       "spot_price": 0.40615562026718344,
                       "display_price": 0.9839335041706481,
@@ -7281,7 +7290,7 @@
                       "vs_market_7d": 0.9981739109951288,
                       "vs_market_30d": 0.9989828388302932,
                       "yield_daily": 0.00015710691627979223,
-                      "yield_apy": 0.05901530660346177,
+                      "yield_apy": 0.057344024442124164,
                       "yield_window_days": 30,
                       "holdings_count": 129,
                       "subnets_count": 128,
@@ -7326,6 +7335,7 @@
                           "shares": 20742961208470,
                           "share_price": 3.965934628963609e-10,
                           "performance": 0.9605481780588458,
+                          "flow_gain": 1.000028,
                           "deposited_tao": 17602.639148834,
                           "redeemed_tao": 8906.810824628
                         },
@@ -7336,6 +7346,7 @@
                           "shares": 21047117041214,
                           "share_price": 3.953732475189874e-10,
                           "performance": 0.9575928200733267,
+                          "flow_gain": 1.000028,
                           "deposited_tao": 17905.048346462,
                           "redeemed_tao": 8974.402575782
                         }
@@ -8409,8 +8420,8 @@
     "/v1/beta-baskets/market/": {
       "get": {
         "operationId": "v1_beta_baskets_market_retrieve",
-        "description": "A NAV-weighted index of every fund's share price, chained over the same daily or hourly points a fund's own history serves, so the two curves line up point for point.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
-        "summary": "The funds' market line, the average each fund's share price is read against",
+        "description": "A NAV-weighted index of every fund's share price, what the holders who came or left changed taken out as in a fund's `performance`, chained over the same daily or hourly points its history serves: read `history[].performance` against it, point for point.\n\n**Rate limit**: 300 requests per minute per IP (scope `explore`).",
+        "summary": "The funds' market line, the average each fund's performance is read against",
         "parameters": [
           {
             "in": "query",
@@ -14026,11 +14037,11 @@
         "properties": {
           "rank": {
             "type": "integer",
-            "description": "Position by total value; 1 is the largest."
+            "description": "Position by total value; 1 is the largest, and equal totals go by coldkey."
           },
           "rank_alpha": {
             "type": "integer",
-            "description": "Position by `staked_alpha_in_tao`; 1 is the largest."
+            "description": "Position by `staked_alpha_in_tao`; 1 is the largest, and equal ones go by coldkey."
           },
           "account": {
             "type": "string",
@@ -14067,7 +14078,7 @@
           },
           "total_tao": {
             "type": "integer",
-            "description": "In rao, despite the name. The sum of `free`, `reserved`, `staked_tao`, `staked_alpha_in_tao` and `root_rewards`."
+            "description": "In rao, despite the name. The sum of `free`, `reserved`, `staked_tao`, `staked_alpha_in_tao`, `root_rewards` and `lending_in_tao`."
           },
           "free_in_usd": {
             "type": "number",
@@ -14078,6 +14089,15 @@
             "type": "number",
             "format": "double",
             "description": "In USD. `reserved` at the snapshot's TAO price."
+          },
+          "lending_in_tao": {
+            "type": "integer",
+            "description": "In rao. What closing each open short and buying long of the coldkey (`/v1/lending/positions/`) at the snapshot's block would return: a short's TAO, a long's alpha valued in TAO, 0 for a close the chain refuses. The root stake a short locked stays in `staked_tao`, so such a short adds its gain or its loss alone and the figure can be negative. 0 before the Lending pallet reached Finney (2026-12-15)."
+          },
+          "lending_in_usd": {
+            "type": "number",
+            "format": "double",
+            "description": "In USD. `lending_in_tao` at the snapshot's TAO price."
           },
           "staked_tao_in_usd": {
             "type": "number",
@@ -14097,13 +14117,15 @@
           "total_usd": {
             "type": "number",
             "format": "double",
-            "description": "In USD. The sum of the five USD figures."
+            "description": "In USD. The sum of the six USD figures."
           }
         },
         "required": [
           "account",
           "free",
           "free_in_usd",
+          "lending_in_tao",
+          "lending_in_usd",
           "name",
           "rank",
           "rank_alpha",
@@ -14474,12 +14496,12 @@
           },
           "total_tao": {
             "type": "integer",
-            "description": "In rao. The sum of `free`, `reserved`, `staked_tao`, `staked_alpha_in_tao`, `root_rewards`, `liquidity_tao` and `liquidity_alpha_in_tao`."
+            "description": "In rao. The sum of `free`, `reserved`, `staked_tao`, `staked_alpha_in_tao`, `root_rewards`, `lending_in_tao`, `liquidity_tao` and `liquidity_alpha_in_tao`."
           },
           "total_usd": {
             "type": "number",
             "format": "double",
-            "description": "In USD, as a number, unlike the seven decimal strings it adds up."
+            "description": "In USD, as a number, unlike the eight decimal strings it adds up."
           },
           "staked_alpha_spot_in_tao": {
             "type": "integer",
@@ -14494,13 +14516,31 @@
           "total_spot_tao": {
             "type": "integer",
             "nullable": true,
-            "description": "In rao. `total_tao` with the alpha at spot: `staked_alpha_spot_in_tao` and `liquidity_alpha_spot_in_tao` in place of `staked_alpha_in_tao` and `liquidity_alpha_in_tao`, null where either is."
+            "description": "In rao. `total_tao` with the alpha at spot: `staked_alpha_spot_in_tao`, `lending_spot_in_tao` and `liquidity_alpha_spot_in_tao` in place of `staked_alpha_in_tao`, `lending_in_tao` and `liquidity_alpha_in_tao`, null where one is."
           },
           "total_spot_usd": {
             "type": "number",
             "format": "double",
             "nullable": true,
             "description": "In USD, as a number. `total_usd` with the alpha at spot."
+          },
+          "lending_in_tao": {
+            "type": "integer",
+            "description": "In rao. What closing each open short and buying long of the coldkey (`/v1/lending/positions/`) at the snapshot's block would return: a short's TAO, a long's alpha valued in TAO, 0 for a close the chain refuses. The root stake a short locked stays in `staked_tao`, so such a short adds its gain or its loss alone and the figure can be negative. 0 before the Lending pallet reached Finney (2026-12-15). The alpha of the longs is valued as sold with the alpha staked on their subnet."
+          },
+          "lending_spot_in_tao": {
+            "type": "integer",
+            "nullable": true,
+            "description": "In rao. `lending_in_tao` with the alpha of the longs at the chain's price."
+          },
+          "lending_in_usd": {
+            "type": "string",
+            "description": "In USD, as a decimal string. `lending_in_tao` at the row's TAO price."
+          },
+          "lending_spot_in_usd": {
+            "type": "string",
+            "nullable": true,
+            "description": "In USD, as a decimal string. `lending_spot_in_tao` at the row's TAO price."
           },
           "liquidity_tao": {
             "type": "integer",
@@ -14539,6 +14579,10 @@
         "required": [
           "free",
           "free_in_usd",
+          "lending_in_tao",
+          "lending_in_usd",
+          "lending_spot_in_tao",
+          "lending_spot_in_usd",
           "liquidity_alpha_in_tao",
           "liquidity_alpha_in_usd",
           "liquidity_alpha_spot_in_tao",
@@ -14837,7 +14881,13 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: `share_price` over its value at the fund's first daily snapshot, as the fund's `performance`; 1.0 on that day, null without both prices."
+            "description": "The fund's `performance` as it stood at the snapshot; 1.0 on the one it starts from, null before it and where the fund held under 0.001 TAO."
+          },
+          "flow_gain": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "The fund's `flow_gain` as it stood at the snapshot; 1.0 on the one `performance` starts from, null before it."
           },
           "deposited_tao": {
             "type": "number",
@@ -14853,6 +14903,7 @@
         "required": [
           "date",
           "deposited_tao",
+          "flow_gain",
           "nav_tao",
           "performance",
           "redeemed_tao",
@@ -14996,12 +15047,18 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: `share_price` over its value at the fund's first daily snapshot, 1.0 meaning flat; null without both prices or on that snapshot's day."
+            "description": "A ratio: `share_price` over its value at the fund's first daily snapshot of 0.001 TAO or more, 1.0 meaning flat; null on that snapshot's day and while the fund holds less than that. It starts again at the next snapshot once nearly everyone left, or once a swap of keys took the fund from this hotkey or brought one there: what is there is another fund. What the holders who came or left since changed in what a share holds is taken out, see `flow_gain`."
+          },
+          "flow_gain": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "A ratio: how much the holders who came to the fund or left it since the snapshot `performance` starts from raised what a share of it holds, each pool at its median price of the four hours around it. An exit leaves in the fund the slices too small to sell and what its sales fetch past its due, what stays then fetching more; a purchase takes the last two back, and can be minted fewer shares than it is worth. `performance` leaves it out: the two multiplied are the growth of `share_price`. Null with no snapshot."
           },
           "performance_days": {
             "type": "integer",
             "nullable": true,
-            "description": "The days between the fund's first daily snapshot and today, the span of `performance`; null with it."
+            "description": "The days between the snapshot `performance` starts from and today; null with it."
           },
           "spot_price": {
             "type": "number",
@@ -15025,7 +15082,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it. Since runtime 488 it misses the dividends converted in batches, nearly all of them: `yield_daily` and `yield_apy` count them. Null until priced."
+            "description": "The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it. Since runtime 488 it misses the dividends the chain defers, nearly all of them: `yield_daily` and `yield_apy` count them. Null until priced."
           },
           "pricing_provisional": {
             "type": "boolean",
@@ -15036,19 +15093,19 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: `share_price` over its value 1 day before the hour it was read, where a fund's hourly `history` of that length opens; 1.0 means flat, null without a price now or an hourly point at most 3 hours before then."
+            "description": "A ratio: `share_price` over its value 1 day before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 3 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since."
           },
           "performance_7d": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: `share_price` over its value 7 days before the hour it was read, where a fund's hourly `history` of that length opens; 1.0 means flat, null without a price now or an hourly point at most 7 hours before then."
+            "description": "A ratio: `share_price` over its value 7 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 7 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since."
           },
           "performance_30d": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: `share_price` over its value 30 days before the hour it was read, where a fund's hourly `history` of that length opens; 1.0 means flat, null without a price now or an hourly point at most 30 hours before then."
+            "description": "A ratio: `share_price` over its value 30 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 30 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since."
           },
           "vs_market_7d": {
             "type": "number",
@@ -15066,13 +15123,13 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A fraction, not a percent: the geometric daily rate of a root staker's return over the last `yield_window_days` days; null when not measurable."
+            "description": "A fraction, not a percent: what the fund credited a day to each TAO staked on root, on average over the last `yield_window_days` full UTC days; null when not measurable."
           },
           "yield_apy": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A fraction, not a percent: `yield_daily` compounded over 365 days, never negative. Null with `yield_daily`."
+            "description": "A fraction, not a percent: `yield_daily` times 365, simple since nothing compounds on root, the validator's own root yield. Never negative; null with `yield_daily`."
           },
           "yield_window_days": {
             "type": "integer",
@@ -15172,6 +15229,7 @@
           "bag_index",
           "deposited_tao",
           "display_price",
+          "flow_gain",
           "history",
           "holders_count",
           "holdings",
@@ -15384,7 +15442,7 @@
           "index": {
             "type": "number",
             "format": "double",
-            "description": "Chained NAV-weighted share-price index, 1.0 on the window's first point."
+            "description": "Chained NAV-weighted index of the funds' share prices, what holders who came or left changed taken out as in `performance`; 1.0 on the window's first point."
           },
           "funds": {
             "type": "integer",
@@ -15530,12 +15588,18 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: `share_price` over its value at the fund's first daily snapshot, 1.0 meaning flat; null without both prices or on that snapshot's day."
+            "description": "A ratio: `share_price` over its value at the fund's first daily snapshot of 0.001 TAO or more, 1.0 meaning flat; null on that snapshot's day and while the fund holds less than that. It starts again at the next snapshot once nearly everyone left, or once a swap of keys took the fund from this hotkey or brought one there: what is there is another fund. What the holders who came or left since changed in what a share holds is taken out, see `flow_gain`."
+          },
+          "flow_gain": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "A ratio: how much the holders who came to the fund or left it since the snapshot `performance` starts from raised what a share of it holds, each pool at its median price of the four hours around it. An exit leaves in the fund the slices too small to sell and what its sales fetch past its due, what stays then fetching more; a purchase takes the last two back, and can be minted fewer shares than it is worth. `performance` leaves it out: the two multiplied are the growth of `share_price`. Null with no snapshot."
           },
           "performance_days": {
             "type": "integer",
             "nullable": true,
-            "description": "The days between the fund's first daily snapshot and today, the span of `performance`; null with it."
+            "description": "The days between the snapshot `performance` starts from and today; null with it."
           },
           "spot_price": {
             "type": "number",
@@ -15559,7 +15623,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it. Since runtime 488 it misses the dividends converted in batches, nearly all of them: `yield_daily` and `yield_apy` count them. Null until priced."
+            "description": "The chain's running total return of the fund's root stakers, 1.0 until a dividend compounds it. Since runtime 488 it misses the dividends the chain defers, nearly all of them: `yield_daily` and `yield_apy` count them. Null until priced."
           },
           "pricing_provisional": {
             "type": "boolean",
@@ -15570,19 +15634,19 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: `share_price` over its value 1 day before the hour it was read, where a fund's hourly `history` of that length opens; 1.0 means flat, null without a price now or an hourly point at most 3 hours before then."
+            "description": "A ratio: `share_price` over its value 1 day before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 3 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since."
           },
           "performance_7d": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: `share_price` over its value 7 days before the hour it was read, where a fund's hourly `history` of that length opens; 1.0 means flat, null without a price now or an hourly point at most 7 hours before then."
+            "description": "A ratio: `share_price` over its value 7 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 7 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since."
           },
           "performance_30d": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A ratio: `share_price` over its value 30 days before the hour it was read, where a fund's hourly `history` of that length opens; 1.0 means flat, null without a price now or an hourly point at most 30 hours before then."
+            "description": "A ratio: `share_price` over its value 30 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 30 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since."
           },
           "vs_market_7d": {
             "type": "number",
@@ -15600,13 +15664,13 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A fraction, not a percent: the geometric daily rate of a root staker's return over the last `yield_window_days` days; null when not measurable."
+            "description": "A fraction, not a percent: what the fund credited a day to each TAO staked on root, on average over the last `yield_window_days` full UTC days; null when not measurable."
           },
           "yield_apy": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "A fraction, not a percent: `yield_daily` compounded over 365 days, never negative. Null with `yield_daily`."
+            "description": "A fraction, not a percent: `yield_daily` times 365, simple since nothing compounds on root, the validator's own root yield. Never negative; null with `yield_daily`."
           },
           "yield_window_days": {
             "type": "integer",
@@ -15662,6 +15726,7 @@
           "as_of_block",
           "deposited_tao",
           "display_price",
+          "flow_gain",
           "holders_count",
           "holdings_count",
           "hotkey",
@@ -17219,7 +17284,11 @@
           },
           "received_amount_rao": {
             "type": "integer",
-            "description": "Staking calls whose events carry a received amount."
+            "description": "Staking calls whose events carry a received amount: the TAO of a sale, a swap or a move, the alpha of a buy."
+          },
+          "received_alpha_rao": {
+            "type": "integer",
+            "description": "`move`/`swap`/`transfer_stake` between two subnets: the alpha credited on the destination, TAO on root."
           },
           "unit_price_rao": {
             "type": "integer",
@@ -17377,7 +17446,11 @@
           },
           "received_amount_rao": {
             "type": "integer",
-            "description": "Staking calls whose events carry a received amount."
+            "description": "Staking calls whose events carry a received amount: the TAO of a sale, a swap or a move, the alpha of a buy."
+          },
+          "received_alpha_rao": {
+            "type": "integer",
+            "description": "`move`/`swap`/`transfer_stake` between two subnets: the alpha credited on the destination, TAO on root."
           },
           "unit_price_rao": {
             "type": "integer",
@@ -17597,6 +17670,18 @@
             ],
             "nullable": true,
             "description": "In rao: alpha on `remove_stake*`, `move_stake*`, `swap_stake*`, `transfer_stake*`, `burn_alpha`, `recycle_alpha` and `swap_basket` (TAO from netuid 0), TAO on any other call (what `redeem_basket` paid, null when refused). Past 2^53, a decimal string."
+          },
+          "requested_amount_rao": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "Stake calls: the amount the call named, when `amount_rao`, what it took, differs. A limit the pool filled in part took less, and a sale that left a rest too small to stay staked took that rest too."
           },
           "whole_position": {
             "type": "boolean",
@@ -17867,7 +17952,11 @@
           },
           "received_amount_rao": {
             "type": "integer",
-            "description": "Staking calls whose events carry a received amount."
+            "description": "Staking calls whose events carry a received amount: the TAO of a sale, a swap or a move, the alpha of a buy."
+          },
+          "received_alpha_rao": {
+            "type": "integer",
+            "description": "`move`/`swap`/`transfer_stake` between two subnets: the alpha credited on the destination, TAO on root."
           },
           "unit_price_rao": {
             "type": "integer",
@@ -18014,7 +18103,11 @@
           },
           "received_amount_rao": {
             "type": "integer",
-            "description": "Staking calls whose events carry a received amount."
+            "description": "Staking calls whose events carry a received amount: the TAO of a sale, a swap or a move, the alpha of a buy."
+          },
+          "received_alpha_rao": {
+            "type": "integer",
+            "description": "`move`/`swap`/`transfer_stake` between two subnets: the alpha credited on the destination, TAO on root."
           },
           "unit_price_rao": {
             "type": "integer",
@@ -18179,7 +18272,7 @@
           },
           "amount": {
             "type": "integer",
-            "description": "Testnet τ to send: 1 or 10 with a wallet signature, `open.amount` without; anything else is a 400."
+            "description": "Testnet τ to send: 1, 10 or 100 with a wallet signature, `open.amount` without; anything else is a 400."
           },
           "captcha_token": {
             "type": "string",
@@ -20327,7 +20420,7 @@
           },
           "is_validator": {
             "type": "boolean",
-            "description": "True for a staked hotkey setting weights, a permit holder earning no miner incentive, and any seat on root."
+            "description": "True for any hotkey the chain pays without it mining, a permit holder it does not pay yet, a staked hotkey setting weights, and any seat on root."
           },
           "is_owner": {
             "type": "boolean",
@@ -20351,12 +20444,12 @@
           "dividends": {
             "type": "number",
             "format": "double",
-            "description": "A fraction from 0 to 1: this uid's share of the subnet's dividends at the last epoch."
+            "description": "A fraction from 0 to 1: this uid's share of the subnet's dividends at the last epoch, which the chain floors to 1/65,535: one it reads 0 may be paid all the same, as `emission` tells."
           },
           "incentive": {
             "type": "number",
             "format": "double",
-            "description": "A fraction from 0 to 1: this uid's share of miner incentive in this mechanism at the last epoch."
+            "description": "A fraction from 0 to 1: this uid's share of miner incentive in this mechanism at the last epoch, floored the same way."
           },
           "emission": {
             "type": "number",
@@ -23268,7 +23361,7 @@
           "pnl_source": {
             "type": "string",
             "nullable": true,
-            "description": "`live`: `pnl` was replayed at request time and marked at spot. `snapshot`: the last stored replay, served when the coldkey is too large to replay per request, the box-wide replay budget is spent, or the replay failed. Null when `pnl` is null."
+            "description": "`live`: `pnl` was replayed at request time and marked at spot. `snapshot`: the last stored replay, served when the coldkey is too large to replay per request, the minute's replays are spent (30 for one IP address, 120 in all), or the replay failed. Null when `pnl` is null."
           },
           "apy": {
             "allOf": [
@@ -23447,12 +23540,12 @@
           "rank": {
             "type": "integer",
             "nullable": true,
-            "description": "Position by total value, the `total_tao` of the ranked snapshot's row, among the coldkeys of that snapshot; 1 is the largest."
+            "description": "Position by total value, the `total_tao` of the ranked snapshot's row, among the coldkeys of that snapshot; 1 is the largest, and equal totals go by coldkey."
           },
           "rank_alpha": {
             "type": "integer",
             "nullable": true,
-            "description": "Position by `staked_alpha_in_tao`; 1 is the largest."
+            "description": "Position by `staked_alpha_in_tao`; 1 is the largest, and equal ones go by coldkey."
           },
           "total_accounts": {
             "type": "integer",
@@ -23667,7 +23760,7 @@
           "pnl_source": {
             "type": "string",
             "nullable": true,
-            "description": "`live`: `pnl` was replayed at request time and marked at spot. `snapshot`: the last stored replay, served when the coldkey is too large to replay per request, the box-wide replay budget is spent, or the replay failed. Null when `pnl` is null."
+            "description": "`live`: `pnl` was replayed at request time and marked at spot. `snapshot`: the last stored replay, served when the coldkey is too large to replay per request, the minute's replays are spent (30 for one IP address, 120 in all), or the replay failed. Null when `pnl` is null."
           },
           "apy": {
             "allOf": [
@@ -24410,7 +24503,7 @@
           },
           "dividend_shares": {
             "type": "integer",
-            "description": "Fund shares its root stake earned since `since` and still owed, in raw `BasketShares` units."
+            "description": "Fund shares its root stake earned since `since` and still owed, in raw `BasketShares` units, with any its last claim paid ahead of their minting."
           },
           "dividends_tao": {
             "type": "number",
@@ -24434,7 +24527,7 @@
           },
           "complete": {
             "type": "boolean",
-            "description": "False when stake was held for over a day before the first rate point of the window, or the fund's rate fell (a new fund life)."
+            "description": "False when stake was held for over a day before the first rate point of the window, the fund's rate fell (a new fund life), the chain counts more shares as claimed than this stake ever earned and so owes it none yet, or a coldkey swap merged two stakes, one of which had already claimed or sold."
           },
           "bought_tao": {
             "type": "number",
@@ -24975,18 +25068,14 @@
           },
           "amount_rao": {
             "type": "integer",
-            "maximum": 9223372036854776000,
-            "minimum": -9223372036854776000,
-            "format": "int64",
+            "readOnly": true,
             "description": "In rao. What an `add` paid or a `remove` received, or the TAO value a `move`, `swap` or `transfer` carried; 0 when no TAO moved, as on a burn or an `auto_add`."
           },
           "alpha_amount": {
             "type": "integer",
-            "maximum": 9223372036854776000,
-            "minimum": -9223372036854776000,
-            "format": "int64",
             "nullable": true,
-            "description": "In alpha rao. The alpha an `add`, `remove`, burn or `auto_add` moved; null on a `move`, `swap` or `transfer`, whose event names no alpha amount."
+            "readOnly": true,
+            "description": "In alpha rao. The alpha an `add`, `remove`, burn or `auto_add` moved, a sale's pool fee included; null on a `move`, `swap` or `transfer`, whose event names no alpha amount."
           },
           "dest_amount_rao": {
             "type": "integer",
@@ -24996,6 +25085,8 @@
           }
         },
         "required": [
+          "alpha_amount",
+          "amount_rao",
           "block",
           "coldkey",
           "dest_amount_rao",
@@ -25076,6 +25167,10 @@
             "type": "string",
             "nullable": true,
             "description": "Why it failed, named as the extrinsic's `error_name` is. Null unless `success` is false, or when the error cannot be named."
+          },
+          "received_alpha_rao": {
+            "type": "integer",
+            "description": "`move`/`swap`/`transfer_stake` between two subnets: the alpha credited on the destination, TAO on root."
           },
           "call_args": {
             "type": "array",
@@ -25567,7 +25662,7 @@
           "active_miners": {
             "type": "integer",
             "nullable": true,
-            "description": "Distinct hotkeys other than the owner's earning miner incentive."
+            "description": "Distinct hotkeys other than the owner's that the last epoch paid for mining."
           },
           "holders_count": {
             "type": "integer",
@@ -26082,7 +26177,7 @@
           "active_miners": {
             "type": "integer",
             "nullable": true,
-            "description": "Distinct hotkeys other than the owner's earning miner incentive."
+            "description": "Distinct hotkeys other than the owner's that the last epoch paid for mining."
           },
           "holders_count": {
             "type": "integer",
@@ -26596,7 +26691,7 @@
           "active_miners": {
             "type": "integer",
             "nullable": true,
-            "description": "Uids earning miner incentive, the owner's excluded."
+            "description": "Uids the day's last epoch paid for mining, the owner's excluded."
           },
           "total_miners": {
             "type": "integer",
@@ -26606,7 +26701,7 @@
           "total_validators": {
             "type": "integer",
             "nullable": true,
-            "description": "Uids counted as validators."
+            "description": "Uids whose `is_validator` is true."
           },
           "holders_count": {
             "type": "integer",
@@ -26835,7 +26930,7 @@
           "active_miners": {
             "type": "integer",
             "nullable": true,
-            "description": "Uids earning miner incentive, the owner's excluded."
+            "description": "Uids the day's last epoch paid for mining, the owner's excluded."
           },
           "total_miners": {
             "type": "integer",
@@ -26845,7 +26940,7 @@
           "total_validators": {
             "type": "integer",
             "nullable": true,
-            "description": "Uids counted as validators."
+            "description": "Uids whose `is_validator` is true."
           },
           "holders_count": {
             "type": "integer",
@@ -27287,7 +27382,7 @@
           },
           "is_validator": {
             "type": "boolean",
-            "description": "True for a staked hotkey setting weights, a permit holder earning no miner incentive, and any seat on root."
+            "description": "True for any hotkey the chain pays without it mining, a permit holder it does not pay yet, a staked hotkey setting weights, and any seat on root."
           },
           "is_owner": {
             "type": "boolean",
@@ -27948,7 +28043,7 @@
           "active_miners": {
             "type": "integer",
             "nullable": true,
-            "description": "Distinct hotkeys other than the owner's earning miner incentive."
+            "description": "Distinct hotkeys other than the owner's that the last epoch paid for mining."
           },
           "holders_count": {
             "type": "integer",
@@ -28431,7 +28526,7 @@
           "active_miners": {
             "type": "integer",
             "nullable": true,
-            "description": "Distinct hotkeys other than the owner's earning miner incentive."
+            "description": "Distinct hotkeys other than the owner's that the last epoch paid for mining."
           },
           "holders_count": {
             "type": "integer",
@@ -29215,12 +29310,12 @@
           "alpha": {
             "type": "integer",
             "nullable": true,
-            "description": "In alpha rao. The alpha received on a buy; on a sell, the alpha swapped net of the pool fee, so the seller parted with slightly more."
+            "description": "In alpha rao. The alpha received on a buy, or what the seller parted with on a sell, pool fee included."
           },
           "unit_price_rao": {
             "type": "integer",
             "nullable": true,
-            "description": "In rao per whole alpha: `tao_rao` times 10⁹ over `alpha`, rounded down. On a sell it divides by the net alpha, so it reads about the pool fee high. Null when either is zero or unknown."
+            "description": "In rao per whole alpha: `tao_rao` times 10⁹ over `alpha`, rounded down. It counts the pool fee, so it reads about the fee above the pool's price on a buy and below it on a sell. Null when either is zero or unknown."
           },
           "operation": {
             "allOf": [
@@ -29584,7 +29679,7 @@
           },
           "sell_alpha": {
             "type": "integer",
-            "description": "In alpha rao. The alpha those sells swapped, net of the pool fee."
+            "description": "In alpha rao. The alpha the sellers parted with, pool fee included."
           }
         },
         "required": [
@@ -29723,13 +29818,13 @@
           },
           "alpha": {
             "type": "integer",
-            "description": "In alpha rao. The alpha received on a buy; on a sell, the alpha swapped net of the pool fee, so the seller parted with slightly more."
+            "description": "In alpha rao. The alpha received on a buy, or what the seller parted with on a sell, pool fee included."
           },
           "price": {
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "In TAO per alpha. `tao_rao` over `alpha`, rounded to 8 decimals; it reads about the pool fee high on a sell. Null when either is 0."
+            "description": "In TAO per alpha. `tao_rao` over `alpha`, rounded to 8 decimals, the pool fee counted on both sides. Null when either is 0."
           },
           "hotkey": {
             "type": "string",
@@ -29899,7 +29994,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "Percent: the hotkey's root yield over the last 7 full UTC days, its root dividends over its mean root stake as a simple annual rate. Root payouts arrive as basket shares and do not compound on root."
+            "description": "Percent: the hotkey's root yield over the last 7 full UTC days, what its basket credited each TAO staked on root, as a simple annual rate: the shares a dividend mints, at their price when minted. Root payouts do not compound on root."
           },
           "apy_7d": {
             "type": "number",
@@ -30066,7 +30161,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "τ the delegators received on `daily_earning_date`."
+            "description": "τ the delegators received on `daily_earning_date`: alpha dividends at the day's closing price, root stakers at what the basket credited."
           },
           "validator_daily_earning": {
             "type": "number",
@@ -30596,7 +30691,7 @@
             "type": "number",
             "format": "double",
             "nullable": true,
-            "description": "Percent: the hotkey's root yield over the last 7 full UTC days, its root dividends over its mean root stake as a simple annual rate. Root payouts arrive as basket shares and do not compound on root."
+            "description": "Percent: the hotkey's root yield over the last 7 full UTC days, what its basket credited each TAO staked on root, as a simple annual rate: the shares a dividend mints, at their price when minted. Root payouts do not compound on root."
           },
           "apy_7d": {
             "type": "number",
@@ -30822,7 +30917,7 @@
                 "$ref": "#/components/schemas/WealthBucketCount"
               }
             ],
-            "description": "Counted on total value: free and reserved TAO, root stake with its root rewards, and alpha valued in TAO."
+            "description": "Counted on total value: free and reserved TAO, root stake with its root rewards, alpha valued in TAO, and open shorts and longs."
           },
           "staked_alpha_in_tao": {
             "allOf": [
@@ -30936,7 +31031,7 @@
           },
           "is_validator": {
             "type": "boolean",
-            "description": "True for a staked hotkey setting weights, a permit holder earning no miner incentive, and any seat on root."
+            "description": "True for any hotkey the chain pays without it mining, a permit holder it does not pay yet, a staked hotkey setting weights, and any seat on root."
           },
           "last_update": {
             "type": "integer",
