@@ -382,8 +382,12 @@ export const explainMetric: ComputedTool = {
         : (use?.field.description ?? ""));
     const source = entry?.source ?? (use && !several ? `\`GET ${API}${use.operation}\`, response field \`${use.field.path}\`.` : undefined);
     const head = [`${name}: ${definition}`, ...(entry ? [`Formula: ${entry.formula}`] : [])];
-    /** All that follows the notes, with `others` under the figure and the rest of its fields and homonyms named as left out. */
-    const after = (others: Use[]) => {
+    /**
+     * All that follows the notes, with `others` under the figure and the rest of its fields and homonyms named as left out; the fields
+     * give up `over` characters of their descriptions.
+     */
+    const after = (others: Use[], over = 0) => {
+      const brief = (text: string) => ellipsis(text, Math.max(40, text.length - Math.ceil(over / valued.length)));
       const leftOut = [...all.slice(described.length), ...homonyms.slice(others.length)].map(
         ({ operation, field }) => `${bare(field.path)}${from(operation, " in ")}`,
       );
@@ -391,7 +395,7 @@ export const explainMetric: ComputedTool = {
         ...(source ? [`Source: ${source}`] : []),
         ...(url ? [`Subnet ${netuid}, GET ${url}:`, ...(untrusted ? [UNTRUSTED] : [])] : []),
         ...valued.map(({ field: { name: of, operation, description }, shown }) =>
-          url ? `- ${of}: ${shown} (${description})` : `- ${of}${from(operation, ", in ")}: ${description}`,
+          url ? `- ${of}: ${shown} (${brief(description)})` : `- ${of}${from(operation, ", in ")}: ${brief(description)}`,
         ),
         ...(others.length ? ["The API also gives that name to:"] : []),
         ...others.map(({ operation, field }) => `- ${bare(field.path)}, in ${operation}: ${field.description}`),
@@ -403,7 +407,8 @@ export const explainMetric: ComputedTool = {
       return { others, leftOut, lines, room: context.maxChars - [...head, ...lines].join("\n").length - 1 };
     };
     const whole = after(homonyms.slice(0, rowsWithin(context.maxChars, SHOWN.homonyms)));
-    const { others, leftOut, lines, room: left } = whole.room >= 0 ? whole : after([]);
+    const alone = whole.room >= 0 ? whole : after([]);
+    const { others, leftOut, lines, room: left } = alone.room >= 0 ? alone : after([], -alone.room);
     // The notes, the longest part and the least needed, take the room that the rest leaves.
     const notes = entry?.notes && left > 0 ? ellipsis(entry.notes, left) : undefined;
     return {
