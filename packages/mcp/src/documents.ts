@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ellipsis, isObject, type JsonObject } from "./json.ts";
 import type { ShapeOptions } from "./shape.ts";
 import { addressProblem } from "./ss58.ts";
-import { SUBNET_FIELDS, VALIDATOR_FIELDS } from "./tools.ts";
+import { BALANCE_SPARE, SUBNET_FIELDS, VALIDATOR_FIELDS, VALIDATOR_SPARE } from "./tools.ts";
 
 /** The pages that search results and fetched documents point to, which ChatGPT cites. */
 export const SITE = "https://taoswap.org";
@@ -264,6 +264,7 @@ export function documentSource(id: string): DocumentSource | undefined {
       return {
         path: `/v2/validators/${key}/`,
         query: { omit: "history,delegators" },
+        shape: { spare: VALIDATOR_SPARE },
         title: (item) => {
           const identity = isObject(item) && isObject(item.identity) ? item.identity : {};
           return `Validator ${label(str(identity, "name")) ?? short(key)}`;
@@ -276,7 +277,7 @@ export function documentSource(id: string): DocumentSource | undefined {
       return {
         path: "/portfolio-balance/",
         query: { account: key, days: 7, subnets: "all" },
-        shape: { listKey: "results", keepLast: true },
+        shape: { listKey: "results", spare: BALANCE_SPARE, keepLast: true },
         title: () => `Account ${key}`,
         url: () => `${SITE}/portfolio/${key}`,
       };

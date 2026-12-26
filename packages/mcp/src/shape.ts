@@ -9,6 +9,8 @@ export interface ShapeOptions {
   sortBy?: string | undefined;
   sortDir?: "asc" | "desc" | undefined;
   listKey?: string | undefined;
+  /** What an answer too long gives up first, by block: all but these comma-separated fields of its rows, or, with null, the block. */
+  spare?: Record<string, string | null> | undefined;
   /** Cuts keep the newest rows of a series served oldest first. */
   keepLast?: boolean | undefined;
   /** How to ask for a smaller answer, quoted when the size cap cuts it. */
@@ -203,17 +205,44 @@ export function capChainText(data: unknown): { data: unknown; found: boolean } {
   return { data: walk(data, false), found };
 }
 
-/** Keeps a tool answer under `maxChars` by cutting its list further, or its text as a last resort; the notes name `stated` as the cap. */
+/** The answer without what `spare` gives up, each block with its note. */
+function lighten({ data, notes }: Shaped, spare: Record<string, string | null>, stated: number): Shaped {
+  if (!isObject(data)) return { data, notes };
+  const out = { ...data };
+  const said = [...notes];
+  for (const [name, kept] of Object.entries(spare)) {
+    const rows = out[name];
+    if (rows === undefined) continue;
+    const fields = parseFields(kept ?? undefined);
+    if (!fields) {
+      delete out[name];
+      said.push(`\`${name}\` left out to stay under ${stated} characters, the URL above returns it`);
+    } else if (Array.isArray(rows)) {
+      const paths = fields.map((field) => field.split("."));
+      out[name] = rows.map((row) => pick(row, paths));
+      said.push(`\`${name}\` rows keep only ${fields.join(", ")} to stay under ${stated} characters`);
+    }
+  }
+  return { data: out, notes: said };
+}
+
+/**
+ * Keeps a tool answer under `maxChars` by leaving out what it can spare, then cutting its list further, or its text as a last resort;
+ * the notes name `stated` as the cap.
+ */
 export function fit(
-  shaped: Shaped,
+  whole: Shaped,
   maxChars: number,
-  options: Pick<ShapeOptions, "listKey" | "keepLast" | "narrow"> = {},
+  options: Pick<ShapeOptions, "listKey" | "keepLast" | "narrow" | "spare"> = {},
   stated = maxChars,
 ): { text: string; notes: string[] } {
-  let text = JSON.stringify(shaped.data);
+  let text = JSON.stringify(whole.data);
   const advice = options.narrow ? `: ${options.narrow}` : "";
-  if (text.length <= maxChars) return { text, notes: shaped.notes };
+  if (text.length <= maxChars) return { text, notes: whole.notes };
+  const shaped = lighten(whole, options.spare ?? {}, stated);
+  text = JSON.stringify(shaped.data);
   const notes = [...shaped.notes];
+  if (text.length <= maxChars) return { text, notes };
   const list = findList(shaped.data, options.listKey);
   if (list && list.items.length > 1) {
     let keep = list.items.length;
