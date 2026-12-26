@@ -1,0 +1,132 @@
+{
+  "description": "A BIP39 mnemonic and a derivation path to an sr25519 account and its SS58 address under prefix 42, as polkadot.js and taoswap.org derive it. The mini secret is the first 32 bytes of PBKDF2-HMAC-SHA512 over the mnemonic's entropy, salt \"mnemonic\", 2048 rounds, with no password; //x is a hard junction, a number written as a little-endian u64. A wallet's first account is the root (empty path), the next ones //0, //1 and so on. public_key is the 32-byte account id the address encodes. kind invalid: a string that is not a Bittensor address, refused as given (callers trim).",
+  "vectors": [
+    {
+      "kind": "derivation",
+      "mnemonic": "bottom drive obey lake curtain smoke basket hold race lonely fit walk",
+      "path": "",
+      "public_key": "46ebddef8cd9bb167dc30878d7113b7e168e6f0646beffd77d69d39bad76b47a",
+      "address": "5DfhGyQdFobKM8NsWvEeAKk5EQQgYe9AydgJ7rMB6E1EqRzV"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "bottom drive obey lake curtain smoke basket hold race lonely fit walk",
+      "path": "//0",
+      "public_key": "2afba9278e30ccf6a6ceb3a8b6e336b70068f045c666f2e7f4f9cc5f47db8972",
+      "address": "5D34dL5prEUaGNQtPPZ3yN5Y6BnkfXunKXXz6fo7ZJbLwRRH"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "bottom drive obey lake curtain smoke basket hold race lonely fit walk",
+      "path": "//1",
+      "public_key": "b606fc73f57f03cdb4c932d475ab426043e429cecc2ffff0d2672b0df8398c48",
+      "address": "5GBNeWRhZc2jXu7D55rBimKYDk8PGk8itRYFTPfC8RJLKG5o"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "bottom drive obey lake curtain smoke basket hold race lonely fit walk",
+      "path": "//2",
+      "public_key": "46f136b564e1fad55031404dd84e5cd3fa76bfe7cc7599b39d38fd06663bbc0a",
+      "address": "5Dfis6XL8J2P6JHUnUtArnFWndn62SydeP8ee8sG2ky9nfm9"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "bottom drive obey lake curtain smoke basket hold race lonely fit walk",
+      "path": "//Alice",
+      "public_key": "d43593c715fdd31c61141abd04a99fd6822c8558854ccde39a5684e7a56da27d",
+      "address": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "bottom drive obey lake curtain smoke basket hold race lonely fit walk",
+      "path": "//Bob",
+      "public_key": "8eaf04151687736326c9fea17e25fc5287613693c912909cb226aa4794f26a48",
+      "address": "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "bottom drive obey lake curtain smoke basket hold race lonely fit walk",
+      "path": "//Alice//stash",
+      "public_key": "be5ddb1579b72e84524fc29e78609e3caf42e85aa118ebfe0b0ad404b5bdd25f",
+      "address": "5GNJqTPyNqANBkUVMN1LPPrxXnFouWXoe2wNSmmEoLctxiZY"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "legal winner thank year wave sausage worth useful legal winner thank yellow",
+      "path": "",
+      "public_key": "625e25364c7b68e0a83065ccb40afed43f8fe933e669b24f3d69a57eddb3b715",
+      "address": "5EHgWw2Af1pnoc7f1A8bfmM97W3DAYW8xr82RfhLL9oAabAe"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "legal winner thank year wave sausage worth useful legal winner thank yellow",
+      "path": "//0",
+      "public_key": "2621d61eb7dc578366e21f197a343b49dfeb4c0aade440c014f67ead72ce642c",
+      "address": "5CvhjCE39q2sssVMBbem4JQSNVyrEgPWbdjL5HADtaJbgm6C"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "legal winner thank year wave sausage worth useful legal winner thank yellow",
+      "path": "//1",
+      "public_key": "bc6bf9cdfc96de1f25b76dbe2fb2a53d8ad87dca35dc52dede8e1f0e69be6b45",
+      "address": "5GKkwBapBLPB69G7BHVysv17YkiXHSBYeNdU584kYrUeZ4BQ"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal will",
+      "path": "",
+      "public_key": "9059bc7e36eba13df67764b06f1731c76feddb68f8af017a31bef7fcb957ba64",
+      "address": "5FKyQiqysSCdhWsA4owTDz8SXLVjfiTxFsbJY4mG3ya7URRu"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal will",
+      "path": "//0",
+      "public_key": "bc2a09cc5e2e23ad826127aada439dc33aa585c3cae4b824548a5fedc7d4d376",
+      "address": "5GKRM77Sj5vCuF5EAwESy9a6bPyFPtgQYy1TXp532eVLLauA"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+      "path": "",
+      "public_key": "66933bd1f37070ef87bd1198af3dacceb095237f803f3d32b173e6b425ed7972",
+      "address": "5EPCUjPxiHAcNooYipQFWr9NmmXJKpNG5RhcntXwbtUySrgH"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+      "path": "//0",
+      "public_key": "5244eb2b8a9f975c603485c5a76eeec41fdad88aa6ef204b7c56691940ad1671",
+      "address": "5DvaFrBesD6jTWd3GEefcM72BSXaFRHqQuZtwBSZii1VMnuP"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+      "path": "//1",
+      "public_key": "367af3b0d5bae948f910bf5365da6cb7639b0e4b6c3b0131f7d36637556a833f",
+      "address": "5DJ8y4CAHnmjt4rdoZpR1wgXnQDnKDksskx7JTphZhMxthiG"
+    },
+    {
+      "kind": "derivation",
+      "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      "path": "",
+      "public_key": "66933bd1f37070ef87bd1198af3dacceb095237f803f3d32b173e6b425ed7972",
+      "address": "5EPCUjPxiHAcNooYipQFWr9NmmXJKpNG5RhcntXwbtUySrgH",
+      "note": "the account of the 24-word all-zero phrase: PBKDF2 keys HMAC with the entropy, and HMAC zero-pads a short key"
+    },
+    { "kind": "invalid", "input": "", "note": "empty" },
+    { "kind": "invalid", "input": "not-an-address", "note": "not base58" },
+    { "kind": "invalid", "input": "5F6tnxzAAxbhaWRmeUmB63JEM3VXBNSmqb3AwYJVDStQjw8", "note": "one character short" },
+    { "kind": "invalid", "input": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQZ", "note": "last character changed, so the checksum fails" },
+    { "kind": "invalid", "input": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKut0Y", "note": "0 is not a base58 character" },
+    { "kind": "invalid", "input": " 5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY", "note": "a leading space" },
+    { "kind": "invalid", "input": "15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5", "note": "the same account under Polkadot's prefix 0" },
+    { "kind": "invalid", "input": "HNZata7iMYWmk5RvZRTiAsSDhV8366zq2YGb3tLH5Upf74F", "note": "the same account under Kusama's prefix 2" },
+    { "kind": "invalid", "input": "0xd43593c715fdd31c61141abd04a99fd6822c8558854ccde39a5684e7a56da27d", "note": "the account id as hex" },
+    { "kind": "invalid", "input": "0x742d35Cc6634C0532925a3b844Bc454e4438f44e", "note": "an Ethereum address" },
+    { "kind": "invalid", "input": "Zp1XphUfhuKaERnGaVwUbbDJ9MRnjgfzHnBm7ECUD84vDSQSt", "note": "prefix 42 written on two bytes, which a decoder may read as the account one byte off" },
+    { "kind": "invalid", "input": "8S9eZH1Pcaw7BBFVtV9BbYfxaDYX2WQ7g3MHvxgozmEkj7ru", "note": "prefix 42 on two bytes over 31, as long as an address: a decoder may take the second byte for the account's first" },
+    { "kind": "invalid", "input": "Ks1TRTfTB2v19pD9G5yJ7QCuf8PT8EDE6ZPrHGo9DGneUGEXH", "note": "one byte more than an account, under a valid checksum" },
+    { "kind": "invalid", "input": "5CT5jwBEAhveEjgiSCQbkaKcKcUyF3VJ8qNXM9rXsuQyn3Kd?amount=9", "note": "an address and a query" }
+  ]
+}

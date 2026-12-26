@@ -7,7 +7,8 @@ const hotkey = "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3";
 const recipient = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY";
 const mcp = { utm: { source: "taoswap-mcp", medium: "mcp" } };
 
-const rules = JSON.parse(readFileSync(new URL("../../../test/rules.json", import.meta.url), "utf8"));
+const shared = (name: string) => JSON.parse(readFileSync(new URL(`../../../test/${name}.json`, import.meta.url), "utf8"));
+const rules = shared("rules");
 
 /** What `build` returns, or null when it refuses. */
 const orNull = (build: () => string) => {
@@ -22,7 +23,7 @@ const orNull = (build: () => string) => {
 describe("the rules every package shares", () => {
   it("write each link, and refuse the same ones", () => {
     const builders = { trade: tradeLink, limit: limitOrderLink, transfer: transferLink };
-    for (const { open, with: params, url } of rules.links)
+    for (const { open, with: params, url } of shared("action_link_vectors").links)
       assert.equal(
         orNull(() => builders[open as "trade"](params)),
         url,

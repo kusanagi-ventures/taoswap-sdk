@@ -101,6 +101,23 @@ describe("the rules every package shares", () => {
   });
 });
 
+describe("the accounts every Taoswap product derives", () => {
+  const { vectors } = JSON.parse(readFileSync(new URL("./fixtures/ss58_derivation_vectors.json", import.meta.url), "utf8"));
+
+  it("write each account as the same address, a wallet's first one from its phrase", () => {
+    const derived = vectors.filter((vector: { kind: string }) => vector.kind === "derivation");
+    assert.ok(derived.some((vector: { path: string }) => vector.path === ""));
+    for (const { mnemonic, path, public_key, address } of derived) {
+      assert.equal(encodeAddress(fromHex(`0x${public_key}`)), address);
+      if (path === "") assert.equal(keypairFromPhrase(mnemonic).address, address);
+    }
+  });
+
+  it("refuse what is no Bittensor address", () => {
+    for (const { kind, input, note } of vectors) if (kind === "invalid") assert.throws(() => decodeAddress(input), Error, note);
+  });
+});
+
 describe("keys", () => {
   it("derive from a phrase the account every Bittensor wallet derives, so the phrase restores it anywhere", () => {
     assert.equal(keypairFromPhrase(DEV_PHRASE).address, DEV_ADDRESS);
