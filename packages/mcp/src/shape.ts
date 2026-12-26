@@ -9,7 +9,10 @@ export interface ShapeOptions {
   sortBy?: string | undefined;
   sortDir?: "asc" | "desc" | undefined;
   listKey?: string | undefined;
-  /** What an answer too long gives up first, by block: all but these comma-separated fields of its rows, or, with null, the block. */
+  /**
+   * What an answer too long gives up first, one block after the other until it fits: all but these comma-separated fields of its rows,
+   * or, with null, the block.
+   */
   spare?: Record<string, string | null> | undefined;
   /** Cuts keep the newest rows of a series served oldest first. */
   keepLast?: boolean | undefined;
@@ -205,14 +208,15 @@ export function capChainText(data: unknown): { data: unknown; found: boolean } {
   return { data: walk(data, false), found };
 }
 
-/** The answer without what `spare` gives up, each block with its note. */
-function lighten({ data, notes }: Shaped, spare: Record<string, string | null>, stated: number): Shaped {
+/** The answer without what `spare` gives up, each block with its note, as far as `maxChars` takes. */
+function lighten({ data, notes }: Shaped, spare: Record<string, string | null>, maxChars: number, stated: number): Shaped {
   if (!isObject(data)) return { data, notes };
   const out = { ...data };
   const said = [...notes];
   for (const [name, kept] of Object.entries(spare)) {
     const rows = out[name];
     if (rows === undefined) continue;
+    if (JSON.stringify(out).length <= maxChars) break;
     const fields = parseFields(kept ?? undefined);
     if (!fields) {
       delete out[name];
@@ -256,7 +260,7 @@ export function fit(
   let text = JSON.stringify(whole.data);
   const advice = options.narrow ? `: ${options.narrow}` : "";
   if (text.length <= maxChars) return { text, notes: whole.notes };
-  const shaped = lighten(whole, options.spare ?? {}, stated);
+  const shaped = lighten(whole, options.spare ?? {}, maxChars, stated);
   let { data } = shaped;
   text = JSON.stringify(data);
   const notes = [...shaped.notes];
