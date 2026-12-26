@@ -36,7 +36,7 @@ const subnets = list.results.filter((subnet) => subnet.id !== 0); // id is the n
 
 ## What it calls
 
-- `GET https://api.taoswap.org/v2/subnets/`: every subnet in one answer (about 160 KB compressed).
+- `GET https://api.taoswap.org/v2/subnets/`: every subnet in one answer (under 200 KB compressed).
 - `GET https://api.taoswap.org/network-stats/`: `total_staked_tao` and `subnets_market_cap_tao`.
 - `GET https://api.taoswap.org/price-history/?limit=1`: the day's TAO price in USD.
 
