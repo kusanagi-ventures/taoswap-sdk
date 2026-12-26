@@ -225,6 +225,10 @@ class _BalanceDailyPointRequired(TypedDict):
     staked_alpha_spot_in_usd: str | None
     total_spot_tao: int | None
     total_spot_usd: float | None
+    lending_in_tao: int
+    lending_spot_in_tao: int | None
+    lending_in_usd: str
+    lending_spot_in_usd: str | None
     liquidity_tao: int
     liquidity_alpha_in_tao: int
     liquidity_alpha_spot_in_tao: int | None
@@ -914,7 +918,7 @@ SearchValidatorHitTypeEnum: TypeAlias = Literal["validator"]
 SideEnum: TypeAlias = Literal["buy", "sell"]
 
 
-class _StakeTransferRequired(TypedDict):
+class StakeTransfer(TypedDict):
     block: int
     timestamp: str
     operation: StakeTransferOperationEnum
@@ -923,12 +927,9 @@ class _StakeTransferRequired(TypedDict):
     dest_hotkey: str | None
     subnet_id: int | None
     dest_subnet_id: int | None
-    dest_amount_rao: int | None
-
-
-class StakeTransfer(_StakeTransferRequired, total=False):
     amount_rao: int
     alpha_amount: int | None
+    dest_amount_rao: int | None
 
 
 StakeTransferOperationEnum: TypeAlias = Literal[
