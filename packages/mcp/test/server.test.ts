@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { indexOperations, matchOperation } from "../src/catalog.ts";
+import { indexOperations, matchOperation, responseFields } from "../src/catalog.ts";
 import { DOCUMENT_OPERATIONS } from "../src/documents.ts";
 import { CLIENT_OPTIONS, computedTools, createServer, defaultClient, ICONS, MIN_MAX_CHARS, VERSION } from "../src/server.ts";
 import { curatedTools } from "../src/tools.ts";
@@ -157,6 +157,27 @@ describe("MCP server", () => {
       "volume_24h",
     ]);
     assert.ok("dereg_context" in parsed, "the envelope around the list is kept");
+    await session.close();
+  });
+
+  it("keeps by default only fields that the schema gives the rows", () => {
+    for (const tool of curated) {
+      const { listKey, defaultFields = "" } = tool.call(minimalArgs[tool.name] ?? {}).shape ?? {};
+      const operation = operations.find(({ path }) => path === tool.operation);
+      assert.ok(operation, tool.name);
+      const served = new Set(responseFields(schema, operation).map(({ path }) => path));
+      const kept = Object.entries(listKey ? { [listKey]: defaultFields } : {});
+      for (const [list, fields] of kept)
+        for (const field of fields.split(",").filter(Boolean))
+          assert.ok(served.has(`${list}[].${field}`), `${tool.name}: ${list}[].${field}`);
+    }
+  });
+
+  it("shows a validator's yields beside the stake each is earned on", async () => {
+    const session = await mockServer(() => json(example("/v2/validators/")));
+    const body = textOf(await session.call("list_validators", { sort_by: "apy_7d_alpha" }));
+    const [row] = JSON.parse(body.split("\n\n")[1] ?? "{}").results;
+    for (const field of ["apy_7d", "total_stake_root", "apy_7d_alpha", "total_stake_alpha"]) assert.ok(field in row, field);
     await session.close();
   });
 
