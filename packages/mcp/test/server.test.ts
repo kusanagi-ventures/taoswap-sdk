@@ -283,7 +283,10 @@ describe("MCP server", () => {
           head,
           /`monitoring` rows keep only .*, and leave out subnet_name, hotkey, uid, .*parents, .* to stay under \d+ characters\./,
         );
-        assert.match(head, /`stakes` rows keep only subnet_id, stake, and leave out subnet_name, percent, percent_spot to stay under/);
+        if (counts[0] === 129)
+          assert.deepEqual(data.stakes, repeated(stakes, 129), `${tool}: whole, since the shorter monitoring is enough`);
+        else if (counts[0] === 240)
+          assert.match(head, /`stakes` rows keep only subnet_id, stake, and leave out subnet_name, percent, percent_spot to stay under/);
       }
     }
     const asked = await read("get_validator", { hotkey, fields: "subnet_id,uid,childkey_take" });
@@ -346,7 +349,10 @@ describe("MCP server", () => {
       dissolved_at: "2026-11-23T08:47:24+00:00",
       pnl: { realized },
     }));
-    const session = await mockServer(() => json({ ...answer, subnets, previous_occupants }));
+    let [held, left] = [140, 70];
+    const session = await mockServer(() =>
+      json({ ...answer, subnets: subnets.slice(0, held), previous_occupants: previous_occupants.slice(0, left) }),
+    );
     const read = async (args: Record<string, unknown>) => {
       const text = textOf(await session.call("get_portfolio_pnl", { coldkey, include_subnets: true, ...args }));
       assert.ok(text.length <= 40_000, `${text.length} characters`);
@@ -359,6 +365,10 @@ describe("MCP server", () => {
     assert.match(head, /`previous_occupants` rows keep only .*, and leave out registered_block, /);
     const asked = await read({ fields: "netuid,rolling_24h" });
     assert.deepEqual(asked.data.subnets[3], { netuid: 3, rolling_24h });
+    [held, left] = [40, 10];
+    const fewer = await read({});
+    assert.match(fewer.head, /`subnets` rows keep only/);
+    assert.deepEqual(fewer.data.previous_occupants, previous_occupants.slice(0, 10), "whole, since the shorter subnets are enough");
     await session.close();
   });
 
