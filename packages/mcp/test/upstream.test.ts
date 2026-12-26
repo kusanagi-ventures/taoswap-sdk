@@ -96,7 +96,9 @@ describe("upstream", () => {
       `/extrinsics/${hash}/`,
       "/v2/extrinsics/9806800-18/",
       "/blocks/9806800/events/?extrinsic_idx=18",
-      "/v1/lending/events/?position=7",
+      "/events/9806800-42/",
+      "/metagraph/64/weights/?top=5&uid=12",
+      "/v1/lending/events/?position=9750812-31",
     ]) {
       const before = api.calls.length;
       api.hold();
@@ -107,7 +109,7 @@ describe("upstream", () => {
       await api.get(path);
       assert.equal(api.calls.length, before + 3, path);
     }
-    for (const path of ["/blocks/9806800/", "/search/?q=Chutes", "/v2/subnets/64/"]) {
+    for (const path of ["/blocks/9806800/", "/events/?netuid=64", "/metagraph/64/weights/", "/search/?q=Chutes", "/v2/subnets/64/"]) {
       const before = api.calls.length;
       await api.get(path);
       await api.get(path);
