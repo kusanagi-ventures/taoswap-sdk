@@ -17,7 +17,9 @@ RECIPIENT = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
 MCP: taoswap.Utm = {"source": "taoswap-mcp", "medium": "mcp"}
 
 
-RULES = json.loads((Path(__file__).parents[2] / "test" / "rules.json").read_text(encoding="utf-8"))
+SHARED = Path(__file__).parents[2] / "test"
+RULES = json.loads((SHARED / "rules.json").read_text(encoding="utf-8"))
+LINKS = json.loads((SHARED / "action_link_vectors.json").read_text(encoding="utf-8"))["links"]
 
 
 def or_none(build: Any, **params: Any) -> str | None:
@@ -30,7 +32,7 @@ def or_none(build: Any, **params: Any) -> str | None:
 
 def test_the_rules_every_package_shares() -> None:
     builders = {"trade": trade_link, "limit": limit_order_link, "transfer": transfer_link}
-    for case in RULES["links"]:
+    for case in LINKS:
         params = {"expiry_days" if name == "expiryDays" else name: value for name, value in case["with"].items()}
         assert or_none(builders[case["open"]], **params) == case["url"], params
     for case in RULES["amounts"]:

@@ -1,0 +1,24 @@
+{
+  "about": "The taoswap.org links that prefill an action, as Taoswap's SDK writes them, as the site reads them and as the apps open them. with: what the SDK is given for the link that open names, and url what it writes, null when it refuses. app: what an app opens, never an amount nor a validator, which its own screen asks for. A netuid of 0 is written root.",
+  "links": [
+    {"name": "stake", "open": "trade", "with": {"sell": "tao", "buy": 64, "amount": "10"}, "url": "https://taoswap.org/?sell=tao&buy=64&amount=10", "app": {"kind": "swap", "mode": "market", "sell": "tao", "buy": "64"}},
+    {"name": "stake_with_a_validator", "open": "trade", "with": {"sell": "tao", "buy": 64, "amount": "0.000001", "hotkey": "5CszMVts9ueMUSKdAwLFSLT7u4oyxN7fUBpo8Z3ETw1ggMUV"}, "url": "https://taoswap.org/?sell=tao&buy=64&amount=0.000001&hotkey=5CszMVts9ueMUSKdAwLFSLT7u4oyxN7fUBpo8Z3ETw1ggMUV", "app": {"kind": "swap", "mode": "market", "sell": "tao", "buy": "64"}},
+    {"name": "stake_on_root", "open": "trade", "with": {"sell": "tao", "buy": 0, "amount": "1.5"}, "url": "https://taoswap.org/?sell=tao&buy=root&amount=1.5", "app": {"kind": "swap", "mode": "market", "sell": "tao", "buy": "0"}},
+    {"name": "unstake", "open": "trade", "with": {"sell": 64, "buy": "tao", "amount": "250.5"}, "url": "https://taoswap.org/?sell=64&buy=tao&amount=250.5", "app": {"kind": "swap", "mode": "market", "sell": "64", "buy": "tao"}},
+    {"name": "unstake_from_root", "open": "trade", "with": {"sell": 0, "buy": "tao", "amount": "3"}, "url": "https://taoswap.org/?sell=root&buy=tao&amount=3", "app": {"kind": "swap", "mode": "market", "sell": "0", "buy": "tao"}},
+    {"name": "swap_between_subnets", "open": "trade", "with": {"sell": 64, "buy": 18, "amount": "100"}, "url": "https://taoswap.org/?sell=64&buy=18&amount=100", "app": {"kind": "swap", "mode": "market", "sell": "64", "buy": "18"}},
+    {"name": "swap_out_of_root", "open": "trade", "with": {"sell": 0, "buy": 12, "amount": "7"}, "url": "https://taoswap.org/?sell=root&buy=12&amount=7", "app": {"kind": "swap", "mode": "market", "sell": "0", "buy": "12"}},
+    {"name": "limit_buy", "open": "limit", "with": {"side": "buy", "netuid": 64, "amount": "5", "price": "0.05", "expiryDays": 7}, "url": "https://taoswap.org/swap/limit?buy=64&amount=5&price=0.05&expiry=7", "app": {"kind": "swap", "mode": "limit", "buy": "64"}},
+    {"name": "limit_sell_of_a_whole_position", "open": "limit", "with": {"side": "sell", "netuid": 12, "amount": "all"}, "url": "https://taoswap.org/swap/limit?sell=12&amount=all", "app": {"kind": "swap", "mode": "limit", "sell": "12"}},
+    {"name": "transfer", "open": "transfer", "with": {"to": "5DJ8y4CAHnmjt4rdoZpR1wgXnQDnKDksskx7JTphZhMxthiG", "amount": "2.25"}, "url": "https://taoswap.org/send?to=5DJ8y4CAHnmjt4rdoZpR1wgXnQDnKDksskx7JTphZhMxthiG&amount=2.25", "app": {"kind": "send", "to": "5DJ8y4CAHnmjt4rdoZpR1wgXnQDnKDksskx7JTphZhMxthiG"}},
+    {"name": "stake_out_of_root_with_a_validator", "open": "trade", "with": {"sell": 0, "buy": 64, "amount": "1", "hotkey": "5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3"}, "url": "https://taoswap.org/?sell=root&buy=64&amount=1&hotkey=5F4tQyWrhfGVcNhoqeiNsR6KjD4wMZ2kfhLj4oHYuyHbZAc3", "app": {"kind": "swap", "mode": "market", "sell": "0", "buy": "64"}},
+    {"name": "the_same_asset_twice_is_no_trade", "open": "trade", "with": {"sell": "tao", "buy": "tao", "amount": "1"}, "url": null, "app": null},
+    {"name": "no_subnet_past_65535", "open": "trade", "with": {"sell": "tao", "buy": 65536, "amount": "1"}, "url": null, "app": null},
+    {"name": "limit_sell_of_a_whole_position_at_a_tiny_price", "open": "limit", "with": {"side": "sell", "netuid": 64, "amount": "all", "price": "0.000000005", "expiryDays": 7}, "url": "https://taoswap.org/swap/limit?sell=64&amount=all&price=0.000000005&expiry=7", "app": {"kind": "swap", "mode": "limit", "sell": "64"}},
+    {"name": "limit_buy_in_dollars", "open": "limit", "with": {"side": "buy", "netuid": 64, "usd": "25.5"}, "url": "https://taoswap.org/swap/limit?buy=64&usd=25.5", "app": {"kind": "swap", "mode": "limit", "buy": "64"}},
+    {"name": "no_buy_of_all", "open": "limit", "with": {"side": "buy", "netuid": 64, "amount": "all"}, "url": null, "app": null},
+    {"name": "no_limit_order_on_root", "open": "limit", "with": {"side": "buy", "netuid": 0, "amount": "1"}, "url": null, "app": null},
+    {"name": "no_expiry_of_two_days", "open": "limit", "with": {"side": "buy", "netuid": 64, "expiryDays": 2}, "url": null, "app": null},
+    {"name": "transfer_of_a_part", "open": "transfer", "with": {"to": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY", "amount": "1.5"}, "url": "https://taoswap.org/send?to=5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY&amount=1.5", "app": {"kind": "send", "to": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"}}
+  ]
+}
