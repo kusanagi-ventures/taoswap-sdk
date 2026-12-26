@@ -8,9 +8,9 @@ const ROUTE_SECONDS: [RegExp, number][] = [
   [/^\/(v1\/|v2\/)?subnets\/$/, 120],
 ];
 const DEFAULT_SECONDS = 15;
-/** What stands for one account in a URL: an address, a transaction by its hash or its number, a lending position. */
+/** What stands for one account in a URL: an address, a transaction by its hash or its key, an event, a lending position, a neuron. */
 const ONE_ACCOUNT =
-  /(?:(?<![0-9A-Za-z])|(?<=%[0-9A-Fa-f]{2}))(?:0x[0-9a-fA-F]{40,}|[1-9A-HJ-NP-Za-km-z]{46,49})(?![0-9A-Za-z])|\/extrinsics\/\d+-\d+|[?&](?:extrinsic_idx|position)=/;
+  /(?:(?<![0-9A-Za-z])|(?<=%[0-9A-Fa-f]{2}))(?:0x[0-9a-fA-F]{40,}|[1-9A-HJ-NP-Za-km-z]{46,49})(?![0-9A-Za-z])|\/(?:extrinsics|events)\/\d+-\d+|[?&](?:extrinsic_idx|position|uid)=/;
 
 export const UPSTREAM_DEFAULTS = {
   requestsPerSecond: 4,
