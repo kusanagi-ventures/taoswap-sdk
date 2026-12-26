@@ -212,14 +212,15 @@ function present(data: unknown, url: string, shaping: ShapeOptions, extra: strin
   const fixed = [`GET ${url}`, ...(identity.found ? [UNTRUSTED] : []), ...extra];
   const render = (room: number) => {
     const { text, notes } = fit({ data: identity.data, notes: shaped.notes }, Math.max(1, room), shaping, limit);
-    return `${[...fixed, ...notes.map((note) => `Shaped by this tool, not the API: ${note}.`)].join("\n")}\n\n${text}`;
+    const head = `${[...fixed, ...notes.map((note) => `Shaped by this tool, not the API: ${note}.`)].join("\n")}\n\n`;
+    return { body: head + text, head: head.length };
   };
-  // The notes a cut adds take room from the data, so the data is fitted again until the whole answer fits.
+  // The notes a cut adds take room from the data, so the data is fitted again, to what its last notes leave, until the whole fits.
   let room = limit - fixed.join("\n").length - 2;
-  let body = render(room);
-  for (let pass = 0; body.length > limit && pass < 3; pass++) {
-    room -= body.length - limit;
-    body = render(room);
+  let { body, head } = render(room);
+  for (let pass = 0; body.length > limit && pass < 5; pass++) {
+    room = Math.min(room - 1, limit - head);
+    ({ body, head } = render(room));
   }
   return body;
 }
@@ -357,11 +358,11 @@ function registerFetch(registry: Registry): void {
           url: source.url(item),
           metadata: { source: "Taoswap API", api_url: url },
         });
-        // The text travels JSON-encoded, where escapes lengthen it, so it is fitted again until the encoded whole fits.
+        // The text travels JSON-encoded, where escapes lengthen it, so it is fitted again, to what they leave, until the whole fits.
         let limit = maxChars - 500;
         let built = document(limit);
-        for (let pass = 0; JSON.stringify(built).length > maxChars && pass < 4; pass++) {
-          limit -= Math.ceil((JSON.stringify(built).length - maxChars) * 1.2);
+        for (let pass = 0; JSON.stringify(built).length > maxChars && pass < 8; pass++) {
+          limit = Math.min(limit - 1, maxChars - (JSON.stringify(built).length - built.text.length));
           built = document(Math.max(MIN_MAX_CHARS / 2, limit));
         }
         return structured(built);

@@ -247,6 +247,23 @@ describe("MCP server", () => {
     await session.close();
   });
 
+  it("keeps a cut answer within the cap, whatever the number and the size of its rows", async () => {
+    let [count, width] = [0, 0];
+    const session = await mockServer(() =>
+      json({ monitoring: Array.from({ length: count }, (_, n) => ({ subnet_id: n, stake: "9".repeat(width) })) }),
+    );
+    for (count of [180, 300, 900, 2000])
+      for (width = 100; width < 400; width += 13)
+        for (const [tool, args] of [
+          ["get_validator", { hotkey }],
+          ["fetch", { id: `validator:${hotkey}` }],
+        ] as const) {
+          const { length } = textOf(await session.call(tool, args));
+          assert.ok(length <= 40_000, `${tool}, ${count} rows of ${width}: ${length} characters`);
+        }
+    await session.close();
+  });
+
   it("leaves a subnet's heavy blocks out unless asked", async () => {
     const session = await mockServer(() => json({ id: 64 }));
     await session.call("get_subnet", { netuid: 64 });
