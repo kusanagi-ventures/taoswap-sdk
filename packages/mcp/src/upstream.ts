@@ -8,6 +8,9 @@ const ROUTE_SECONDS: [RegExp, number][] = [
   [/^\/(v1\/|v2\/)?subnets\/$/, 120],
 ];
 const DEFAULT_SECONDS = 15;
+/** What stands for one account in a URL: an address, a transaction by its hash or its number, a lending position. */
+const ONE_ACCOUNT =
+  /(?:(?<![0-9A-Za-z])|(?<=%[0-9A-Fa-f]{2}))(?:0x[0-9a-fA-F]{40,}|[1-9A-HJ-NP-Za-km-z]{46,49})(?![0-9A-Za-z])|\/extrinsics\/\d+-\d+|[?&](?:extrinsic_idx|position)=/;
 
 export const UPSTREAM_DEFAULTS = {
   requestsPerSecond: 4,
@@ -78,6 +81,7 @@ const MAX_RETRY_AFTER_SECONDS = 3600;
 /**
  * What a process serving many users puts between its one Taoswap client and the API: a cache of the successful JSON answers,
  * one request for identical requests in flight, and the pacing of what reaches the API, with a bound on the requests waiting.
+ * An answer about one account is neither kept nor shared: each user who asks for it has it asked anew.
  */
 export class Upstream {
   readonly #send: (request: Request) => Promise<Response>;
@@ -96,6 +100,7 @@ export class Upstream {
   #bytes = 0;
   #inFlight = 0;
   #nextStart = 0;
+  #unshared = 0;
   #heldUntil = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -122,6 +127,7 @@ export class Upstream {
   /** The `fetch` of the client: answers from the cache, joins an identical request in flight, or queues a new one. */
   readonly fetch = async (request: Request): Promise<Response> => {
     request.signal.throwIfAborted();
+    if (ONE_ACCOUNT.test(request.url)) return toResponse(await join(this.#start(`${++this.#unshared}`, request, false), request.signal));
     const key = cacheKey(request.url);
     const entry = this.#entries.get(key);
     if (entry && entry.expires > this.#now()) {
@@ -137,7 +143,7 @@ export class Upstream {
     return toResponse(await join(flight, request.signal));
   };
 
-  #start(key: string, request: Request): Flight {
+  #start(key: string, request: Request, kept = true): Flight {
     if (this.#heldMs() > MAX_HOLD_MS) throw this.#held(0, request.url);
     // A request that starts at once waits for no turn: a queue of 0 refuses only the one that would wait.
     const startsNow = this.#queue.length === 0 && this.#inFlight < this.#maxInFlight && this.#nextTurn() <= performance.now();
@@ -176,7 +182,7 @@ export class Upstream {
     this.#flights.set(key, flight);
     void answer
       .then(
-        (settled) => this.#keep(key, request.url, settled),
+        (settled) => (kept ? this.#keep(key, request.url, settled) : undefined),
         () => undefined,
       )
       .finally(() => {

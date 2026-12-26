@@ -83,6 +83,38 @@ describe("upstream", () => {
     assert.equal(api.calls.length, 9);
   });
 
+  it("asks anew, and for each caller, for an answer about one account", async () => {
+    const account = "5CszMVts9ueMUSKdAwLFSLT7u4oyxN7fUBpo8Z3ETw1ggMUV";
+    const hash = `0x${"ab".repeat(32)}`;
+    const api = harness();
+    for (const path of [
+      `/portfolio-balance/?account=${account}`,
+      `/portfolio-balance/?accounts=${account}%2C${account}`,
+      `/v2/validators/${account}/`,
+      `/search/?limit=5&q=${hash}`,
+      `/swaps/bridge/?evm_address=0x${"ab".repeat(20)}`,
+      `/extrinsics/${hash}/`,
+      "/v2/extrinsics/9806800-18/",
+      "/blocks/9806800/events/?extrinsic_idx=18",
+      "/v1/lending/events/?position=7",
+    ]) {
+      const before = api.calls.length;
+      api.hold();
+      const together = [api.get(path), api.get(path)];
+      await until(() => api.calls.length === before + 2);
+      api.release();
+      for (const reply of await Promise.all(together)) assert.deepEqual(await reply.json(), { ok: true });
+      await api.get(path);
+      assert.equal(api.calls.length, before + 3, path);
+    }
+    for (const path of ["/blocks/9806800/", "/search/?q=Chutes", "/v2/subnets/64/"]) {
+      const before = api.calls.length;
+      await api.get(path);
+      await api.get(path);
+      assert.equal(api.calls.length, before + 1, path);
+    }
+  });
+
   const limited = (seconds: number) => new Response("{}", { status: 429, headers: { "retry-after": String(seconds) } });
   const wasLimited = (status: number, retryAfter: number) => (error: unknown) => {
     assert.ok(error instanceof TaoswapError);

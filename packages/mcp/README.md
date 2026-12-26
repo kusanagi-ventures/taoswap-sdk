@@ -196,7 +196,7 @@ The server keeps no session: it answers each `POST /mcp` on its own, for protoco
 
 Every client shares the server's one Taoswap client, and with it the API's limits on the server's one address. So the server:
 
-- keeps the API's successful JSON answers in memory as long as the API caches them, so an answer can be up to twice that old: 10 minutes for the TAO price, 2 minutes for the subnet list, 15 seconds for the rest; an error is never kept;
+- keeps the API's successful JSON answers in memory as long as the API caches them, so an answer can be up to twice that old: 10 minutes for the TAO price, 2 minutes for the subnet list, 15 seconds for the rest; an error is never kept, nor an answer about one account, asked anew each time;
 - waits out a `429` of up to 5 seconds and asks once more, fails at once while a longer one lasts, and goes on serving the answers it keeps meanwhile;
 - sends one request to the API for identical ones in flight, and paces its requests to the API at 4 a second and 4 at once;
 - reads 16 MiB of an answer at most, and fails the request with `ANSWER_TOO_LARGE` past them;
