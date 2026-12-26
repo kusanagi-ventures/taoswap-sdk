@@ -507,12 +507,18 @@ const TURNED_AWAY: ReadonlySet<number> = new Set([-32601, 1001, 1002, 1010, 1011
 
 const queues = new Map<string, Promise<unknown>>();
 
+/** How long after its request a trade may be signed: later, the client may have given the call up and asked again. */
+const SIGN_WITHIN_MS = 60_000;
+
 /** Runs one trade at a time per wallet folder, so two never share a nonce or slip past the caps together. */
 export function executeTrade(deps: TradeDeps, request: TradeRequest): Promise<TradeResult> {
+  const now = deps.now ?? (() => new Date());
+  const asked = now().getTime();
+  const late = () => now().getTime() - asked > SIGN_WITHIN_MS;
   const previous = queues.get(deps.home) ?? Promise.resolve();
   const next = previous.then(
-    () => run(deps, request),
-    () => run(deps, request),
+    () => run(deps, request, late),
+    () => run(deps, request, late),
   );
   queues.set(
     deps.home,
@@ -527,7 +533,7 @@ const FEE_ROOM = 2_000_000n;
 /** A cap of the policy, in rao. */
 const capOf = (tao: number) => BigInt(Math.round(tao * 1e9));
 
-async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult> {
+async function run(deps: TradeDeps, request: TradeRequest, late: () => boolean): Promise<TradeResult> {
   const { chain, home } = deps;
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -641,6 +647,10 @@ async function run(deps: TradeDeps, request: TradeRequest): Promise<TradeResult>
   // The user stops a trade by its policy file or by cancelling it, and either can come while the node answers. Nothing waits
   // between here and the signature.
   if (request.signal?.aborted) throw new Refused("The request was cancelled before the signature: nothing was signed.");
+  if (late())
+    throw new Refused(
+      "The checks ended over a minute after this trade was asked, too late to sign it: nothing was signed. Ask for it again.",
+    );
   if (JSON.stringify(loadPolicy(home, network)) !== JSON.stringify(policy))
     throw new Refused("The policy file changed while this trade was being checked: nothing was signed. Ask for the trade again.");
   const signed = signTransaction(call, signer, {
