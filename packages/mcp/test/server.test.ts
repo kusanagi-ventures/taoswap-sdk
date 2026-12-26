@@ -162,14 +162,15 @@ describe("MCP server", () => {
 
   it("keeps by default only fields that the schema gives the rows", () => {
     for (const tool of curated) {
-      const { listKey, defaultFields = "" } = tool.call(minimalArgs[tool.name] ?? {}).shape ?? {};
+      const { listKey, defaultFields = "", spare = {} } = tool.call(minimalArgs[tool.name] ?? {}).shape ?? {};
       const operation = operations.find(({ path }) => path === tool.operation);
       assert.ok(operation, tool.name);
-      const served = new Set(responseFields(schema, operation).map(({ path }) => path));
-      const kept = Object.entries(listKey ? { [listKey]: defaultFields } : {});
+      const served = responseFields(schema, operation).map(({ path }) => path);
+      const deepest = Math.max(...served.map((path) => path.split(".").length));
+      const kept = Object.entries({ ...spare, ...(listKey ? { [listKey]: defaultFields } : {}) });
       for (const [list, fields] of kept)
-        for (const field of fields.split(",").filter(Boolean))
-          assert.ok(served.has(`${list}[].${field}`), `${tool.name}: ${list}[].${field}`);
+        for (const field of (fields ?? "").split(",").filter(Boolean))
+          assert.ok(served.includes(`${list}[].${field}`.split(".").slice(0, deepest).join(".")), `${tool.name}: ${list}[].${field}`);
     }
   });
 
@@ -178,6 +179,71 @@ describe("MCP server", () => {
     const body = textOf(await session.call("list_validators", { sort_by: "apy_7d_alpha" }));
     const [row] = JSON.parse(body.split("\n\n")[1] ?? "{}").results;
     for (const field of ["apy_7d", "total_stake_root", "apy_7d_alpha", "total_stake_alpha"]) assert.ok(field in row, field);
+    await session.close();
+  });
+
+  it("answers for a validator on every subnet, and for an account that holds them all, within the cap", async () => {
+    const netuids = Array.from({ length: 150 }, (_, netuid) => netuid);
+    const parents = Array.from({ length: 15 }, () => ({ hotkey, proportion: 1, apy_7d: 41.15, stake_weight: 269_792.8 }));
+    const then = { alpha_amount: "1.862266598", alpha_in_tao: "0.009173163", alpha_in_usd: "1.58044425" };
+    const days = { "7d": 1.2, "30d": 1.4, all: 1.3 };
+    const gain = { tao: { wac: 758_520_052_847, fifo: 758_520_052_479 }, usd_then: { wac: "130685.41990501", fifo: "130685.41984161" } };
+    const answers = (held: number[]): Record<string, Record<string, unknown>> => ({
+      [`/v2/validators/${hotkey}/`]: {
+        validator_hotkey: hotkey,
+        monitoring: held.map((subnet_id) => ({ subnet_id, uid: 3, stake: 1_090_258.8, vtrust: 0.99, health: "success", parents })),
+      },
+      "/portfolio-balance/": {
+        rank: { rank: 15_154 },
+        subnet_value_change: { baselines: Object.fromEntries(held.map((netuid) => [netuid, { "24h": then, "7d": then, "30d": then }])) },
+        results: [{ date: "2026-12-26", total_tao: 5, free: 1, reserved: 1, staked_tao: 1, root_rewards: 1, lending_in_tao: 1 }],
+      },
+      "/portfolio-pnl-apy/": {
+        account_known: true,
+        subnets: held.map((netuid) => ({ netuid, apy: { tao: days, usd: days }, pnl: { realized: gain, unrealized: gain } })),
+      },
+    });
+    let held = netuids;
+    const session = await mockServer((request) => json(answers(held)[new URL(request.url).pathname]));
+    const documentOf = async (id: string) => (await session.call("fetch", { id })).structuredContent?.text as string;
+    const read = async () => {
+      const texts = [
+        textOf(await session.call("get_validator", { hotkey })),
+        await documentOf(`validator:${hotkey}`),
+        textOf(await session.call("get_portfolio", { coldkey })),
+        await documentOf(`account:${coldkey}`),
+        textOf(await session.call("get_portfolio_pnl", { coldkey, include_subnets: true })),
+      ];
+      return texts.map((text) => {
+        const [head = "", body = ""] = text.split("\n\n");
+        return { head, data: JSON.parse(body) };
+      });
+    };
+    const [validator, validatorDocument, balance, balanceDocument, pnl] = await read();
+    for (const one of [validator, validatorDocument]) {
+      assert.match(one?.head ?? "", /`monitoring` rows keep only subnet_id, uid, .* to stay under \d+ characters\./);
+      assert.deepEqual(
+        one?.data.monitoring.map((row: { subnet_id: number }) => row.subnet_id),
+        netuids,
+      );
+    }
+    for (const one of [balance, balanceDocument]) {
+      assert.match(one?.head ?? "", /`subnet_value_change` left out to stay under \d+ characters, the URL above returns it\./);
+      assert.deepEqual(one?.data, { rank: { rank: 15_154 }, results: answers([])["/portfolio-balance/"]?.results });
+    }
+    assert.equal(pnl?.data.subnets.length, 150);
+    assert.deepEqual(pnl?.data.subnets[1], {
+      netuid: 1,
+      apy: { tao: days },
+      pnl: { realized: { tao: { wac: 758_520_052_847 } }, unrealized: { tao: { wac: 758_520_052_847 } } },
+    });
+
+    held = [1, 64];
+    for (const { head, data } of await read()) {
+      assert.doesNotMatch(head, /to stay under/);
+      assert.deepEqual(data.monitoring?.[0].parents ?? parents, parents, "what fits stays whole");
+      assert.ok(!data.results || data.subnet_value_change);
+    }
     await session.close();
   });
 

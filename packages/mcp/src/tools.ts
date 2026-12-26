@@ -90,6 +90,10 @@ const omitAllBut = (all: string[], include: string | undefined) => {
 export const SUBNET_FIELDS = "id,name,symbol,price,price_evolution_h_24,market_cap,emission_percent,volume_24h";
 export const VALIDATOR_FIELDS =
   "validator_hotkey,validator_coldkey,identity.name,take,apy_7d,apy_30d,apy_7d_alpha,total_stake,total_stake_root,total_stake_alpha,dominance,count_delegators";
+/** On each subnet, the parents of a validator's hotkeys take ten times the room of its own figures. */
+export const VALIDATOR_SPARE = { monitoring: "subnet_id,uid,ownership,stake,vtrust,dividends,apy_7d,nominator_return_7d_tao,health" };
+/** What each subnet held was worth 1, 7 and 30 days ago, which a longer window of `results` says too. */
+export const BALANCE_SPARE = { subnet_value_change: null };
 
 const built = new WeakMap<ApiOperation[], CuratedTool[]>();
 
@@ -104,7 +108,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
   const subnetFields = SUBNET_FIELDS;
   const validatorFields = VALIDATOR_FIELDS;
   const neuronFields = "uid,hotkey,coldkey,type,stake,vtrust,incentive,dividends,emission,daily_rewards";
-  const balanceFields = "date,snapshot_at,total_tao,total_usd,free,staked_tao,staked_alpha_in_tao";
+  const balanceFields = "date,snapshot_at,total_tao,total_usd,free,reserved,staked_tao,staked_alpha_in_tao,root_rewards,lending_in_tao";
   const subnetHistoryFields =
     "date,emission_value_tao,emission_ema_percent,tao_in_pool,alpha_in_pool,moving_price,market_cap,holders_count,top10_share,nakamoto_coefficient,alpha_burned_day";
 
@@ -267,7 +271,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Get one validator",
       operation: "/v2/validators/{hotkey}/",
       description:
-        "One validator by hotkey (its coldkey, or a coldkey it was swapped from, resolves too) from GET /v2/validators/{hotkey}/: identity, take, root and alpha yields in percent, stakes in TAO as decimal strings, daily earnings in TAO, the coldkeys its wallet was swapped from (`previous_coldkeys`, newest first), its figures per subnet (`monitoring`) and stake per subnet (`stakes`). Its delegators and its daily history come only when `include` names them; get_validator_history reads that history on its own, with a window.",
+        "One validator by hotkey (its coldkey, or a coldkey it was swapped from, resolves too) from GET /v2/validators/{hotkey}/: identity, take, root and alpha yields in percent, stakes in TAO as decimal strings, daily earnings in TAO, the coldkeys its wallet was swapped from (`previous_coldkeys`, newest first), its figures per subnet (`monitoring`, a short field list where the validator is on many: call_api on this path, with fields and omit=stakes,history,delegators, reads the others) and stake per subnet (`stakes`). Its delegators and its daily history come only when `include` names them; get_validator_history reads that history on its own, with a window.",
       input: z.strictObject({
         hotkey: validatorKey,
         include: z
@@ -284,6 +288,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
           page: a.page,
           page_size: a.page_size,
         },
+        shape: { spare: VALIDATOR_SPARE },
       }),
     }),
     define({
@@ -360,7 +365,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Coldkey balance history",
       operation: "/portfolio-balance/",
       description:
-        "One coldkey's balance per UTC day, oldest first, from GET /portfolio-balance/: free TAO, root stake and alpha valued in TAO as integers in rao (divide by 1e9), and USD values, with its rank and value change. `subnets` adds the holding per subnet.",
+        "One coldkey's balance per UTC day, oldest first, from GET /portfolio-balance/: free and reserved TAO, root stake, root rewards, alpha and open shorts and longs valued in TAO, as integers in rao (divide by 1e9), their total in USD too, with its rank and value change. `subnets` adds the holding per subnet.",
       input: z.strictObject({
         coldkey,
         days: z.number().int().min(1).max(730).optional().describe("Days of history, 30 here by default."),
@@ -373,7 +378,13 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       call: (a) => ({
         path: "/portfolio-balance/",
         query: { account: a.coldkey, days: a.days ?? 30, granularity: a.granularity, subnets: a.subnets },
-        shape: { listKey: "results", fields: a.fields, defaultFields: a.subnets ? "*" : balanceFields, keepLast: true },
+        shape: {
+          listKey: "results",
+          fields: a.fields,
+          defaultFields: a.subnets ? "*" : balanceFields,
+          spare: BALANCE_SPARE,
+          keepLast: true,
+        },
       }),
     }),
     define({
@@ -386,7 +397,11 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
         coldkey,
         include_subnets: z.boolean().optional().describe("Add the per-subnet breakdown."),
       }),
-      call: (a) => ({ path: "/portfolio-pnl-apy/", query: { account: a.coldkey, include_subnets: a.include_subnets } }),
+      call: (a) => ({
+        path: "/portfolio-pnl-apy/",
+        query: { account: a.coldkey, include_subnets: a.include_subnets },
+        shape: { spare: { subnets: "netuid,apy.tao,pnl.realized.tao.wac,pnl.unrealized.tao.wac" } },
+      }),
     }),
     define({
       name: "get_account_ledger",
