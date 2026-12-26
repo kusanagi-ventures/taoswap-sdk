@@ -219,8 +219,13 @@ function lighten({ data, notes }: Shaped, spare: Record<string, string | null>, 
       said.push(`\`${name}\` left out to stay under ${stated} characters, the URL above returns it`);
     } else if (Array.isArray(rows)) {
       const paths = fields.map((field) => field.split("."));
+      const parts = new Set(paths.filter(({ length }) => length > 1).map(([block]) => block));
+      const left = [...new Set(rows.flatMap((row) => (isObject(row) ? Object.keys(row) : [])))]
+        .filter((field) => !fields.includes(field))
+        .map((field) => (parts.has(field) ? `the rest of ${field}` : field));
       out[name] = rows.map((row) => pick(row, paths));
-      said.push(`\`${name}\` rows keep only ${fields.join(", ")} to stay under ${stated} characters`);
+      const without = left.length ? `, and leave out ${left.join(", ")}` : "";
+      said.push(`\`${name}\` rows keep only ${fields.join(", ")}${without} to stay under ${stated} characters`);
     }
   }
   return { data: out, notes: said };

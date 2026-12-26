@@ -63,6 +63,21 @@ const fields = (defaults: string) =>
     .describe(
       `Comma-separated fields kept on each row, dotted paths allowed (identity.name); "*" keeps every field. Default: ${defaults}.`,
     );
+/** The fields of one list of an answer, whole where the answer fits: those asked by name always come. */
+const listFields = (list: string, spare: string) =>
+  z
+    .string()
+    .max(FIELDS_LENGTH)
+    .optional()
+    .describe(
+      `Comma-separated fields kept on each row of \`${list}\`, dotted paths allowed; "*" keeps every field. Default: every field, or ${spare} where the answer would be too long.`,
+    );
+/** `list` with the fields asked by name, which are not spared, or whole and spared with the other blocks. */
+const listOf = (list: string, asked: string | undefined, spare: Record<string, string>): ShapeOptions => {
+  if (asked === undefined) return { spare };
+  const { [list]: _, ...others } = spare;
+  return { listKey: list, fields: asked, spare: others };
+};
 const maxItems = (defaults: string) =>
   z.number().int().min(1).max(5000).optional().describe(`Rows returned at most. Default: ${defaults}.`);
 const date = (what: string) => z.string().optional().describe(`${what}: YYYY-MM-DD or an ISO instant.`);
@@ -90,8 +105,12 @@ const omitAllBut = (all: string[], include: string | undefined) => {
 export const SUBNET_FIELDS = "id,name,symbol,price,price_evolution_h_24,market_cap,emission_percent,volume_24h";
 export const VALIDATOR_FIELDS =
   "validator_hotkey,validator_coldkey,identity.name,take,apy_7d,apy_30d,apy_7d_alpha,total_stake,total_stake_root,total_stake_alpha,dominance,count_delegators";
-/** On each subnet, the parents of a validator's hotkeys take ten times the room of its own figures. */
-export const VALIDATOR_SPARE = { monitoring: "subnet_id,uid,ownership,stake,vtrust,dividends,apy_7d,nominator_return_7d_tao,health" };
+/** A validator on every subnet, with the hotkeys of others it lends stake to, fits with these: whole, the parents fill the answer. */
+export const VALIDATOR_SPARE = { monitoring: "subnet_id,ownership,stake,apy_7d,health", stakes: "subnet_id,stake" };
+const PNL_SPARE = {
+  subnets: "netuid,apy.tao,pnl.realized.tao.wac,pnl.unrealized.tao.wac",
+  previous_occupants: "netuid,dissolved_at,pnl.realized.tao.wac",
+};
 /** What each subnet held was worth 1, 7 and 30 days ago, which a longer window of `results` says too. */
 export const BALANCE_SPARE = { subnet_value_change: null };
 
@@ -271,13 +290,14 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Get one validator",
       operation: "/v2/validators/{hotkey}/",
       description:
-        "One validator by hotkey (its coldkey, or a coldkey it was swapped from, resolves too) from GET /v2/validators/{hotkey}/: identity, take, root and alpha yields in percent, stakes in TAO as decimal strings, daily earnings in TAO, the coldkeys its wallet was swapped from (`previous_coldkeys`, newest first), its figures per subnet (`monitoring`, a short field list where the validator is on many: call_api on this path, with fields and omit=stakes,history,delegators, reads the others) and stake per subnet (`stakes`). Its delegators and its daily history come only when `include` names them; get_validator_history reads that history on its own, with a window.",
+        "One validator by hotkey (its coldkey, or a coldkey it was swapped from, resolves too) from GET /v2/validators/{hotkey}/: identity, take, root and alpha yields in percent, stakes in TAO as decimal strings, daily earnings in TAO, the coldkeys its wallet was swapped from (`previous_coldkeys`, newest first), its figures per subnet (`monitoring`) and stake per subnet (`stakes`), both with fewer fields where the validator is on many: `fields` names those of `monitoring` to keep. Its delegators and its daily history come only when `include` names them; get_validator_history reads that history on its own, with a window.",
       input: z.strictObject({
         hotkey: validatorKey,
         include: z
           .string()
           .optional()
           .describe("Comma-separated blocks to keep: monitoring, stakes, history, delegators. Default: monitoring,stakes."),
+        fields: listFields("monitoring", VALIDATOR_SPARE.monitoring),
         page: page("Delegators page, from 1."),
         page_size: pageSize(500, "Delegators per page, 100 by default."),
       }),
@@ -288,7 +308,7 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
           page: a.page,
           page_size: a.page_size,
         },
-        shape: { spare: VALIDATOR_SPARE },
+        shape: listOf("monitoring", a.fields, VALIDATOR_SPARE),
       }),
     }),
     define({
@@ -392,15 +412,16 @@ function buildTools(operations: ApiOperation[]): CuratedTool[] {
       title: "Coldkey PnL and APY",
       operation: "/portfolio-pnl-apy/",
       description:
-        "One coldkey's returns from GET /portfolio-pnl-apy/: APY over 7 days, 30 days and all time, realized and unrealized profit and loss in rao and USD under two cost-basis methods, and the unrealized move of the last 24 hours. include_subnets adds the same per subnet.",
+        "One coldkey's returns from GET /portfolio-pnl-apy/: APY over 7 days, 30 days and all time, realized and unrealized profit and loss in rao and USD under two cost-basis methods, and the unrealized move of the last 24 hours. include_subnets adds the same per subnet, with fewer fields where the coldkey held many: `fields` names those to keep.",
       input: z.strictObject({
         coldkey,
         include_subnets: z.boolean().optional().describe("Add the per-subnet breakdown."),
+        fields: listFields("subnets", PNL_SPARE.subnets),
       }),
       call: (a) => ({
         path: "/portfolio-pnl-apy/",
         query: { account: a.coldkey, include_subnets: a.include_subnets },
-        shape: { spare: { subnets: "netuid,apy.tao,pnl.realized.tao.wac,pnl.unrealized.tao.wac" } },
+        shape: listOf("subnets", a.fields, PNL_SPARE),
       }),
     }),
     define({

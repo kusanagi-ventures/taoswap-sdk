@@ -221,7 +221,10 @@ describe("MCP server", () => {
     };
     const [validator, validatorDocument, balance, balanceDocument, pnl] = await read();
     for (const one of [validator, validatorDocument]) {
-      assert.match(one?.head ?? "", /`monitoring` rows keep only subnet_id, uid, .* to stay under \d+ characters\./);
+      assert.match(
+        one?.head ?? "",
+        /`monitoring` rows keep only subnet_id, .*, and leave out uid, vtrust, parents to stay under \d+ characters\./,
+      );
       assert.deepEqual(
         one?.data.monitoring.map((row: { subnet_id: number }) => row.subnet_id),
         netuids,
@@ -244,6 +247,85 @@ describe("MCP server", () => {
       assert.deepEqual(data.monitoring?.[0].parents ?? parents, parents, "what fits stays whole");
       assert.ok(!data.results || data.subnet_value_change);
     }
+    await session.close();
+  });
+
+  it("answers with every subnet of the largest validators, at the size of the schema's own rows, and says what it left out", async () => {
+    const path = "/v2/validators/{hotkey}/";
+    const { history: _, delegators: __, monitoring, stakes, ...validator } = example(path) as Record<string, Record<string, unknown>[]>;
+    const repeated = (rows: Record<string, unknown>[] = [], count = 0) =>
+      Array.from({ length: count }, (_, n) => ({ ...rows[n % rows.length], subnet_id: n % 129 }));
+    let sizes = [0, 0];
+    const session = await mockServer(() =>
+      json({ ...validator, monitoring: repeated(monitoring, sizes[0]), stakes: repeated(stakes, sizes[1]) }),
+    );
+    const read = async (tool: string, args: Record<string, unknown>) => {
+      const result = await session.call(tool, args);
+      assert.ok(textOf(result).length <= 40_000, `${tool}: ${textOf(result).length} characters`);
+      const [head = "", body = ""] = ((result.structuredContent?.text as string | undefined) ?? textOf(result)).split("\n\n");
+      return { head, data: JSON.parse(body) };
+    };
+    const byDefault = [
+      ["get_validator", { hotkey }],
+      ["fetch", { id: `validator:${hotkey}` }],
+    ] as const;
+    // One hotkey on each of 128 subnets and root, then the hotkeys of others beside its own: 247 rows on the largest validator.
+    for (const counts of [
+      [129, 129],
+      [167, 129],
+      [240, 140],
+    ]) {
+      sizes = counts;
+      for (const [tool, args] of byDefault) {
+        const { head, data } = await read(tool, args);
+        assert.deepEqual([data.monitoring.length, data.stakes.length], counts, tool);
+        assert.match(
+          head,
+          /`monitoring` rows keep only .*, and leave out subnet_name, hotkey, uid, .*parents, .* to stay under \d+ characters\./,
+        );
+        assert.match(head, /`stakes` rows keep only subnet_id, stake, and leave out subnet_name, percent, percent_spot to stay under/);
+      }
+    }
+    const asked = await read("get_validator", { hotkey, fields: "subnet_id,uid,childkey_take" });
+    assert.equal(asked.data.monitoring.length, 240);
+    assert.deepEqual(Object.keys(asked.data.monitoring[0]), ["subnet_id", "uid", "childkey_take"]);
+    const parents = await read("get_validator", { hotkey, include: "monitoring", fields: "subnet_id,parents" });
+    assert.deepEqual(parents.data.monitoring[0].parents, monitoring?.[0]?.parents, "a field asked by its name comes");
+    await session.close();
+  });
+
+  it("answers for the profits on every subnet and on those that left, and gives a field asked by its name", async () => {
+    const answer = example("/portfolio-pnl-apy/") as Record<string, unknown>;
+    const { apy, pnl, rolling_24h } = answer;
+    const { realized } = pnl as Record<string, unknown>;
+    const subnets = Array.from({ length: 140 }, (_, netuid) => ({
+      netuid,
+      apy,
+      pnl,
+      rolling_24h,
+      positions: [{ hotkey, own: true, apy }],
+    }));
+    const previous_occupants = Array.from({ length: 70 }, (_, netuid) => ({
+      netuid,
+      registered_block: 4_920_351,
+      registered_at: "2025-02-13T21:41:24+00:00",
+      dissolved_block: 9_568_298,
+      dissolved_at: "2026-11-23T08:47:24+00:00",
+      pnl: { realized },
+    }));
+    const session = await mockServer(() => json({ ...answer, subnets, previous_occupants }));
+    const read = async (args: Record<string, unknown>) => {
+      const text = textOf(await session.call("get_portfolio_pnl", { coldkey, include_subnets: true, ...args }));
+      assert.ok(text.length <= 40_000, `${text.length} characters`);
+      const [head = "", body = ""] = text.split("\n\n");
+      return { head, data: JSON.parse(body) };
+    };
+    const { head, data } = await read({});
+    assert.deepEqual([data.subnets.length, data.previous_occupants.length], [140, 70]);
+    assert.match(head, /`subnets` rows keep only .*, and leave out the rest of apy, the rest of pnl, rolling_24h, positions to stay under/);
+    assert.match(head, /`previous_occupants` rows keep only .*, and leave out registered_block, /);
+    const asked = await read({ fields: "netuid,rolling_24h" });
+    assert.deepEqual(asked.data.subnets[3], { netuid: 3, rolling_24h });
     await session.close();
   });
 
