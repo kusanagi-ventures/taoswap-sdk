@@ -135,8 +135,8 @@ export function taoMoved(
 
 /**
  * How far the trade itself moves what a price-limited call holds its limit against, in percent: the pool's price once a stake or an
- * unstake has gone through, or the average rate a swap fills at, which the chain works out on the raw reserves and before the fee.
- * Undefined for a one-for-one trade or a missing pool.
+ * unstake has gone through, or the average rate a swap fills at, which the chain works out on the raw reserves and before the fee and
+ * never takes above the ratio of the two prices. Undefined for a one-for-one trade or a missing pool.
  */
 export function priceMovePercent(
   sell: "tao" | number,
@@ -158,7 +158,7 @@ export function priceMovePercent(
     return (1 - (weightRatio(from) * (from.tao - fromRao(taoOut(from, paid)))) / (from.alpha + net) / from.price) * 100;
   if (from && to) {
     const rate = (to.alpha * from.tao) / (to.tao * from.alpha + amount * (from.tao + to.tao));
-    return (1 - rate / (from.price / to.price)) * 100;
+    return Math.max(0, 1 - rate / (from.price / to.price)) * 100;
   }
   return undefined;
 }
