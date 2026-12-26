@@ -264,7 +264,8 @@ export function documentSource(id: string): DocumentSource | undefined {
       return {
         path: `/v2/validators/${key}/`,
         query: { omit: "history,delegators" },
-        shape: { spare: VALIDATOR_SPARE },
+        // A document travels JSON-encoded, which leaves its rows less room than a tool's answer.
+        shape: { spare: { ...VALIDATOR_SPARE, monitoring: "subnet_id,ownership,stake,apy_7d" } },
         title: (item) => {
           const identity = isObject(item) && isObject(item.identity) ? item.identity : {};
           return `Validator ${label(str(identity, "name")) ?? short(key)}`;

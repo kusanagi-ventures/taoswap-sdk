@@ -223,7 +223,7 @@ describe("MCP server", () => {
     for (const one of [validator, validatorDocument]) {
       assert.match(
         one?.head ?? "",
-        /`monitoring` rows keep only subnet_id, .*, and leave out uid, vtrust, parents to stay under \d+ characters\./,
+        /`monitoring` rows keep only subnet_id, .*, and leave out uid, vtrust, (health, )?parents to stay under \d+ characters\./,
       );
       assert.deepEqual(
         one?.data.monitoring.map((row: { subnet_id: number }) => row.subnet_id),
@@ -273,7 +273,7 @@ describe("MCP server", () => {
     for (const counts of [
       [129, 129],
       [167, 129],
-      [240, 140],
+      [247, 140],
     ]) {
       sizes = counts;
       for (const [tool, args] of byDefault) {
@@ -285,12 +285,16 @@ describe("MCP server", () => {
         );
         if (counts[0] === 129)
           assert.deepEqual(data.stakes, repeated(stakes, 129), `${tool}: whole, since the shorter monitoring is enough`);
-        else if (counts[0] === 240)
+        else if (counts[0] === 247)
           assert.match(head, /`stakes` rows keep only subnet_id, stake, and leave out subnet_name, percent, percent_spot to stay under/);
       }
     }
+    for (const [tool, args] of byDefault) {
+      const { length } = textOf(await session.call(tool, args));
+      assert.ok(length <= 38_000, `${tool}: ${length} characters, without room for the next subnets`);
+    }
     const asked = await read("get_validator", { hotkey, fields: "subnet_id,uid,childkey_take" });
-    assert.equal(asked.data.monitoring.length, 240);
+    assert.equal(asked.data.monitoring.length, 247);
     assert.deepEqual(Object.keys(asked.data.monitoring[0]), ["subnet_id", "uid", "childkey_take"]);
     const parents = await read("get_validator", { hotkey, include: "monitoring", fields: "subnet_id,parents" });
     assert.deepEqual(parents.data.monitoring[0].parents, monitoring?.[0]?.parents, "a field asked by its name comes");
