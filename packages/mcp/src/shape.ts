@@ -231,36 +231,48 @@ function lighten({ data, notes }: Shaped, spare: Record<string, string | null>, 
   return { data: out, notes: said };
 }
 
+/** The list of rows that takes the most characters, among those with a row to spare. */
+function longestList(data: unknown): { key: string | null; items: unknown[]; length: number } | undefined {
+  const lists = Array.isArray(data) ? [[null, data] as const] : isObject(data) ? Object.entries(data) : [];
+  let longest: { key: string | null; items: unknown[]; length: number } | undefined;
+  for (const [key, items] of lists) {
+    if (!Array.isArray(items) || items.length < 2 || !(key === null || key === "results" || items.some(isObject))) continue;
+    const { length } = JSON.stringify(items);
+    if (length > (longest?.length ?? 0)) longest = { key, items, length };
+  }
+  return longest;
+}
+
 /**
- * Keeps a tool answer under `maxChars` by leaving out what it can spare, then cutting its list further, or its text as a last resort;
- * the notes name `stated` as the cap.
+ * Keeps a tool answer under `maxChars` by leaving out what it can spare, then cutting its longest list, whichever that is at each step,
+ * or its text as a last resort; the notes name `stated` as the cap.
  */
 export function fit(
   whole: Shaped,
   maxChars: number,
-  options: Pick<ShapeOptions, "listKey" | "keepLast" | "narrow" | "spare"> = {},
+  options: Pick<ShapeOptions, "keepLast" | "narrow" | "spare"> = {},
   stated = maxChars,
 ): { text: string; notes: string[] } {
   let text = JSON.stringify(whole.data);
   const advice = options.narrow ? `: ${options.narrow}` : "";
   if (text.length <= maxChars) return { text, notes: whole.notes };
   const shaped = lighten(whole, options.spare ?? {}, stated);
-  text = JSON.stringify(shaped.data);
+  let { data } = shaped;
+  text = JSON.stringify(data);
   const notes = [...shaped.notes];
-  if (text.length <= maxChars) return { text, notes };
-  const list = findList(shaped.data, options.listKey);
-  if (list && list.items.length > 1) {
-    let keep = list.items.length;
-    let data = shaped.data;
-    while (text.length > maxChars && keep > 1) {
-      keep = Math.max(1, Math.floor(keep * Math.min(0.9, maxChars / text.length)));
-      const items = options.keepLast ? list.items.slice(-keep) : list.items.slice(0, keep);
-      data = list.key === null ? items : { ...(shaped.data as Json), [list.key]: items };
-      text = JSON.stringify(data);
-    }
-    const label = list.key ? `\`${list.key}\`` : "the list";
+  const cuts = new Map<string | null, { keep: number; of: number }>();
+  for (let list = longestList(data); list && text.length > maxChars; list = longestList(data)) {
+    const { key, items } = list;
+    const keep = Math.max(1, Math.floor(items.length * Math.min(0.9, maxChars / text.length)));
+    const kept = options.keepLast ? items.slice(-keep) : items.slice(0, keep);
+    cuts.set(key, { keep, of: cuts.get(key)?.of ?? items.length });
+    data = key === null ? kept : { ...(data as Json), [key]: kept };
+    text = JSON.stringify(data);
+  }
+  for (const [key, { keep, of }] of cuts) {
+    const label = key ? `\`${key}\`` : "the list";
     const which = options.keepLast ? "last" : "first";
-    notes.push(`${label} cut to its ${which} ${keep} of ${list.items.length} rows to stay under ${stated} characters${advice}`);
+    notes.push(`${label} cut to its ${which} ${keep} of ${of} rows to stay under ${stated} characters${advice}`);
   }
   if (text.length > maxChars) {
     notes.push(`answer cut to stay under ${stated} characters (${text.length} in full), so the JSON below is incomplete${advice}`);

@@ -269,7 +269,7 @@ describe("MCP server", () => {
       ["get_validator", { hotkey }],
       ["fetch", { id: `validator:${hotkey}` }],
     ] as const;
-    // One hotkey on each of 128 subnets and root, then the hotkeys of others beside its own: 247 rows on the largest validator.
+    // One hotkey on each of 128 subnets and root, then the hotkeys of others beside its own, as many as the largest validator has.
     for (const counts of [
       [129, 129],
       [167, 129],
@@ -291,6 +291,39 @@ describe("MCP server", () => {
     assert.deepEqual(Object.keys(asked.data.monitoring[0]), ["subnet_id", "uid", "childkey_take"]);
     const parents = await read("get_validator", { hotkey, include: "monitoring", fields: "subnet_id,parents" });
     assert.deepEqual(parents.data.monitoring[0].parents, monitoring?.[0]?.parents, "a field asked by its name comes");
+    await session.close();
+  });
+
+  it("cuts whichever list is the longest, so that the rows asked for stay and the JSON reads", async () => {
+    const whole = example("/v2/validators/{hotkey}/") as Record<string, Record<string, unknown>[]>;
+    const repeated = (name: string, count: number) =>
+      Array.from({ length: count }, (_, n) => ({ ...whole[name]?.[n % (whole[name]?.length ?? 1)], n }));
+    const answer = {
+      ...whole,
+      monitoring: repeated("monitoring", 167),
+      delegators: repeated("delegators", 500),
+      history: repeated("history", 700),
+    };
+    const session = await mockServer((request) => {
+      const omitted = new URL(request.url).searchParams.get("omit")?.split(",") ?? [];
+      return json(Object.fromEntries(Object.entries(answer).filter(([name]) => !omitted.includes(name))));
+    });
+    const read = async (args: Record<string, unknown>) => {
+      const text = textOf(await session.call("get_validator", { hotkey, ...args }));
+      assert.ok(text.length <= 40_000, `${text.length} characters`);
+      return JSON.parse(text.split("\n\n")[1] ?? "") as Record<string, Record<string, unknown>[]>;
+    };
+    for (const block of ["delegators", "history"]) {
+      const { monitoring = [], [block]: other = [] } = await read({
+        include: `monitoring,${block}`,
+        page_size: 500,
+        fields: "subnet_id,uid",
+      });
+      assert.equal(monitoring.length, 167, `every row asked for, beside a long ${block}`);
+      assert.ok(other.length > 50, `${other.length} rows of ${block}`);
+    }
+    const both = await read({ include: "monitoring,delegators", page_size: 500, fields: "subnet_id,parents" });
+    assert.ok((both.monitoring?.length ?? 0) > 5 && (both.delegators?.length ?? 0) > 50, "two lists too long are both cut");
     await session.close();
   });
 
@@ -332,7 +365,10 @@ describe("MCP server", () => {
   it("keeps a cut answer within the cap, whatever the number and the size of its rows", async () => {
     let [count, width] = [0, 0];
     const session = await mockServer(() =>
-      json({ monitoring: Array.from({ length: count }, (_, n) => ({ subnet_id: n, stake: "9".repeat(width) })) }),
+      json({
+        monitoring: Array.from({ length: count }, (_, n) => ({ subnet_id: n, stake: "9".repeat(width) })),
+        stakes: Array.from({ length: 140 }, (_, n) => ({ subnet_id: n, stake: "9".repeat(20), percent: "9".repeat(width) })),
+      }),
     );
     for (count of [180, 300, 900, 2000])
       for (width = 100; width < 400; width += 13)
