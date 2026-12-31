@@ -1562,7 +1562,7 @@ export interface paths {
         };
         /**
          * Every subnet
-         * @description Every registered subnet, root (netuid 0) included, ordered by netuid, in one unpaginated response. The row of `/subnets/`, except that the chain's alpha buys come as `excess_tao_emission_percent`, the subnet's unrounded share of them, with `emission_is_enabled` beside it, and that it adds the subnet's `gamma_*` fields and its `flow_*` fields, TaoFlow v2's credited flow, rank and shares of the emission. `gamma_context` and `flow_context` carry their network-wide state.
+         * @description Every registered subnet, root (netuid 0) included, ordered by netuid, in one unpaginated response. The row of `/subnets/`, except that the chain's alpha buys come as `excess_tao_emission_percent`, the subnet's unrounded share of them, with `emission_is_enabled` beside it, and that it adds the subnet's `gamma_*` fields and its `flow_*` fields, TaoFlow v2's credited flow, rank and shares of the emission. `gamma_context` and `flow_context` carry their network-wide state. `omit` leaves out the row's heaviest blocks.
          *
          *     **Rate limit**: 300 requests per minute per IP (scope `explore`).
          *
@@ -2213,7 +2213,7 @@ export interface components {
             share_price: number | null;
             /**
              * Format: double
-             * @description The fund's `performance` as it stood at the snapshot; 1.0 on the one it starts from, null before it and where the fund held under 0.001 TAO.
+             * @description The fund's `performance` as it stood at the snapshot; 1.0 on the one it starts from, null before it and where the fund was worth under 5 TAO.
              */
             performance: number | null;
             /**
@@ -2307,7 +2307,7 @@ export interface components {
             redeemed_tao: number;
             /**
              * Format: double
-             * @description A ratio: `share_price` over its value at the fund's first daily snapshot of 0.001 TAO or more, 1.0 meaning flat; null on that snapshot's day and while the fund holds less than that. It starts again at the next snapshot once nearly everyone left, or once a swap of keys took the fund from this hotkey or brought one there: what is there is another fund. What the holders who came or left since changed in what a share holds is taken out, see `flow_gain`.
+             * @description A ratio: `share_price` over its value at the fund's first daily snapshot of 10 TAO or more, 1.0 meaning flat; null without one, on its day and while the fund is worth under 5 TAO. It starts again at the next one, what is there being another fund, once an exit or a purchase finds it worth under 5 TAO, once it spent a week there, once what those who left could not take outweighs the rest, or once a swap of keys took it from this hotkey or brought one there. What the holders who came or left since changed in what a share holds is taken out, see `flow_gain`.
              */
             performance: number | null;
             /**
@@ -2341,17 +2341,17 @@ export interface components {
             pricing_provisional: boolean | null;
             /**
              * Format: double
-             * @description A ratio: `share_price` over its value 1 day before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 3 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since.
+             * @description A ratio: `share_price` over its value 1 day before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 3 hours before then, when the fund was worth under 10 TAO there or is worth under 5 TAO now, or when its record started again since, as `performance` says.
              */
             performance_1d: number | null;
             /**
              * Format: double
-             * @description A ratio: `share_price` over its value 7 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 7 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since.
+             * @description A ratio: `share_price` over its value 7 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 7 hours before then, when the fund was worth under 10 TAO there or is worth under 5 TAO now, or when its record started again since, as `performance` says.
              */
             performance_7d: number | null;
             /**
              * Format: double
-             * @description A ratio: `share_price` over its value 30 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 30 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since.
+             * @description A ratio: `share_price` over its value 30 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 30 hours before then, when the fund was worth under 10 TAO there or is worth under 5 TAO now, or when its record started again since, as `performance` says.
              */
             performance_30d: number | null;
             /**
@@ -2508,7 +2508,7 @@ export interface components {
              * @description Chained NAV-weighted index of the funds' share prices, what holders who came or left changed taken out as in `performance`; 1.0 on the window's first point.
              */
             index: number;
-            /** @description Funds whose step entered the point; on the first point, the funds priced there. */
+            /** @description Funds whose step entered the point, none worth under 5 TAO; on the first point, the funds priced there. */
             funds: number;
         };
         /** @description `/v1/beta-baskets/{hotkey}/redemptions/`: newest first. `pagination.next_cursor` reads the next page at any depth. */
@@ -2579,7 +2579,7 @@ export interface components {
             redeemed_tao: number;
             /**
              * Format: double
-             * @description A ratio: `share_price` over its value at the fund's first daily snapshot of 0.001 TAO or more, 1.0 meaning flat; null on that snapshot's day and while the fund holds less than that. It starts again at the next snapshot once nearly everyone left, or once a swap of keys took the fund from this hotkey or brought one there: what is there is another fund. What the holders who came or left since changed in what a share holds is taken out, see `flow_gain`.
+             * @description A ratio: `share_price` over its value at the fund's first daily snapshot of 10 TAO or more, 1.0 meaning flat; null without one, on its day and while the fund is worth under 5 TAO. It starts again at the next one, what is there being another fund, once an exit or a purchase finds it worth under 5 TAO, once it spent a week there, once what those who left could not take outweighs the rest, or once a swap of keys took it from this hotkey or brought one there. What the holders who came or left since changed in what a share holds is taken out, see `flow_gain`.
              */
             performance: number | null;
             /**
@@ -2613,17 +2613,17 @@ export interface components {
             pricing_provisional: boolean | null;
             /**
              * Format: double
-             * @description A ratio: `share_price` over its value 1 day before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 3 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since.
+             * @description A ratio: `share_price` over its value 1 day before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 3 hours before then, when the fund was worth under 10 TAO there or is worth under 5 TAO now, or when its record started again since, as `performance` says.
              */
             performance_1d: number | null;
             /**
              * Format: double
-             * @description A ratio: `share_price` over its value 7 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 7 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since.
+             * @description A ratio: `share_price` over its value 7 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 7 hours before then, when the fund was worth under 10 TAO there or is worth under 5 TAO now, or when its record started again since, as `performance` says.
              */
             performance_7d: number | null;
             /**
              * Format: double
-             * @description A ratio: `share_price` over its value 30 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 30 hours before then, when the fund holds under 0.001 TAO at either end, or when nearly everyone left it, or a swap of keys took it from this hotkey or brought it there, since.
+             * @description A ratio: `share_price` over its value 30 days before the hour it was read, where a fund's hourly `history` of that length opens, what the holders who came or left since changed in what a share holds taken out; 1.0 means flat, null without an hourly point at most 30 hours before then, when the fund was worth under 10 TAO there or is worth under 5 TAO now, or when its record started again since, as `performance` says.
              */
             performance_30d: number | null;
             /**
@@ -3869,6 +3869,11 @@ export interface components {
             flow_maturity_blocks: number | null;
             /** @description In blocks. How long a flow takes to lose 63% of its weight (1 - 1/e). */
             flow_decay_blocks: number | null;
+            /**
+             * Format: double
+             * @description In TAO. The pool at which the emission counts half of a subnet's moving price, a larger one counting for more; 0 when the pool's size does not matter. Set by root, since runtime 603.
+             */
+            flow_liquidity_k_tao: number | null;
         };
         /** @description The network-wide gamma state, the same for every subnet. */
         GammaContext: {
@@ -4947,6 +4952,94 @@ export interface components {
          * @enum {string}
          */
         ModeEnum: "legacy" | "safe";
+        MonitoringParent: {
+            /** @description The parent hotkey. */
+            hotkey: string;
+            /**
+             * Format: double
+             * @description A fraction from 0 to 1: the share of the parent's stake lent to this child.
+             */
+            proportion: number;
+            /**
+             * Format: double
+             * @description Percent: the child's take on what this parent's stake earns, at least the subnet's floor.
+             */
+            childkey_take: number;
+            /** @description `ACTIVE` or `PENDING`. */
+            status: string;
+            /** @description The block a `PENDING` set applies at; null on `ACTIVE`. */
+            pending_activation_block: number | null;
+            /**
+             * Format: double
+             * @description In TAO. The root stake delegated to the parent hotkey, all nominators included.
+             */
+            root_stake: number;
+            /**
+             * Format: double
+             * @description In alpha. The stake delegated to the parent hotkey on this subnet, all nominators included.
+             */
+            alpha_stake: number;
+            /**
+             * Format: double
+             * @description In alpha. The stake weight: `alpha_stake` plus the TAO weight times `root_stake`.
+             */
+            stake_weight: number;
+            /**
+             * Format: double
+             * @description In alpha. `proportion` times `stake_weight`, the weight this parent lends the child.
+             */
+            delegated_stake_weight: number;
+            /**
+             * Format: double
+             * @description Percent: the parent's own yield on this subnet over the last 7 full days, as a simple annual rate. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apr_7d?: number | null;
+            /**
+             * Format: double
+             * @description Percent: `apr_7d` compounded every epoch. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apy_7d?: number | null;
+            /**
+             * Format: double
+             * @description Percent: the parent's own yield on this subnet over the last 30 full days, as a simple annual rate. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apr_30d?: number | null;
+            /**
+             * Format: double
+             * @description Percent: `apr_30d` compounded every epoch. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apy_30d?: number | null;
+            /**
+             * Format: double
+             * @description Percent: the parent's own yield on this subnet over the last 90 full days, as a simple annual rate. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apr_90d?: number | null;
+            /**
+             * Format: double
+             * @description Percent: `apr_90d` compounded every epoch. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apy_90d?: number | null;
+            /**
+             * Format: double
+             * @description Percent: the parent's own yield on this subnet over the last 180 full days, as a simple annual rate. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apr_180d?: number | null;
+            /**
+             * Format: double
+             * @description Percent: `apr_180d` compounded every epoch. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apy_180d?: number | null;
+            /**
+             * Format: double
+             * @description Percent: the parent's own yield on this subnet over the last 365 full days, as a simple annual rate. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apr_365d?: number | null;
+            /**
+             * Format: double
+             * @description Percent: `apr_365d` compounded every epoch. Null when not computed yet. Absent with `?omit=parent_yields`.
+             */
+            apy_365d?: number | null;
+        };
         /** @description One multisig account with its latest operations. */
         MultisigAccountDetail: {
             /** @description The multisig's address, SS58 prefix 42. */
@@ -5221,7 +5314,7 @@ export interface components {
             flow_net_tao: number | null;
             /**
              * Format: double
-             * @description In TAO: `flow_net_tao` less the purchases still maturing, the flow TaoFlow v2 ranks the subnets by. Null before.
+             * @description In TAO: `flow_net_tao` less the purchases still maturing, the flow TaoFlow v2 ranks the subnets by. Until runtime 603 (2026-12-27 20:00 UTC) it also left out the TAO that closed shorts had put back lately, so it rises by about 22,600 TAO there without a purchase. Null before.
              */
             flow_credited_tao: number | null;
             /**
@@ -6491,7 +6584,7 @@ export interface components {
             since: string;
             /** @description Block of the coldkey's last claim of this fund. Null when it never claimed it. */
             last_claim_block: number | null;
-            /** @description Fund shares its root stake earned since `since` and still owed, in raw `BasketShares` units, with any its last claim paid ahead of their minting. */
+            /** @description Fund shares its root stake earned since `since` and still owed, in raw `BasketShares` units. A dividend that waits for its shares counts as it is earned, for those it is worth. */
             dividend_shares: number;
             /**
              * Format: double
@@ -6513,7 +6606,7 @@ export interface components {
              * @description Its root stake on this validator now (τ).
              */
             stake_tao: number;
-            /** @description False when stake was held for over a day before the first rate point of the window, the fund's rate fell (a new fund life), the chain counts more shares as claimed than this stake ever earned and so owes it none yet, or a coldkey swap merged two stakes, one of which had already claimed or sold. */
+            /** @description False when stake was held for over a day before the first rate point of the window, the fund began a new life (its rate fell, a swap of hotkeys on root took it away or brought another, or it stood without shares for over a week), the chain counts more shares as claimed than this stake ever earned and so owes it none yet, or a coldkey swap merged two stakes, one of which had already claimed or sold. */
             complete: boolean;
             /**
              * Format: double
@@ -7516,7 +7609,7 @@ export interface components {
             flow_rank: number | null;
             /**
              * Format: double
-             * @description A fraction from 0 to 1 of the subnet's moving price: what the chain counts of it to share the emission out, less while the pool's TAO is recent. Also null on a subnet the chain does not emit to. Null on root and before the first read.
+             * @description A fraction from 0 to 1 of the subnet's moving price: what the chain counts of it to share the emission out, less while the pool's TAO is recent and, since runtime 603 (2026-12-27), the smaller the pool: times `T / (T + K)`, T being its TAO and K `flow_liquidity_k_tao` in `flow_context`. Also null on a subnet the chain does not emit to. Null on root and before the first read.
              */
             flow_price_maturity: number | null;
             /**
@@ -7902,14 +7995,14 @@ export interface components {
             flow_net_tao: number | null;
             /**
              * Format: double
-             * @description In TAO. `flow_net_tao` less the purchases still maturing: the flow TaoFlow v2 ranks the subnets by. Null before the chain kept it (2026-12-18) and for a day read before the column.
+             * @description In TAO. `flow_net_tao` less the purchases still maturing: the flow TaoFlow v2 ranks the subnets by. Until runtime 603 (2026-12-27 20:00 UTC) it also left out the TAO that closed shorts had put back lately, so it rises there without a purchase. Null before the chain kept it (2026-12-18) and for a day read before the column.
              */
             flow_credited_tao: number | null;
             /** @description The subnet's place by `flow_credited_tao` over the square root of its pool's TAO, 1 the first; 0 when the chain does not rank it. Null before the chain kept it (2026-12-18) and for a day read before the column. */
             flow_rank: number | null;
             /**
              * Format: double
-             * @description A fraction from 0 to 1 of the subnet's moving price: what the chain counts of it to share the emission out, less while the pool's TAO is recent. Also null on a subnet the chain does not emit to. Null before the chain kept it (2026-12-18) and for a day read before the column.
+             * @description A fraction from 0 to 1 of the subnet's moving price: what the chain counts of it to share the emission out, less while the pool's TAO is recent and, since runtime 603 (2026-12-27), the smaller the pool: times `T / (T + K)`, T being its TAO and K `flow_liquidity_k_tao` in `flow_context`. Also null on a subnet the chain does not emit to. Null before the chain kept it (2026-12-18) and for a day read before the column.
              */
             flow_price_maturity: number | null;
             /**
@@ -7956,10 +8049,343 @@ export interface components {
             /** @description The network-wide figures each row's `dereg` is computed against. */
             dereg_context: components["schemas"]["DeregContext"];
         };
+        /** @description One row of `/v2/subnets/`, whose heaviest blocks `?omit=` leaves out: `conviction`, the `depth_*` fields and `sparkline_7d`. */
+        SubnetListRowV2: {
+            /** @description Netuid. */
+            id: number;
+            /** @description The subnet token's symbol, often a single non-Latin character. */
+            symbol: string;
+            /** @description The name the owner's on-chain identity gives the subnet, else the chain's default name for the netuid. */
+            name: string;
+            /** @description The identity its owner published on chain; null when there is none. */
+            identity: components["schemas"]["SubnetIdentity"] | null;
+            /** @description Owner coldkey SS58. */
+            owner: string | null;
+            /** @description The block at which the current subnet registered on this netuid; null on root. */
+            first_block: number | null;
+            /**
+             * Format: date-time
+             * @description The time of `first_block`; null on root or when that block is not indexed.
+             */
+            registered_at: string | null;
+            /** @description The conviction locks that decide ownership; null until they are first read. Absent with `?omit=conviction`. */
+            conviction?: components["schemas"]["Conviction"] | null;
+            /** @description The subnet's deregistration risk; null on root and on a destroyed subnet. */
+            dereg: components["schemas"]["SubnetDereg"] | null;
+            /**
+             * Format: double
+             * @description In TAO per alpha. The spot price of the subnet token; 1 on root.
+             */
+            price: number;
+            /**
+             * Format: double
+             * @description In TAO per alpha. The chain's moving average of the price, which ranks deregistration; 0 until it starts.
+             */
+            moving_price: number;
+            /**
+             * Format: double
+             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
+             */
+            price_evolution_h_1: number | null;
+            /**
+             * Format: double
+             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
+             */
+            price_evolution_h_24: number | null;
+            /**
+             * Format: double
+             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
+             */
+            price_evolution_d_7: number | null;
+            /**
+             * Format: double
+             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
+             */
+            price_evolution_d_30: number | null;
+            /**
+             * Format: double
+             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
+             */
+            price_evolution_d_90: number | null;
+            /** @description In TAO per alpha. The last close of each 4-hour bucket over 7 days, oldest first; null under 2 points. Absent with `?omit=sparkline_7d`. */
+            sparkline_7d?: number[] | null;
+            /** @description How many leading sparkline points come from the netuid's previous subnet. Usually 0. */
+            sparkline_7d_foreign: number;
+            /**
+             * Format: double
+             * @description In TAO. Circulating alpha, the pool reserve plus stake less burned and chain-held alpha, times the moving price, or spot while it is 0. On root, the TAO staked.
+             */
+            market_cap: number;
+            /**
+             * Format: double
+             * @description In TAO. Fully diluted value: the 21 million alpha cap times the moving price, or spot while it is 0.
+             */
+            fdv: number;
+            /**
+             * Format: double
+             * @description In USD. `fdv` at the latest TAO price.
+             */
+            fdv_usd: number;
+            /**
+             * Format: double
+             * @description In alpha. Issued supply: the pool reserve plus stake, burned and chain-held alpha included.
+             */
+            total_supply: number;
+            /**
+             * Format: double
+             * @description In TAO per block. What the subnet receives each block: the pool injection plus the chain's alpha buys.
+             */
+            emission_value: number | null;
+            /**
+             * Format: double
+             * @description Percent of the network's TAO emission per block.
+             */
+            emission_percent: number | null;
+            /**
+             * Format: double
+             * @description Percent of miner incentive earned by the owner's own uids, which the chain withholds.
+             */
+            emission_miner_burn: number | null;
+            /** @description The owner, validator and miner shares of alpha emission, adding up to 1. Null on root and before they are first read. */
+            emission_weights: components["schemas"]["EmissionWeights"] | null;
+            /**
+             * Format: double
+             * @description Percent change of `emission_percent` against the share stored a day earlier; null when none.
+             */
+            emission_evolution_d_1: number | null;
+            /**
+             * Format: double
+             * @description Percent change of `emission_percent` against the share stored 30 days earlier; null when none.
+             */
+            emission_evolution_d_30: number | null;
+            /**
+             * Format: double
+             * @description Percent of the network's TAO emission at request time, unrounded. Not a moving average, despite the name.
+             */
+            emission_ema_percent: number | null;
+            /**
+             * Format: double
+             * @description In TAO. The current burn to register a neuron on this subnet.
+             */
+            registration_cost: number;
+            /** @description In blocks. Blocks since the subnet's last epoch. */
+            blocks_since_epoch: number;
+            /** @description In blocks. Blocks between two epochs. */
+            tempo: number;
+            /** @description Legacy field, always 0. */
+            modality: number;
+            /**
+             * Format: double
+             * @description In TAO per block. The TAO injected into the pool each block.
+             */
+            tao_in_emission: number | null;
+            /**
+             * Format: double
+             * @description In TAO per block. The TAO the chain spends each block buying this subnet's alpha.
+             */
+            excess_tao_emission: number | null;
+            /**
+             * Format: double
+             * @description In alpha per block. The alpha injected into the pool reserve each block.
+             */
+            alpha_in_emission: number | null;
+            /**
+             * Format: double
+             * @description In alpha per block. The alpha emitted each block to the owner, validators and miners.
+             */
+            alpha_out_emission: number | null;
+            /**
+             * Format: double
+             * @description Always null: the chain no longer updates its moving average of TAO flow.
+             */
+            inflow: number | null;
+            /**
+             * Format: double
+             * @description Always null: the chain no longer updates its moving average of TAO flow.
+             */
+            outflow: number | null;
+            /**
+             * Format: double
+             * @description In TAO, despite the name. The TAO reserve of this subnet's pool.
+             */
+            root_in_pool: number | null;
+            /**
+             * Format: double
+             * @description In alpha. The alpha reserve of this subnet's pool.
+             */
+            alpha_in_pool: number | null;
+            /**
+             * Format: double
+             * @description In alpha. The alpha outside the pool, burned and chain-held included; on root, the TAO staked.
+             */
+            alpha_stake: number;
+            /**
+             * Format: double
+             * @description In alpha. The part of `alpha_stake` on no indexed stake position, burned and chain-held alpha included.
+             */
+            alpha_outstanding: number | null;
+            /**
+             * Format: double
+             * @description Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool.
+             */
+            adr: number | null;
+            /**
+             * Format: double
+             * @description A fraction from 0 to 1, the chain's RootProp: root stakers take 0.41 times it of the alpha emission, capped by the validators' share.
+             */
+            root_proportion: number | null;
+            /** @description In alpha rao. The alpha burned by burn transactions since this subnet registered, protocol burns excluded. */
+            total_alpha_burned: number;
+            /** @description In alpha rao. The chain's own burn counter for the subnet's current occupant, `alpha_burned_counter_overcount` included. Null before it is first read. */
+            alpha_burned_counter: number | null;
+            /** @description In alpha rao. The chain's burn counter when the current subnet took this netuid. */
+            alpha_burned_inherited: number;
+            /** @description In alpha rao. What this occupant burned before the chain counted burns, already inside `alpha_burned_all_time`: never add the two. */
+            alpha_burned_precounter: number | null;
+            /** @description In alpha rao. What the subnet's current occupant burned over its life, every burn path included: `alpha_burned_counter` less `alpha_burned_counter_overcount`. Null before the counter is first read. */
+            alpha_burned_all_time: number | null;
+            /** @description In alpha rao. Alpha the chain's counter holds as burned that was never burned: root dividends still owed to root stakers when the counter started on 2026-05-28, later staked to them. 0 for a subnet registered after the counter started. */
+            alpha_burned_counter_overcount: number;
+            /** @description In alpha rao. What this occupant recycled, already out of the supply, so no ratio subtracts it. */
+            alpha_recycled_counter: number | null;
+            /** @description In alpha rao. The chain's recycle counter when the current subnet took this netuid. */
+            alpha_recycled_inherited: number;
+            /** @description In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root. */
+            alpha_chain_owned: number | null;
+            /** @description In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one. */
+            alpha_lifted: number;
+            /** @description Distinct hotkeys other than the owner's that the last epoch paid for mining. */
+            active_miners: number | null;
+            /** @description Distinct coldkeys holding stake on this subnet. */
+            holders_count: number;
+            /**
+             * Format: double
+             * @description A fraction from 0 to 1: the normalised Herfindahl index of holder stakes, 0 for equal holders and 1 for a single one.
+             */
+            hhi_normalized: number;
+            /** @description The fewest holders whose stake together exceeds half; 0 when not measured. */
+            nakamoto_coefficient: number;
+            /**
+             * Format: double
+             * @description A fraction from 0 to 1: the stake share of the 10 largest holders.
+             */
+            top10_share: number;
+            /** @description False when the last holder read found fewer than 2 holders outside the owner's own stake: `hhi_normalized`, `nakamoto_coefficient` and `top10_share` then read 0 and measure nothing. */
+            concentration_measured: boolean;
+            /** @description Incentive mechanisms on this subnet. */
+            mechanism_count: number;
+            /** @description Whole percent of emission per mechanism; `[]` when unset, which splits emission evenly. */
+            mechanism_emission_split: unknown;
+            /**
+             * Format: double
+             * @description In TAO. What a buyer spends, fee included, to raise the pool price by 2 percent. Absent with `?omit=depth`.
+             */
+            depth_up_2pct?: number | null;
+            /**
+             * Format: double
+             * @description In USD. `depth_up_2pct` at the latest TAO price. Absent with `?omit=depth`.
+             */
+            depth_up_2pct_usd?: number | null;
+            /**
+             * Format: double
+             * @description In TAO. What the pool pays sellers while its price falls by 2 percent. Absent with `?omit=depth`.
+             */
+            depth_down_2pct?: number | null;
+            /**
+             * Format: double
+             * @description In USD. `depth_down_2pct` at the latest TAO price. Absent with `?omit=depth`.
+             */
+            depth_down_2pct_usd?: number | null;
+            /**
+             * Format: double
+             * @description In TAO. What a buyer spends, fee included, to raise the pool price by 5 percent. Absent with `?omit=depth`.
+             */
+            depth_up_5pct?: number | null;
+            /**
+             * Format: double
+             * @description In USD. `depth_up_5pct` at the latest TAO price. Absent with `?omit=depth`.
+             */
+            depth_up_5pct_usd?: number | null;
+            /**
+             * Format: double
+             * @description In TAO. What the pool pays sellers while its price falls by 5 percent. Absent with `?omit=depth`.
+             */
+            depth_down_5pct?: number | null;
+            /**
+             * Format: double
+             * @description In USD. `depth_down_5pct` at the latest TAO price. Absent with `?omit=depth`.
+             */
+            depth_down_5pct_usd?: number | null;
+            /**
+             * Format: double
+             * @description In TAO. Swap volume through the pool over the last 24 hours, refreshed hourly at most.
+             */
+            volume_24h: number | null;
+            /**
+             * Format: double
+             * @description In USD. `volume_24h` at the latest TAO price, not the price at trade time.
+             */
+            volume_24h_usd: number | null;
+            /**
+             * Format: double
+             * @description Percent: this subnet's share of the TAO the chain spends buying alpha across subnets, unrounded.
+             */
+            excess_tao_emission_percent: number | null;
+            /** @description Whether the subnet receives TAO emission, which governance can switch off; null on root. */
+            emission_is_enabled: boolean | null;
+            /** @description Over 65,535, so 33 is 0.05%. What the pool takes off the input of every swap: the subnet's own rate, else the default root sets for every other pool. Null on root and before the first read. */
+            swap_fee_rate: number | null;
+            /** @description Whether gamma can be minted on this subnet; `gamma_context.gamma_enabled` must hold too. Null on root and before the first read. */
+            gamma_enabled: boolean | null;
+            /** @description Whether other subnets may pay shares of their alpha emission into this subnet's gamma. Null on root and before the first read. */
+            gamma_emission_whitelisted: boolean | null;
+            /**
+             * Format: double
+             * @description In TAO per alpha. The most a mint values this subnet's alpha at: it uses the lower of this and spot. Null on root and before the first read.
+             */
+            gamma_price: number | null;
+            /** @description In gamma units, 10^9 per gamma. The gamma held in this subnet's deposits. Null on root and before the first read. */
+            gamma_supply: number | null;
+            /** @description Open gamma deposits on this subnet, empty ones included. Null on root and before the first read. */
+            gamma_deposits: number | null;
+            /** @description The shares of this subnet's alpha emission paid into other subnets' gamma, by target netuid; `[]` for none. Null on root and before the first read. */
+            gamma_emission_shares: components["schemas"]["GammaShare"][] | null;
+            /** @description In alpha rao. Emission accrued to the gamma shares since an epoch last allotted it to them. Null on root and before the first read. */
+            gamma_emission_pending: number | null;
+            /** @description In alpha rao. Emission allotted to the gamma shares and not converted into gamma yet. Null on root and before the first read. */
+            gamma_emission_unconverted: number | null;
+            /**
+             * Format: double
+             * @description In TAO. What was bought into the subnet's pool less what was sold out of it since block 9,750,434 (2026-12-18) or its registration, each flow weighing less as it ages. Null on root and before the first read.
+             */
+            flow_net_tao: number | null;
+            /**
+             * Format: double
+             * @description In TAO. `flow_net_tao` less the purchases still maturing: the flow TaoFlow v2 ranks the subnets by. Null on root and before the first read.
+             */
+            flow_credited_tao: number | null;
+            /** @description The subnet's place by `flow_credited_tao` over the square root of its pool's TAO, 1 the first; 0 when the chain does not rank it. Null on root and before the first read. */
+            flow_rank: number | null;
+            /**
+             * Format: double
+             * @description A fraction from 0 to 1 of the subnet's moving price: what the chain counts of it to share the emission out, less while the pool's TAO is recent and, since runtime 603 (2026-12-27), the smaller the pool: times `T / (T + K)`, T being its TAO and K `flow_liquidity_k_tao` in `flow_context`. Also null on a subnet the chain does not emit to. Null on root and before the first read.
+             */
+            flow_price_maturity: number | null;
+            /**
+             * Format: double
+             * @description Percent: the subnet's share of the TAO emission without the Flow Gate. Null on root and before the first read.
+             */
+            flow_gate_off_percent: number | null;
+            /**
+             * Format: double
+             * @description Percent: its share with the Flow Gate, which weighs each subnet by its `flow_rank`, whether the chain has it on or not. Null on root and before the first read.
+             */
+            flow_gate_on_percent: number | null;
+        };
         /** @description Every subnet, root included, with the deregistration context every row shares. Not paginated. */
         SubnetListV2: {
             /** @description Ordered by netuid. */
-            results: components["schemas"]["SubnetRowV2"][];
+            results: components["schemas"]["SubnetListRowV2"][];
             /** @description The network-wide figures each row's `dereg` is computed against. */
             dereg_context: components["schemas"]["DeregContext"];
             /** @description Whether gamma can be minted at all, and the TAO/USD price that values a mint. The same for every subnet. */
@@ -8461,344 +8887,6 @@ export interface components {
              * @description In USD. `volume_24h` at the latest TAO price, not the price at trade time.
              */
             volume_24h_usd: number | null;
-        };
-        /**
-         * @description One subnet, `/v2/` shape: the chain's alpha buys come as `excess_tao_emission_percent` alone, `emission_ema_percent` is
-         *     unrounded, and `emission_is_enabled`, the gamma and the flow fields are added. Gamma is the subnet's service credit, minted by
-         *     burning its alpha, one gamma per US dollar it is worth. The flows are TaoFlow v2's, which ranks the subnets by the TAO they
-         *     attract and keep.
-         */
-        SubnetRowV2: {
-            /** @description Netuid. */
-            id: number;
-            /** @description The subnet token's symbol, often a single non-Latin character. */
-            symbol: string;
-            /** @description The name the owner's on-chain identity gives the subnet, else the chain's default name for the netuid. */
-            name: string;
-            /** @description The identity its owner published on chain; null when there is none. */
-            identity: components["schemas"]["SubnetIdentity"] | null;
-            /** @description Owner coldkey SS58. */
-            owner: string | null;
-            /** @description The block at which the current subnet registered on this netuid; null on root. */
-            first_block: number | null;
-            /**
-             * Format: date-time
-             * @description The time of `first_block`; null on root or when that block is not indexed.
-             */
-            registered_at: string | null;
-            /** @description The conviction locks that decide ownership; null until they are first read. */
-            conviction: components["schemas"]["Conviction"] | null;
-            /** @description The subnet's deregistration risk; null on root and on a destroyed subnet. */
-            dereg: components["schemas"]["SubnetDereg"] | null;
-            /**
-             * Format: double
-             * @description In TAO per alpha. The spot price of the subnet token; 1 on root.
-             */
-            price: number;
-            /**
-             * Format: double
-             * @description In TAO per alpha. The chain's moving average of the price, which ranks deregistration; 0 until it starts.
-             */
-            moving_price: number;
-            /**
-             * Format: double
-             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
-             */
-            price_evolution_h_1: number | null;
-            /**
-             * Format: double
-             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
-             */
-            price_evolution_h_24: number | null;
-            /**
-             * Format: double
-             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
-             */
-            price_evolution_d_7: number | null;
-            /**
-             * Format: double
-             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
-             */
-            price_evolution_d_30: number | null;
-            /**
-             * Format: double
-             * @description Percent change of the spot price over the window; null without a price at its start, as for a window older than the subnet.
-             */
-            price_evolution_d_90: number | null;
-            /** @description In TAO per alpha. The last close of each 4-hour bucket over 7 days, oldest first; null under 2 points. */
-            sparkline_7d: number[] | null;
-            /** @description How many leading sparkline points come from the netuid's previous subnet. Usually 0. */
-            sparkline_7d_foreign: number;
-            /**
-             * Format: double
-             * @description In TAO. Circulating alpha, the pool reserve plus stake less burned and chain-held alpha, times the moving price, or spot while it is 0. On root, the TAO staked.
-             */
-            market_cap: number;
-            /**
-             * Format: double
-             * @description In TAO. Fully diluted value: the 21 million alpha cap times the moving price, or spot while it is 0.
-             */
-            fdv: number;
-            /**
-             * Format: double
-             * @description In USD. `fdv` at the latest TAO price.
-             */
-            fdv_usd: number;
-            /**
-             * Format: double
-             * @description In alpha. Issued supply: the pool reserve plus stake, burned and chain-held alpha included.
-             */
-            total_supply: number;
-            /**
-             * Format: double
-             * @description In TAO per block. What the subnet receives each block: the pool injection plus the chain's alpha buys.
-             */
-            emission_value: number | null;
-            /**
-             * Format: double
-             * @description Percent of the network's TAO emission per block.
-             */
-            emission_percent: number | null;
-            /**
-             * Format: double
-             * @description Percent of miner incentive earned by the owner's own uids, which the chain withholds.
-             */
-            emission_miner_burn: number | null;
-            /** @description The owner, validator and miner shares of alpha emission, adding up to 1. Null on root and before they are first read. */
-            emission_weights: components["schemas"]["EmissionWeights"] | null;
-            /**
-             * Format: double
-             * @description Percent change of `emission_percent` against the share stored a day earlier; null when none.
-             */
-            emission_evolution_d_1: number | null;
-            /**
-             * Format: double
-             * @description Percent change of `emission_percent` against the share stored 30 days earlier; null when none.
-             */
-            emission_evolution_d_30: number | null;
-            /**
-             * Format: double
-             * @description Percent of the network's TAO emission at request time, unrounded. Not a moving average, despite the name.
-             */
-            emission_ema_percent: number | null;
-            /**
-             * Format: double
-             * @description In TAO. The current burn to register a neuron on this subnet.
-             */
-            registration_cost: number;
-            /** @description In blocks. Blocks since the subnet's last epoch. */
-            blocks_since_epoch: number;
-            /** @description In blocks. Blocks between two epochs. */
-            tempo: number;
-            /** @description Legacy field, always 0. */
-            modality: number;
-            /**
-             * Format: double
-             * @description In TAO per block. The TAO injected into the pool each block.
-             */
-            tao_in_emission: number | null;
-            /**
-             * Format: double
-             * @description In TAO per block. The TAO the chain spends each block buying this subnet's alpha.
-             */
-            excess_tao_emission: number | null;
-            /**
-             * Format: double
-             * @description In alpha per block. The alpha injected into the pool reserve each block.
-             */
-            alpha_in_emission: number | null;
-            /**
-             * Format: double
-             * @description In alpha per block. The alpha emitted each block to the owner, validators and miners.
-             */
-            alpha_out_emission: number | null;
-            /**
-             * Format: double
-             * @description Always null: the chain no longer updates its moving average of TAO flow.
-             */
-            inflow: number | null;
-            /**
-             * Format: double
-             * @description Always null: the chain no longer updates its moving average of TAO flow.
-             */
-            outflow: number | null;
-            /**
-             * Format: double
-             * @description In TAO, despite the name. The TAO reserve of this subnet's pool.
-             */
-            root_in_pool: number | null;
-            /**
-             * Format: double
-             * @description In alpha. The alpha reserve of this subnet's pool.
-             */
-            alpha_in_pool: number | null;
-            /**
-             * Format: double
-             * @description In alpha. The alpha outside the pool, burned and chain-held included; on root, the TAO staked.
-             */
-            alpha_stake: number;
-            /**
-             * Format: double
-             * @description In alpha. The part of `alpha_stake` on no indexed stake position, burned and chain-held alpha included.
-             */
-            alpha_outstanding: number | null;
-            /**
-             * Format: double
-             * @description Alpha distribution ratio: alpha held by participants over alpha in the pool. Burned alpha, chain-held alpha and the alpha open longs took out of the pool are left out. Above 1, holders hold more than the pool backs. Null on an empty pool.
-             */
-            adr: number | null;
-            /**
-             * Format: double
-             * @description A fraction from 0 to 1, the chain's RootProp: root stakers take 0.41 times it of the alpha emission, capped by the validators' share.
-             */
-            root_proportion: number | null;
-            /** @description In alpha rao. The alpha burned by burn transactions since this subnet registered, protocol burns excluded. */
-            total_alpha_burned: number;
-            /** @description In alpha rao. The chain's own burn counter for the subnet's current occupant, `alpha_burned_counter_overcount` included. Null before it is first read. */
-            alpha_burned_counter: number | null;
-            /** @description In alpha rao. The chain's burn counter when the current subnet took this netuid. */
-            alpha_burned_inherited: number;
-            /** @description In alpha rao. What this occupant burned before the chain counted burns, already inside `alpha_burned_all_time`: never add the two. */
-            alpha_burned_precounter: number | null;
-            /** @description In alpha rao. What the subnet's current occupant burned over its life, every burn path included: `alpha_burned_counter` less `alpha_burned_counter_overcount`. Null before the counter is first read. */
-            alpha_burned_all_time: number | null;
-            /** @description In alpha rao. Alpha the chain's counter holds as burned that was never burned: root dividends still owed to root stakers when the counter started on 2026-05-28, later staked to them. 0 for a subnet registered after the counter started. */
-            alpha_burned_counter_overcount: number;
-            /** @description In alpha rao. What this occupant recycled, already out of the supply, so no ratio subtracts it. */
-            alpha_recycled_counter: number | null;
-            /** @description In alpha rao. The chain's recycle counter when the current subnet took this netuid. */
-            alpha_recycled_inherited: number;
-            /** @description In alpha rao. Alpha the chain bought with excess TAO and still holds: inside `alpha_stake`, on no hotkey, never sold and not burned. Null on root. */
-            alpha_chain_owned: number | null;
-            /** @description In alpha rao. Alpha the open longs took out of the pool, back in it when each one ends: inside `alpha_stake`, held by no one. */
-            alpha_lifted: number;
-            /** @description Distinct hotkeys other than the owner's that the last epoch paid for mining. */
-            active_miners: number | null;
-            /** @description Distinct coldkeys holding stake on this subnet. */
-            holders_count: number;
-            /**
-             * Format: double
-             * @description A fraction from 0 to 1: the normalised Herfindahl index of holder stakes, 0 for equal holders and 1 for a single one.
-             */
-            hhi_normalized: number;
-            /** @description The fewest holders whose stake together exceeds half; 0 when not measured. */
-            nakamoto_coefficient: number;
-            /**
-             * Format: double
-             * @description A fraction from 0 to 1: the stake share of the 10 largest holders.
-             */
-            top10_share: number;
-            /** @description False when the last holder read found fewer than 2 holders outside the owner's own stake: `hhi_normalized`, `nakamoto_coefficient` and `top10_share` then read 0 and measure nothing. */
-            concentration_measured: boolean;
-            /** @description Incentive mechanisms on this subnet. */
-            mechanism_count: number;
-            /** @description Whole percent of emission per mechanism; `[]` when unset, which splits emission evenly. */
-            mechanism_emission_split: unknown;
-            /**
-             * Format: double
-             * @description In TAO. What a buyer spends, fee included, to raise the pool price by 2 percent.
-             */
-            depth_up_2pct: number | null;
-            /**
-             * Format: double
-             * @description In USD. `depth_up_2pct` at the latest TAO price.
-             */
-            depth_up_2pct_usd: number | null;
-            /**
-             * Format: double
-             * @description In TAO. What the pool pays sellers while its price falls by 2 percent.
-             */
-            depth_down_2pct: number | null;
-            /**
-             * Format: double
-             * @description In USD. `depth_down_2pct` at the latest TAO price.
-             */
-            depth_down_2pct_usd: number | null;
-            /**
-             * Format: double
-             * @description In TAO. What a buyer spends, fee included, to raise the pool price by 5 percent.
-             */
-            depth_up_5pct: number | null;
-            /**
-             * Format: double
-             * @description In USD. `depth_up_5pct` at the latest TAO price.
-             */
-            depth_up_5pct_usd: number | null;
-            /**
-             * Format: double
-             * @description In TAO. What the pool pays sellers while its price falls by 5 percent.
-             */
-            depth_down_5pct: number | null;
-            /**
-             * Format: double
-             * @description In USD. `depth_down_5pct` at the latest TAO price.
-             */
-            depth_down_5pct_usd: number | null;
-            /**
-             * Format: double
-             * @description In TAO. Swap volume through the pool over the last 24 hours, refreshed hourly at most.
-             */
-            volume_24h: number | null;
-            /**
-             * Format: double
-             * @description In USD. `volume_24h` at the latest TAO price, not the price at trade time.
-             */
-            volume_24h_usd: number | null;
-            /**
-             * Format: double
-             * @description Percent: this subnet's share of the TAO the chain spends buying alpha across subnets, unrounded.
-             */
-            excess_tao_emission_percent: number | null;
-            /** @description Whether the subnet receives TAO emission, which governance can switch off; null on root. */
-            emission_is_enabled: boolean | null;
-            /** @description Over 65,535, so 33 is 0.05%. What the pool takes off the input of every swap: the subnet's own rate, else the default root sets for every other pool. Null on root and before the first read. */
-            swap_fee_rate: number | null;
-            /** @description Whether gamma can be minted on this subnet; `gamma_context.gamma_enabled` must hold too. Null on root and before the first read. */
-            gamma_enabled: boolean | null;
-            /** @description Whether other subnets may pay shares of their alpha emission into this subnet's gamma. Null on root and before the first read. */
-            gamma_emission_whitelisted: boolean | null;
-            /**
-             * Format: double
-             * @description In TAO per alpha. The most a mint values this subnet's alpha at: it uses the lower of this and spot. Null on root and before the first read.
-             */
-            gamma_price: number | null;
-            /** @description In gamma units, 10^9 per gamma. The gamma held in this subnet's deposits. Null on root and before the first read. */
-            gamma_supply: number | null;
-            /** @description Open gamma deposits on this subnet, empty ones included. Null on root and before the first read. */
-            gamma_deposits: number | null;
-            /** @description The shares of this subnet's alpha emission paid into other subnets' gamma, by target netuid; `[]` for none. Null on root and before the first read. */
-            gamma_emission_shares: components["schemas"]["GammaShare"][] | null;
-            /** @description In alpha rao. Emission accrued to the gamma shares since an epoch last allotted it to them. Null on root and before the first read. */
-            gamma_emission_pending: number | null;
-            /** @description In alpha rao. Emission allotted to the gamma shares and not converted into gamma yet. Null on root and before the first read. */
-            gamma_emission_unconverted: number | null;
-            /**
-             * Format: double
-             * @description In TAO. What was bought into the subnet's pool less what was sold out of it since block 9,750,434 (2026-12-18) or its registration, each flow weighing less as it ages. Null on root and before the first read.
-             */
-            flow_net_tao: number | null;
-            /**
-             * Format: double
-             * @description In TAO. `flow_net_tao` less the purchases still maturing: the flow TaoFlow v2 ranks the subnets by. Null on root and before the first read.
-             */
-            flow_credited_tao: number | null;
-            /** @description The subnet's place by `flow_credited_tao` over the square root of its pool's TAO, 1 the first; 0 when the chain does not rank it. Null on root and before the first read. */
-            flow_rank: number | null;
-            /**
-             * Format: double
-             * @description A fraction from 0 to 1 of the subnet's moving price: what the chain counts of it to share the emission out, less while the pool's TAO is recent. Also null on a subnet the chain does not emit to. Null on root and before the first read.
-             */
-            flow_price_maturity: number | null;
-            /**
-             * Format: double
-             * @description Percent: the subnet's share of the TAO emission without the Flow Gate. Null on root and before the first read.
-             */
-            flow_gate_off_percent: number | null;
-            /**
-             * Format: double
-             * @description Percent: its share with the Flow Gate, which weighs each subnet by its `flow_rank`, whether the chain has it on or not. Null on root and before the first read.
-             */
-            flow_gate_on_percent: number | null;
         };
         /**
          * @description One validator hotkey of the subnet. On root (netuid 0) the yields are those of root stake, `apy_*` equals `apr_*`, and
@@ -9379,7 +9467,7 @@ export interface components {
             root_registered?: boolean;
             /**
              * Format: double
-             * @description Percent: the hotkey's root yield over the last 7 full UTC days, what its basket credited each TAO staked on root, as a simple annual rate: the shares a dividend mints, at their price when minted. Root payouts do not compound on root.
+             * @description Percent: the hotkey's root yield over the last 7 full UTC days, what its basket credited each TAO staked on root, as a simple annual rate: the shares a dividend mints, at their price when minted, and one that waits for its shares in the days that earned it. Root payouts do not compound on root.
              */
             apr_7d?: number | null;
             /**
@@ -9652,7 +9740,7 @@ export interface components {
             /** @description The block the `PENDING` link of `proportion` applies at; null when that link is `ACTIVE` and on `main` and `own` rows. */
             pending_activation_block: number | null;
             /** @description The hotkeys lending stake to `hotkey` on this subnet, active and pending, heaviest first; empty when there is none. */
-            parents: components["schemas"]["ParentEntry"][];
+            parents: components["schemas"]["MonitoringParent"][];
             /**
              * Format: double
              * @description In alpha. Its stake weight, not a balance: alpha stake plus the TAO weight times root stake, childkeys included.
@@ -9796,7 +9884,7 @@ export interface components {
             root_registered?: boolean;
             /**
              * Format: double
-             * @description Percent: the hotkey's root yield over the last 7 full UTC days, what its basket credited each TAO staked on root, as a simple annual rate: the shares a dividend mints, at their price when minted. Root payouts do not compound on root.
+             * @description Percent: the hotkey's root yield over the last 7 full UTC days, what its basket credited each TAO staked on root, as a simple annual rate: the shares a dividend mints, at their price when minted, and one that waits for its shares in the days that earned it. Root payouts do not compound on root.
              */
             apr_7d?: number | null;
             /**
@@ -13860,7 +13948,10 @@ export interface operations {
     };
     v2_subnets_list: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated subset of `conviction`, `depth` (the `depth_*` fields), `sparkline_7d` to leave out of every row. Unknown tokens are ignored. */
+                omit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14288,7 +14379,7 @@ export interface operations {
                 after?: string;
                 /** @description Fold the delegator rows per coldkey. Any other value keeps them per row. */
                 group_by?: "coldkey";
-                /** @description Comma-separated subset of `monitoring`, `stakes`, `history`, `delegators` to leave out. Unknown tokens are ignored. */
+                /** @description Comma-separated subset of `monitoring`, `stakes`, `history`, `delegators` and `parent_yields` (the `apr_*` and `apy_*` of `monitoring[].parents`) to leave out. Unknown tokens are ignored. */
                 omit?: string;
                 /** @description 1-based page number. Defaults to 1; an unparseable value falls back to it. */
                 page?: number;

@@ -42,6 +42,7 @@ __all__ = [
     "MetagraphOwnerIdentity",
     "MetagraphSubnet",
     "MetagraphToken",
+    "MonitoringParent",
     "NetworkStats",
     "Ohlcv",
     "PaginatedTrade",
@@ -92,10 +93,10 @@ __all__ = [
     "SubnetHistoryRowV2",
     "SubnetHistoryV2",
     "SubnetIdentity",
+    "SubnetListRowV2",
     "SubnetListV2",
     "SubnetNeuron",
     "SubnetPriceHistory",
-    "SubnetRowV2",
     "SubnetValidatorRow",
     "SubnetValidators",
     "SubnetValueChange",
@@ -369,6 +370,7 @@ class FlowContext(TypedDict):
     flow_maturity_lambda: float | None
     flow_maturity_blocks: int | None
     flow_decay_blocks: int | None
+    flow_liquidity_k_tao: float | None
 
 
 class GammaContext(TypedDict):
@@ -552,6 +554,31 @@ class MetagraphSubnet(TypedDict):
 class MetagraphToken(TypedDict):
     symbol: str
     price: float
+
+
+class _MonitoringParentRequired(TypedDict):
+    hotkey: str
+    proportion: float
+    childkey_take: float
+    status: str
+    pending_activation_block: int | None
+    root_stake: float
+    alpha_stake: float
+    stake_weight: float
+    delegated_stake_weight: float
+
+
+class MonitoringParent(_MonitoringParentRequired, total=False):
+    apr_7d: float | None
+    apy_7d: float | None
+    apr_30d: float | None
+    apy_30d: float | None
+    apr_90d: float | None
+    apy_90d: float | None
+    apr_180d: float | None
+    apy_180d: float | None
+    apr_365d: float | None
+    apy_365d: float | None
 
 
 class _NetworkStatsRequired(TypedDict):
@@ -1146,8 +1173,104 @@ class SubnetIdentity(TypedDict):
     x_id: str | None
 
 
+class _SubnetListRowV2Required(TypedDict):
+    id: int
+    symbol: str
+    name: str
+    identity: SubnetIdentity | None
+    owner: str | None
+    first_block: int | None
+    registered_at: str | None
+    dereg: SubnetDereg | None
+    price: float
+    moving_price: float
+    price_evolution_h_1: float | None
+    price_evolution_h_24: float | None
+    price_evolution_d_7: float | None
+    price_evolution_d_30: float | None
+    price_evolution_d_90: float | None
+    sparkline_7d_foreign: int
+    market_cap: float
+    fdv: float
+    fdv_usd: float
+    total_supply: float
+    emission_value: float | None
+    emission_percent: float | None
+    emission_miner_burn: float | None
+    emission_weights: EmissionWeights | None
+    emission_evolution_d_1: float | None
+    emission_evolution_d_30: float | None
+    emission_ema_percent: float | None
+    registration_cost: float
+    blocks_since_epoch: int
+    tempo: int
+    modality: int
+    tao_in_emission: float | None
+    excess_tao_emission: float | None
+    alpha_in_emission: float | None
+    alpha_out_emission: float | None
+    inflow: float | None
+    outflow: float | None
+    root_in_pool: float | None
+    alpha_in_pool: float | None
+    alpha_stake: float
+    alpha_outstanding: float | None
+    adr: float | None
+    root_proportion: float | None
+    total_alpha_burned: int
+    alpha_burned_counter: int | None
+    alpha_burned_inherited: int
+    alpha_burned_precounter: int | None
+    alpha_burned_all_time: int | None
+    alpha_burned_counter_overcount: int
+    alpha_recycled_counter: int | None
+    alpha_recycled_inherited: int
+    alpha_chain_owned: int | None
+    alpha_lifted: int
+    active_miners: int | None
+    holders_count: int
+    hhi_normalized: float
+    nakamoto_coefficient: int
+    top10_share: float
+    concentration_measured: bool
+    mechanism_count: int
+    mechanism_emission_split: Any
+    volume_24h: float | None
+    volume_24h_usd: float | None
+    excess_tao_emission_percent: float | None
+    emission_is_enabled: bool | None
+    swap_fee_rate: int | None
+    gamma_enabled: bool | None
+    gamma_emission_whitelisted: bool | None
+    gamma_price: float | None
+    gamma_supply: int | None
+    gamma_deposits: int | None
+    gamma_emission_shares: list[GammaShare] | None
+    gamma_emission_pending: int | None
+    gamma_emission_unconverted: int | None
+    flow_net_tao: float | None
+    flow_credited_tao: float | None
+    flow_rank: int | None
+    flow_price_maturity: float | None
+    flow_gate_off_percent: float | None
+    flow_gate_on_percent: float | None
+
+
+class SubnetListRowV2(_SubnetListRowV2Required, total=False):
+    conviction: Conviction | None
+    sparkline_7d: list[float] | None
+    depth_up_2pct: float | None
+    depth_up_2pct_usd: float | None
+    depth_down_2pct: float | None
+    depth_down_2pct_usd: float | None
+    depth_up_5pct: float | None
+    depth_up_5pct_usd: float | None
+    depth_down_5pct: float | None
+    depth_down_5pct_usd: float | None
+
+
 class SubnetListV2(TypedDict):
-    results: list[SubnetRowV2]
+    results: list[SubnetListRowV2]
     dereg_context: DeregContext
     gamma_context: GammaContext
     flow_context: FlowContext
@@ -1207,99 +1330,6 @@ class SubnetPriceHistory(TypedDict):
     resolution: str
     count: int
     results: list[Ohlcv]
-
-
-class SubnetRowV2(TypedDict):
-    id: int
-    symbol: str
-    name: str
-    identity: SubnetIdentity | None
-    owner: str | None
-    first_block: int | None
-    registered_at: str | None
-    conviction: Conviction | None
-    dereg: SubnetDereg | None
-    price: float
-    moving_price: float
-    price_evolution_h_1: float | None
-    price_evolution_h_24: float | None
-    price_evolution_d_7: float | None
-    price_evolution_d_30: float | None
-    price_evolution_d_90: float | None
-    sparkline_7d: list[float] | None
-    sparkline_7d_foreign: int
-    market_cap: float
-    fdv: float
-    fdv_usd: float
-    total_supply: float
-    emission_value: float | None
-    emission_percent: float | None
-    emission_miner_burn: float | None
-    emission_weights: EmissionWeights | None
-    emission_evolution_d_1: float | None
-    emission_evolution_d_30: float | None
-    emission_ema_percent: float | None
-    registration_cost: float
-    blocks_since_epoch: int
-    tempo: int
-    modality: int
-    tao_in_emission: float | None
-    excess_tao_emission: float | None
-    alpha_in_emission: float | None
-    alpha_out_emission: float | None
-    inflow: float | None
-    outflow: float | None
-    root_in_pool: float | None
-    alpha_in_pool: float | None
-    alpha_stake: float
-    alpha_outstanding: float | None
-    adr: float | None
-    root_proportion: float | None
-    total_alpha_burned: int
-    alpha_burned_counter: int | None
-    alpha_burned_inherited: int
-    alpha_burned_precounter: int | None
-    alpha_burned_all_time: int | None
-    alpha_burned_counter_overcount: int
-    alpha_recycled_counter: int | None
-    alpha_recycled_inherited: int
-    alpha_chain_owned: int | None
-    alpha_lifted: int
-    active_miners: int | None
-    holders_count: int
-    hhi_normalized: float
-    nakamoto_coefficient: int
-    top10_share: float
-    concentration_measured: bool
-    mechanism_count: int
-    mechanism_emission_split: Any
-    depth_up_2pct: float | None
-    depth_up_2pct_usd: float | None
-    depth_down_2pct: float | None
-    depth_down_2pct_usd: float | None
-    depth_up_5pct: float | None
-    depth_up_5pct_usd: float | None
-    depth_down_5pct: float | None
-    depth_down_5pct_usd: float | None
-    volume_24h: float | None
-    volume_24h_usd: float | None
-    excess_tao_emission_percent: float | None
-    emission_is_enabled: bool | None
-    swap_fee_rate: int | None
-    gamma_enabled: bool | None
-    gamma_emission_whitelisted: bool | None
-    gamma_price: float | None
-    gamma_supply: int | None
-    gamma_deposits: int | None
-    gamma_emission_shares: list[GammaShare] | None
-    gamma_emission_pending: int | None
-    gamma_emission_unconverted: int | None
-    flow_net_tao: float | None
-    flow_credited_tao: float | None
-    flow_rank: int | None
-    flow_price_maturity: float | None
-    flow_gate_off_percent: float | None
-    flow_gate_on_percent: float | None
 
 
 class _SubnetValidatorRowRequired(TypedDict):
@@ -1519,7 +1549,7 @@ class _ValidatorMonitoringRequired(TypedDict):
     take: float | None
     proportion: float | None
     pending_activation_block: int | None
-    parents: list[ParentEntry]
+    parents: list[MonitoringParent]
     stake: float
     vtrust: float
     incentive: float
