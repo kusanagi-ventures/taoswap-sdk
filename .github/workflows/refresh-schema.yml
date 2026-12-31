@@ -71,8 +71,6 @@ jobs:
             echo '```'
             cat "$RUNNER_TEMP/manifest.txt"
             echo '```'
-            echo
-            echo "A pull request opened with the workflow token starts no other workflow: close and reopen it, or push a commit, so CI runs before merging."
           } > "$RUNNER_TEMP/refresh/body.md"
           if [ "$MANIFEST" = success ] && [ "$TESTS" = success ]; then echo "passed=true"; else echo "passed=false"; fi >> "$GITHUB_OUTPUT"
       - if: steps.diff.outputs.changed == 'true'
@@ -87,18 +85,26 @@ jobs:
     if: needs.refresh.outputs.changed == 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      id-token: write
     steps:
       # Only git and gh run here, never the project's code or its dependencies, so the write token stays out of their reach.
+      # It is an app's, got without a key by workload federation: the checks of a pull request that GITHUB_TOKEN opens wait for an approval.
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.SCHEMA_REFRESH_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app.outputs.token }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: schema-refresh
           path: ${{ runner.temp }}/refresh
       - name: Open or update the pull request
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           VERSION: ${{ needs.refresh.outputs.version }}
           REFRESH: ${{ runner.temp }}/refresh
         run: |
