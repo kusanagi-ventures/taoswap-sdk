@@ -110,13 +110,20 @@ jobs:
           cp "$REFRESH/_types.py" python/src/taoswap/_types.py
           test -z "$(git status --porcelain -- ':!openapi/taoswap-api.json' ':!packages/client/src/schema.ts' ':!python/src/taoswap/_types.py')"
           branch="schema-refresh"
+          files=(openapi/taoswap-api.json packages/client/src/schema.ts python/src/taoswap/_types.py)
+          state="$(gh pr view "$branch" --json state --jq .state 2>/dev/null || true)"
+          # Pushing the same schema again would only restart the checks, and drop a commit a maintainer added to the branch.
+          if [ "$state" = OPEN ] && git fetch --depth 1 origin "$branch" && git diff --quiet FETCH_HEAD -- "${files[@]}"; then
+            echo "The open pull request already holds this schema."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$branch"
-          git add openapi/taoswap-api.json packages/client/src/schema.ts python/src/taoswap/_types.py
+          git add "${files[@]}"
           git commit -m "chore(openapi): refresh the schema copy to API $VERSION"
           git push --force origin "$branch"
-          if [ "$(gh pr view "$branch" --json state --jq .state 2>/dev/null)" = "OPEN" ]; then
+          if [ "$state" = OPEN ]; then
             gh pr edit "$branch" --title "Refresh the schema copy to API $VERSION" --body-file "$REFRESH/body.md"
           else
             gh pr create --head "$branch" --title "Refresh the schema copy to API $VERSION" --body-file "$REFRESH/body.md"
